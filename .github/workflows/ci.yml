@@ -60,6 +60,8 @@ jobs:
         run: flutter test
       - name: Build web
         run: flutter build web --release --no-web-resources-cdn --dart-define-from-file=config/public.json
+      - name: Chrome smoke test (desktop and phone)
+        run: python3 test/browser_smoke.py
       - name: Upload web build
         uses: actions/upload-artifact@v4
         with:
