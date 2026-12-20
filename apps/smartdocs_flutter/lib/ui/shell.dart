@@ -189,7 +189,7 @@ class _TopBar extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 10),
-          const _Avatar(initials: 'RA', label: 'Ruhul Amin, Owner'),
+          const _Avatar(initials: 'DO', label: 'Demo Owner'),
         ],
       ),
     );
@@ -264,7 +264,7 @@ class _WorkspaceButton extends StatelessWidget {
                 height: 32,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(color: const Color(0x2E8B6CFF), borderRadius: BorderRadius.circular(8)),
-                child: const Text('N', style: TextStyle(fontFamily: AppFonts.display, fontWeight: FontWeight.w700, color: Color(0xFFC9BCFF))),
+                child: const Text('E', style: TextStyle(fontFamily: AppFonts.display, fontWeight: FontWeight.w700, color: Color(0xFFC9BCFF))),
               ),
               const SizedBox(width: 10),
               Column(

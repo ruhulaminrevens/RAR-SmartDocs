@@ -26,7 +26,7 @@ class SampleRepository implements DocumentRepository {
 
   @override
   Workspace get workspace => const Workspace(
-        name: 'NABIAD Distribution Ltd.',
+        name: 'Example Trading Ltd.',
         kind: 'company',
         activeSeats: 6,
         seatLimit: 10,
@@ -52,7 +52,7 @@ class SampleRepository implements DocumentRepository {
   @override
   List<IntakeItem> intake() => const [
         IntakeItem(fileName: 'IMG-20261220-WA0012.jpg', source: IntakeSource.whatsapp, sourceLabel: 'WhatsApp', filedAs: 'Trade License · 2026', confidence: 98, status: DocStatus.review),
-        IntakeItem(fileName: 'BSTI_Certificate_Signal_Coil.pdf', source: IntakeSource.pc, sourceLabel: 'Office PC · Downloads', filedAs: 'BSTI', confidence: 99, status: DocStatus.verified),
+        IntakeItem(fileName: 'BSTI_Certificate_Product_A.pdf', source: IntakeSource.pc, sourceLabel: 'Office PC · Downloads', filedAs: 'BSTI', confidence: 99, status: DocStatus.verified),
         IntakeItem(fileName: 'scan_0098.pdf', source: IntakeSource.phoneCamera, sourceLabel: 'Phone camera', filedAs: 'Fire License · 2026', confidence: 97, status: DocStatus.verified),
         IntakeItem(fileName: 'TIN_certificate.pdf', source: IntakeSource.pc, sourceLabel: 'Office PC · OneDrive', filedAs: 'TIN', confidence: 99, status: DocStatus.verified),
         IntakeItem(fileName: 'Invoice_DEC_0441.pdf', source: IntakeSource.pc, sourceLabel: 'Office PC · Downloads', filedAs: 'Finance › Invoices › 2026/12', confidence: 93, status: DocStatus.uploading),
@@ -61,9 +61,9 @@ class SampleRepository implements DocumentRepository {
 
   @override
   List<Renewal> renewals() => const [
-        Renewal(title: 'Trade License 2026', entity: 'NABIAD Distribution Ltd.', daysLeft: 12),
-        Renewal(title: 'Fire License', entity: 'NABIAD Distribution Ltd.', daysLeft: 41),
-        Renewal(title: 'BSTI · Signal Coil', entity: 'NZ Corporation', daysLeft: 58),
+        Renewal(title: 'Trade License 2026', entity: 'Example Trading Ltd.', daysLeft: 12),
+        Renewal(title: 'Fire License', entity: 'Example Trading Ltd.', daysLeft: 41),
+        Renewal(title: 'BSTI · Product A', entity: 'Example Holdings', daysLeft: 58),
       ];
 
   @override
@@ -78,14 +78,14 @@ class SampleRepository implements DocumentRepository {
           suggestion: 'Trade License · 2026',
           confidence: 98,
           fields: [
-            ExtractedField(label: 'Company', value: 'NABIAD Distribution Ltd.', confidence: 98),
+            ExtractedField(label: 'Company', value: 'Example Trading Ltd.', confidence: 98),
             ExtractedField(label: 'Document type', value: 'Trade License', confidence: 98),
             ExtractedField(label: 'Year', value: '2026', confidence: 96),
             ExtractedField(label: 'Issued by', value: 'Dhaka North City Corporation', confidence: 90),
             ExtractedField(label: 'Expiry date', value: '30 Jun 2027', confidence: 74),
           ],
           destination: ['Google Drive', 'Document Group', 'TRADE LIC', '2026'],
-          newName: 'NABIAD_Trade_License_2026.jpg',
+          newName: 'Example_Trading_Trade_License_2026.jpg',
         ),
         ReviewItem(
           id: 'r2',
@@ -153,8 +153,8 @@ class SampleRepository implements DocumentRepository {
   @override
   List<VaultDocument> documents() => const [
         VaultDocument(
-          fileName: 'NABIAD_Trade_License_2026.jpg',
-          entity: 'NABIAD Distribution Ltd.',
+          fileName: 'Example_Trading_Trade_License_2026.jpg',
+          entity: 'Example Trading Ltd.',
           docType: 'Trade License',
           expires: '30 Jun 2027',
           status: DocStatus.verified,
@@ -162,13 +162,13 @@ class SampleRepository implements DocumentRepository {
           size: '1.8 MB',
           history: [
             HistoryEvent(title: 'Verified in Google Drive', detail: 'sha256 3f9a…c21e matches', when: '20 Dec, 2:41 PM'),
-            HistoryEvent(title: 'Approved by Ruhul Amin', detail: 'Trade License · 2026', when: '20 Dec, 2:40 PM'),
+            HistoryEvent(title: 'Approved by Demo Owner', detail: 'Trade License · 2026', when: '20 Dec, 2:40 PM'),
             HistoryEvent(title: 'Received from WhatsApp', detail: 'IMG-20261220-WA0012.jpg', when: '20 Dec, 2:31 PM'),
           ],
         ),
         VaultDocument(
           fileName: 'NZ_Corporation_Trade_License_2026.pdf',
-          entity: 'NZ Corporation',
+          entity: 'Example Holdings',
           docType: 'Trade License',
           expires: '30 Jun 2027',
           status: DocStatus.verified,
@@ -180,8 +180,8 @@ class SampleRepository implements DocumentRepository {
           ],
         ),
         VaultDocument(
-          fileName: 'Nabiad_ChawkBazar_Trade_License_2026.pdf',
-          entity: 'Nabiad ChawkBazar',
+          fileName: 'Example_Retail_Trade_License_2026.pdf',
+          entity: 'Example Retail',
           docType: 'Trade License',
           expires: 'Not confirmed',
           status: DocStatus.review,
@@ -193,7 +193,7 @@ class SampleRepository implements DocumentRepository {
         ),
         VaultDocument(
           fileName: 'Trade_License_2026_fee_receipt.pdf',
-          entity: 'NABIAD Distribution Ltd.',
+          entity: 'Example Trading Ltd.',
           docType: 'Receipt',
           expires: '—',
           status: DocStatus.verified,

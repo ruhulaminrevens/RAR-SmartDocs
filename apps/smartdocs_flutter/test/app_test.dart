@@ -29,7 +29,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('Check before it is filed'), findsOneWidget);
-    expect(find.text('NABIAD_Trade_License_2026.jpg'), findsOneWidget);
+    expect(find.text('Example_Trading_Trade_License_2026.jpg'), findsOneWidget);
     expect(find.text('REVIEW QUEUE · 4 WAITING'), findsOneWidget);
 
     await tester.ensureVisible(find.text('Approve & file'));
@@ -49,13 +49,13 @@ void main() {
     expect(find.text('Trade License · 2026'), findsWidgets);
     expect(find.text('TRADE LIC'), findsOneWidget);
 
-    await tester.tap(find.text('NZ Corporation').first);
+    await tester.tap(find.text('Example Holdings').first);
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('TL_NZ_2026.pdf'), findsOneWidget);
 
     await tester.tap(find.byTooltip('List view'));
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.textContaining('NZ Corporation · Expires'), findsOneWidget);
+    expect(find.textContaining('Example Holdings · Expires'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

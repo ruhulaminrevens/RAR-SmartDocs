@@ -42,7 +42,7 @@ class CommandCenterScreen extends StatelessWidget {
     return PageFrame(children: [
       PageHeader(
         kicker: 'COMMAND CENTER',
-        title: '${greeting(DateTime.now())}, Ruhul',
+        title: greeting(DateTime.now()),
         actions: [
           if (repository.isSample) const SampleBanner(),
           SecondaryButton(label: 'Scan a device', icon: Icons.document_scanner_outlined, onPressed: () => onNotReady('Device scan')),

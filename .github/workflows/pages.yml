@@ -33,8 +33,9 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter test
-      - name: Build for https://<owner>.github.io/RAR-SmartDocs/
-        run: flutter build web --release --no-web-resources-cdn --base-href "/${{ github.event.repository.name }}/"
+      # Served at the root of the custom domain set in Settings > Pages.
+      - name: Build for https://files.freebangla.com/
+        run: flutter build web --release --no-web-resources-cdn --base-href "/"
       - name: Push build to gh-pages branch
         working-directory: apps/smartdocs_flutter/build/web
         env:
@@ -43,6 +44,8 @@ jobs:
           SOURCE_SHA: ${{ github.sha }}
         run: |
           touch .nojekyll
+          # Keep the custom domain: a force-push without CNAME would remove it.
+          echo "files.freebangla.com" > CNAME
           git init -q -b gh-pages
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
