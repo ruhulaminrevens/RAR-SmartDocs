@@ -119,9 +119,11 @@
   }
 
   window.smartdocsPdfText = async function (bytes) {
+    let task = null;
     try {
       const lib = await loadPdfJs();
-      const doc = await lib.getDocument({ data: bytes.slice(), isEvalSupported: false, enableXfa: false }).promise;
+      task = lib.getDocument({ data: bytes.slice(), isEvalSupported: false, enableXfa: false });
+      const doc = await task.promise;
       const pages = Math.min(doc.numPages, 5);
       let text = '';
       for (let i = 1; i <= pages; i++) {
@@ -129,13 +131,15 @@
         const content = await page.getTextContent();
         text += content.items.map((it) => it.str || '').join(' ') + '\n';
       }
-      await doc.destroy();
       window.smartdocsLastTextError = '';
       return text;
     } catch (err) {
       console.warn('SmartDocs: PDF text extraction failed', err);
       window.smartdocsLastTextError = 'PDF: ' + String((err && err.message) || err).slice(0, 200);
       return '';
+    } finally {
+      // Free the worker's copy of the document; ignore clean-up errors.
+      try { if (task && task.destroy) await task.destroy(); } catch (_) { /* already gone */ }
     }
   };
 
