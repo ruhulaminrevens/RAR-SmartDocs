@@ -78,7 +78,7 @@ class _VaultScreenState extends State<VaultScreen> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          if (!sample) SecondaryButton(label: 'Remove', color: AppColors.red, onPressed: () => Navigator.pop(context, true)),
+          SecondaryButton(label: 'Remove', color: AppColors.red, onPressed: () => Navigator.pop(context, true)),
         ],
       ),
     );
@@ -660,16 +660,23 @@ class _DetailPanel extends StatelessWidget {
   }
 }
 
-class _Thumbnail extends StatelessWidget {
+class _Thumbnail extends StatefulWidget {
   const _Thumbnail({super.key, required this.id, required this.repository});
 
   final String id;
   final DocumentRepository repository;
 
   @override
+  State<_Thumbnail> createState() => _ThumbnailState();
+}
+
+class _ThumbnailState extends State<_Thumbnail> {
+  late final _preview = widget.repository.preview(widget.id);
+
+  @override
   Widget build(BuildContext context) {
     return FutureBuilder<Uint8List?>(
-      future: repository.preview(id),
+      future: _preview,
       builder: (context, snap) {
         final bytes = snap.data;
         if (bytes == null) return const SizedBox.expand();

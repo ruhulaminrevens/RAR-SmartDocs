@@ -175,7 +175,7 @@ class _MembersScreenState extends State<MembersScreen> {
               : () => widget.run(() async {
                     final repo = widget.repository;
                     final m = await cloud.createWorkspace(_wsKind, _wsName.text);
-                    if (repo is LiveRepository && cloud.workspace != null) {
+                    if (repo is LiveRepository && repo.isEmpty && cloud.workspace != null) {
                       repo.setWorkspace(name: cloud.workspace!.name, kind: cloud.workspace!.kind);
                     }
                     return m;

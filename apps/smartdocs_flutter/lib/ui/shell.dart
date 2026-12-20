@@ -133,6 +133,9 @@ class _AppShellState extends State<AppShell> {
   }
 
   void _go(AppSection section, {String? target}) {
+    if (_demoMode && (section == AppSection.members || section == AppSection.audit)) {
+      _setDemo(false);
+    }
     setState(() {
       _target = target;
       _section = section;
@@ -277,7 +280,7 @@ class _TopBar extends StatelessWidget {
           if (full) ...[
             _WorkspaceButton(
               name: ws.name,
-              detail: '${ws.kind == 'personal' ? 'Personal' : 'Company'} · ${ws.activeSeats} / ${ws.seatLimit} seats',
+              detail: '${ws.kind == 'personal' ? 'Personal' : 'Company'} · ${demo ? 'Demo' : 'Local vault'}',
               onTap: onWorkspace,
             ),
             const SizedBox(width: 14),

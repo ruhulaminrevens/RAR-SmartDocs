@@ -30,6 +30,7 @@ class _SetupScreenState extends State<SetupScreen> {
   final _smtpFrom = TextEditingController();
   final _smtpName = TextEditingController(text: 'RAR SmartDocs');
   int _smtpPort = 465;
+  String _tab = 'Storage';
   MailSettings? _shown;
 
   @override
@@ -213,10 +214,17 @@ class _SetupScreenState extends State<SetupScreen> {
     return PageFrame(children: [
       PageHeader(
         kicker: 'SOURCES · STORAGE · WORKSPACE',
-        title: 'Setup',
+        title: 'Workspace settings',
         actions: [if (repo.isSample) const SampleBanner()],
       ),
-      section('SOURCES', 'File কোথা থেকে আসবে', [
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final tab in ['Storage', 'Import', 'Workspace', if (!repo.isSample && widget.cloud != null) 'Email'])
+          ChoiceChip(
+            label: Text(tab), selected: _tab == tab,
+            onSelected: (_) => setState(() => _tab = tab),
+          ),
+      ]),
+      if (_tab == 'Import') section('SOURCES', 'File কোথা থেকে আসবে', [
         line(Icons.upload_file_outlined, 'এই device থেকে file',
             'ছবি (JPG, PNG, WebP) আর PDF, একবারে অনেকগুলো। Window-এ টেনে এনে ছাড়লেও হয়।',
             action: SecondaryButton(label: 'Add documents', onPressed: busy ? null : () => widget.run(() => repo.addFiles()))),
@@ -230,7 +238,7 @@ class _SetupScreenState extends State<SetupScreen> {
         line(Icons.phone_android_outlined, 'Phone (Android, iPhone)',
             'এখন phone-এর browser-এ এই site খুলে "Add documents" দিয়ে gallery বা camera থেকে file দেওয়া যায়। আলাদা app পরের ধাপে।'),
       ]),
-      section('STORAGE', 'File কোথায় থাকবে', [
+      if (_tab == 'Storage') section('STORAGE', 'File কোথায় থাকবে', [
         line(Icons.storage_outlined, 'এই browser', '${s.filesInVault}টা file · ${formatSize(s.bytesInVault)}। Browser-এর data মুছলে এটাও মুছবে, তাই Drive বা ZIP-এ copy রাখুন।',
             action: SecondaryButton(label: 'Export ZIP', icon: Icons.archive_outlined, onPressed: busy ? null : () => widget.run(repo.exportZip))),
         line(Icons.cloud_outlined, 'Google Drive (আপনার নিজের)', driveText,
@@ -241,14 +249,17 @@ class _SetupScreenState extends State<SetupScreen> {
                     onPressed: busy ? null : () => widget.run(s.connected ? repo.syncToCloud : repo.connectCloud),
                   )
                 : null),
-        line(Icons.cloud_queue_outlined, 'OneDrive', 'পরের ধাপে। একই নিয়মে আপনার OneDrive-এ folder সাজিয়ে রাখবে।'),
+        const Divider(),
+        Text('Drive connect করলে filed documents আপলোড হবে। নতুন filed documents-ও এই session-এ sync হবে।', style: t.bodySmall),
       ]),
-      if (widget.cloud != null)
+      if (_tab == 'Email' && !repo.isSample && widget.cloud != null)
         ListenableBuilder(
           listenable: widget.cloud!,
           builder: (context, _) => section('EMAIL', 'Email server (SMTP)', _mailServer(t)),
         ),
-      section('WORKSPACE', 'Company না personal', [
+      if (_tab == 'Workspace') section('WORKSPACE', 'Company না personal', [
+        Text('This browser has one local vault. Changing its label or template does not switch accounts or move existing Drive copies.', style: t.bodySmall),
+        const SizedBox(height: 12),
         if (repo.isSample)
           Text('Demo workspace বদলানো যায় না। উপরে "My vault"-এ যান।', style: t.bodySmall)
         else ...[
@@ -275,7 +286,15 @@ class _SetupScreenState extends State<SetupScreen> {
           PrimaryButton(
             label: 'Save',
             icon: Icons.check_rounded,
-            onPressed: () {
+            onPressed: busy ? null : () {
+              if (_name.text.trim().isEmpty || _name.text.trim().length > 64) {
+                widget.run(() async => 'Enter a name of 1–64 characters.');
+                return;
+              }
+              if (!repo.isEmpty && _kind != repo.workspace.kind) {
+                widget.run(() async => 'Changing templates requires an empty vault. Your existing folders are unchanged.');
+                return;
+              }
               (repo as LiveRepository).setWorkspace(name: _name.text, kind: _kind);
               widget.run(() async => 'Workspace save হয়েছে।');
             },

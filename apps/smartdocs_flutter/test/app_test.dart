@@ -188,11 +188,45 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.text('Sources & storage'));
     await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Email'));
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Email server (SMTP)'), findsOneWidget);
     await tester.ensureVisible(find.text('Hostinger mailbox'));
     await tester.tap(find.text('Hostinger mailbox'));
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.byWidgetPredicate((w) => w is TextField && w.controller?.text == 'smtp.hostinger.com'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('search opens exactly the document selected across folders', (tester) async {
+    await pumpAt(tester, const Size(1440, 1000));
+    await tester.tap(find.text('Search documents'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.enterText(find.byType(TextField), 'receipt ২০২৬');
+    await tester.pump();
+    await tester.tap(find.text('Trade_License_2026_fee_receipt.pdf'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pump();
+    expect(find.text('receipt.pdf'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Demo never captures dropped originals into my vault', (tester) async {
+    final bridge = MemoryBridge();
+    await pumpAt(tester, const Size(390, 844), bridge: bridge);
+    bridge.drop([PickedFile(name: 'Demo.pdf', path: 'Demo.pdf',
+        mime: 'application/pdf', bytes: Uint8List.fromList([1, 2]))]);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(bridge.originals, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('live start and search fit a narrow phone', (tester) async {
+    await pumpAt(tester, const Size(360, 760), demo: false);
+    await tester.tap(find.byTooltip('Search documents'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Add documents to start searching'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
