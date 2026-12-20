@@ -34,6 +34,20 @@ Seat limit includes owner, enforced transactionally for accepted memberships; pe
 - Personal/company separation: negative isolation tests prove no cross-tenant exposure.
 - No paid AI provider required for MVP. Cost/quotas reported; no automatic purchase.
 
+### 1.3 Owner requirements traceability (owner-এর নিজের চাওয়া → design)
+Owner-এর original request (20 Dec 2026) থেকে প্রতিটি চাওয়া, কোথায় design করা আছে এবং platform-এর আসল সীমা কী, তা এখানে। কোনো চাওয়া কোনো platform-এ পুরোপুরি সম্ভব না হলে সেটা এখানে খোলাখুলি লেখা থাকবে, পরে "পারবে" বলে promise করা যাবে না।
+
+| # | Owner requirement | Design section | Feasibility / honest limit |
+|---|---|---|---|
+| R1 | WhatsApp-এর সাথে connect | §4.5, S510, S540, S555 | Personal WhatsApp: Android ও iOS-এ **Share to SmartDocs**; Android-এ ফোনে save হওয়া WhatsApp media folder user নিজে pick করলে scan। Personal WhatsApp-এর chat বা private app storage কোনো official API দিয়ে পড়া যায় না, তাই auto-import শুধু **WhatsApp Business Platform (Cloud API)** দিয়ে, একটি আলাদা verified business number-এ আসা media-র জন্য। |
+| R2 | পুরো ফোনের file manager scan করে images/PDF app-এ তোলা | §4.5, S500–S530, S550–S559 | Android: user-picked folders (SAF) default; পুরো shared storage scan শুধু `MANAGE_EXTERNAL_STORAGE` + Google Play policy approval পেলে। iOS: Apple কোনো app-কে পুরো phone scan করতে দেয় না; user Files app থেকে folder/file pick করবে, Photos থেকে selected images, এবং Share Sheet। |
+| R3 | PC/Laptop-এর সব drive scan করে images/PDF app-এ তোলা | §4.2, S110–S149, S150–S159 | Windows: user-approved roots, whole drive (C:/D:/E:) opt-in, system/AppData/temp/credential folders বাদ। macOS: user-approved folders/volumes (sandbox হলে security-scoped bookmark)। Browser নিজে disk scan করতে পারে না; Chromium-এ user একটি folder pick করে one-time import করতে পারবে, অন্য browser-এ file upload। |
+| R4 | নতুন file upload করলেই সঠিক জায়গায় চলে যাবে | §4.3, S200–S249, ADR-003 | Rules + OCR দিয়ে category/destination suggest হবে। High-confidence + per-category approved rule থাকলে **auto-file**; বাকিগুলো review queue-তে যাবে যাতে ভুল folder-এ upload না হয়। Auto-file default off থাকবে যতক্ষণ না owner-এর labeled sample দিয়ে precision মাপা হয় (target ≥95%)। |
+| R5 | Company ও personal দুই ধরনের document | §1.1, §3.2 templates | Company template (BD compliance, Finance, HR …) ও Personal template আলাদা; categories configurable। |
+| R6 | Company 1–10, personal 1–3 access user | §1.1, §5.3, S300–S310 | Owner সহ active seat count, DB transaction-এ enforce; Phase 01 migration-এ implemented ও tested। |
+| R7 | File থাকবে user-এর নিজের Google Drive / OneDrive / নিরাপদ alternative-এ | §3, §5.4, S400–S450 | BYOS: Google Drive primary, OneDrive/SharePoint next; optional Dropbox, S3-compatible (Cloudflare R2, Backblaze B2) বা নিজের NAS। App metadata আলাদা DB-তে; file bytes user-এর storage-এ। |
+| R8 | Android, Apple (iPhone/iPad), Windows PC/Laptop, Browser, MacBook — সব জায়গায় চলবে | §2, §3, ADR-011, ADR-012 | Flutter দিয়ে Android, iOS, Windows, macOS ও Web; প্রতিটি platform-এর file access সীমা R2/R3-এ। iOS distribution ও macOS notarization-এর জন্য Apple Developer Program লাগবে (owner decision, ADR-011)। |
+
 ## 2. Scope and prioritization
 
 ### MVP: thin but complete end-to-end vertical slice (Windows + private pilot)
@@ -55,16 +69,19 @@ Seat limit includes owner, enforced transactionally for accepted memberships; pe
 - Version comparison, fuzzy duplicate preview, split/merge PDF derivatives, scanner hardware optional.
 - Optional local ML/AI provider plug-ins; use sandboxed extraction, masking/consent for remote AI; no automatic transmission of content.
 - Explicit independent backup/restore and end-to-end encryption option after key-management ADR.
-- iOS is future scope; no unrestricted iOS filesystem scan promise.
+- **macOS app** (Flutter desktop): same scanner core as Windows on user-approved folders/volumes, FSEvents-based watch, iCloud Drive/OneDrive placeholder awareness (no forced download), sandbox security-scoped bookmarks when distributed through the Mac App Store.
+- **iOS/iPadOS app** (Flutter): Files app document/folder picker with persisted security-scoped access, Photos picker (selected items), Share Extension ("Share to SmartDocs", including from WhatsApp), VisionKit document camera, on-device OCR adapter, background upload via URLSession where permitted. No unrestricted iOS filesystem scan is possible and none is promised.
+- **Browser**: same workspace app as Flutter web build (see ADR-012): search, review, upload, File System Access API folder import on Chromium browsers, plain multi-file upload elsewhere. A browser cannot scan local drives on its own.
 
 ## 3. Proposed technical architecture
 
 | Area | Decision / reason |
 |---|---|
-| Windows UI & Android | Flutter; share presentation/domain models, platform-specific file permissions and background behavior |
-| Windows scan/watch | Native .NET worker launched per-user; named-pipe IPC restricted to user ACL; user-mode first, service only if justified; no admin elevation by default |
+| Client apps (Android, iOS, Windows, macOS, Web) | One Flutter codebase (ADR-012); shared presentation/domain models; platform-specific file permissions and background behavior behind adapters |
+| Desktop scan/watch (Windows + macOS) | Scanner core in Dart running in a background isolate (ADR-013): bounded directory walk, exclusions, streaming SHA-256, SQLite inventory. Thin platform helpers via FFI/platform channels only where Dart cannot see OS details (Windows reparse points and OneDrive/cloud placeholder attributes; macOS security-scoped bookmarks, iCloud placeholders, FSEvents). User-mode only, no admin elevation. A separate native background service (.NET on Windows / launch agent on macOS) only if measured need appears later |
 | Android | Kotlin bridge, SAF URI grants & share intents, WorkManager for permissible durable background tasks; on-device OCR adapter |
-| Web | React + TypeScript, responsive accessible dashboard |
+| iOS / iPadOS | Swift bridge: UIDocumentPicker (folder + files) with security-scoped bookmarks, PHPicker, Share Extension writing to an App Group inbox, VisionKit scanner, background URLSession; on-device OCR adapter (Apple Vision text recognition where it supports Bengali, else Tesseract) |
+| Web | Flutter web build of the same app (ADR-012); React + TypeScript kept as fallback only if Flutter web fails accessibility/performance gates in S600 |
 | API | Fastify + TypeScript, explicit JSON schema/OpenAPI validation, modular monolith initially |
 | Auth/DB | Supabase Auth + PostgreSQL, tenant RLS/transactions; application authorization in addition to DB |
 | Local data | SQLite WAL-capable with migrations and safe checkpoint, app sandbox; encryption/OS protected keys as applicable |
@@ -143,6 +160,8 @@ SmartDocs/
       Operations/
       Misc-Review/
 ~~~
+**Bangladesh company compliance template (generic, pilot-derived):** category codes `bida`, `rjsc`, `tin`, `bin`, `trade-license` (yearly sub-folders), `wholesale-license`, `import-license`, `irc`, `factory-license`, `fire-license`, `bsti`, `formulation-license`, `advertisement-license`, `trademark`, `membership`, `other-licenses`, `nid` (restricted), `other-documents`. The first pilot's existing cloud folders map to these codes at runtime by provider folder ID; the mapping is private configuration, never committed. Machine-readable copy: `packages/contracts/templates/` (added in Phase 01).
+
 Personal template: Identity, Education, Health, Finance, Tax, Property, Insurance, Travel, Family, Receipts. Categories, nested folders, aliases and filing rules are configurable. Existing provider folder map is discovered and explicitly approved; **do not move existing folders by default**. Use provider object IDs, not names alone; some providers permit duplicates. Validate safe path segments, reserved names, length and Unicode normalization. Never store literal user paths/provider IDs in source control. 
 Name template: {entity}_{doc_type}_{document_date-or-period}_{reference-safe}_{version}.{extension}; do not fabricate missing dates, do not expose full sensitive identity numbers in filename. Keep original filename separately. 
 Generic compliance aliases may include Trade Lic, TIN, BIN, RJSC, BIDA, BSTI, Fire Lic, IRC, Factory Lic and Others; manual confirmation required where names overlap.
@@ -241,7 +260,7 @@ sequenceDiagram
 ~~~
 Provider-specific checksum semantics differ: use supported equivalent checksum only if it verifies expected bytes; otherwise stream back SHA-256 when feasible. Do not equate HTTP success, filename or size alone with integrity. Store external ID and upload session using encrypted/limited lifetime state. Idempotency key bound to workspace/device/candidate version + operation; retry with bounded exponential backoff and jitter, quota handling, explicit dead-letter. Crash after upload before DB commit: reconcile via app-generated marker/provider object ID and manifest; avoid blind reupload. Do not log signed URLs/upload sessions. Handle eventual consistency, rename/move/delete outside app and storage disconnect explicitly; re-link only under authorization. Mark READY only after checks and committed metadata.
 
-### 4.5 WhatsApp and Android limits
+### 4.5 WhatsApp, Android and Apple limits
 ~~~mermaid
 flowchart LR
   A["Personal WhatsApp"] --> B["User Share to SmartDocs"]
@@ -254,6 +273,15 @@ flowchart LR
   E --> H["Review workspace + classification"]
 ~~~
 Personal WhatsApp: no scraping chats, unauthorized session cloning or access to other apps' private storage. WhatsApp Business: signature verification, dedupe event ID, sender/workspace policy, media expiry, rate-limit, consent, secret rotation. No public phone number or token in repo. Android SAF/select folders and share target first; broad all-files permission only if core functionality justifies and Play policy approval. App cannot read all OS/private directories. Background scheduling best-effort, constraints, user-visible ongoing notification where required. 
+
+**iOS / macOS:** iOS apps cannot list or read other apps' files or the whole device; SmartDocs only receives what the user picks in Files/Photos or shares into it (WhatsApp → Share → SmartDocs works the same way). A picked Files folder can be re-checked for new files when the app opens or runs in background, through its persisted security-scoped bookmark. macOS outside the App Store can read user-approved folders directly; App Store builds use sandbox bookmarks. Both need Apple code signing for distribution (ADR-011).
+
+| WhatsApp path | Android | iOS | Desktop/Web | Needs |
+|---|---|---|---|---|
+| Share to SmartDocs | yes | yes (Share Extension) | WhatsApp Desktop → save file → watched folder | nothing extra |
+| Saved media folder scan | yes, user picks the folder via SAF | no (WhatsApp storage is private) | n/a | user consent per folder |
+| Auto-import every received file | only via Business Cloud API number | same | same | Meta business verification, dedicated number, webhook (ADR-010) |
+
 Official reference: [Google Play all-files policy](https://support.google.com/googleplay/android-developer/answer/10467955?hl=en), [Meta WhatsApp Cloud API documentation](https://www.postman.com/meta/whatsapp-business-platform/documentation/wlk6lh4/whatsapp-cloud-api?entity=request-13382743-2309e8d8-c804-4053-a070-fc2d0371ba52).
 
 ### 4.6 Job state machine
@@ -529,10 +557,11 @@ RAR-SmartDocs/
     runbooks/
     handovers/
   apps/
-    smartdocs_flutter/       # Android + Windows UI
-    web/                     # React + TypeScript
+    smartdocs_flutter/       # Android, iOS, Windows, macOS, Web (ADR-012)
+  packages/scanner_core/     # Dart scanner core shared by Windows + macOS (ADR-013)
   native/
-    windows-scanner/         # .NET worker
+    windows-helpers/         # FFI helpers: reparse points, cloud placeholders
+    apple-helpers/           # bookmarks, Share Extension, VisionKit bridge
   packages/
     contracts/               # OpenAPI / shared DTO contract
     storage-adapters/        # provider-independent boundary
@@ -559,14 +588,20 @@ Actual layout can be adjusted during S010 ADR; avoid empty scaffold for phase 7 
 flowchart LR
   A["P0 / S000–S029 Governance"] --> B["P1 / S100–S149 Core local scanner"]
   B --> C["P2 / S200–S249 Document intelligence"]
+  B --> M["P1b / S150–S159 macOS scanner adapter"]
   A --> D["P3 / S300–S339 Auth and data"]
   C --> E["P4 / S400–S459 Verified cloud"]
   D --> E
   E --> F["P5 / S500–S549 Android and WhatsApp"]
+  E --> I["P5b / S550–S559 iOS / iPadOS"]
+  M --> H
   E --> G["P6 / S600–S649 Dashboard and ops"]
   F --> H["P7 / S700–S790 Pilot & releases"]
+  I --> H
   G --> H
 ~~~
+**Phase 01 (Foundation) = S000–S029 governance + S300–S310 data/auth/roles.** This matches the owner's pasted plan ("project setup, multi-tenant database, login, user roles"). S300 depends only on S029, so it runs before the Windows scanner without breaking the DAG. Login UI ships with the first client shell; Phase 01 delivers the database, Supabase Auth binding, seat limits and role checks with tests.
+
 Each task gets a narrow branch, baseline, acceptance test, actual result, changed paths, risk notes, checkpoint and PR. Initial task estimates are sizing guidance, not a deadline or fixed promise. Use one task per Claude session when context/allowance limited; no broad parallel edits. Do not continue dependent task until its gates pass.
 
 | Task | Change / implementation | Depends | Done when |
@@ -581,6 +616,8 @@ Each task gets a narrow branch, baseline, acceptance test, actual result, change
 | S130 | Local scan UI and inventory/preview, keyboard navigation | S120 | selected roots/cancel/duplicate/counters verified |
 | S140 | Watcher + periodic reconciliation + budgeted processing | S130 | new/changed/removable files handled, no duplicate jobs |
 | S149 | Windows pilot scan checkpoint (approved synthetic; actual private roots only later) | S140 | baseline + measured CPU/IO/recovery evidence |
+| S150 | macOS adapter for scanner core: folder/volume pick, bookmarks, iCloud/OneDrive placeholder detection, FSEvents watch | S149 | same fixture suite as S110–S140 passes on macOS (CI macOS runner + real Mac) |
+| S159 | macOS scan checkpoint | S150 | evidence on a real Mac; sandbox vs non-sandbox decision recorded |
 | S200 | PDF text and image OCR interface, ben/eng fixtures, parser isolation | S149 | accuracy evidence, bad/encrypted input safe |
 | S210 | Entity/category templates, aliases, rule confidence + filename | S200 | deterministic classify safe/no traversal; ambiguous routes review |
 | S220 | Review/correction UI & rule revisions | S210 | approve/reject/change audit + conflict |
@@ -603,6 +640,9 @@ Each task gets a narrow branch, baseline, acceptance test, actual result, change
 | S520 | Camera crop/rotate, multi-page PDF, OCR local | S510 | source preservation, memory, PDF correctness |
 | S530 | Android background queue/offline/resume | S520 | airplane mode/background/revoke tests on device |
 | S540 | Optional official Business webhook/media endpoint | S530 | signatures, dedupe, authorized test business; or NOT_RUN |
+| S550 | iOS app shell: Files folder/file picker + bookmarks, Photos picker, permissions denial paths | S459 | simulator + real iPhone; no access outside picked items |
+| S555 | iOS Share Extension (incl. WhatsApp share) + App Group inbox + VisionKit scanner | S550 | real share from WhatsApp/Files lands in inbox; originals untouched |
+| S559 | iOS acceptance (background upload, offline, revoke) | S555 | real device evidence; App Review constraints documented |
 | S549 | Android acceptance | S530,S540 (Business optional) | documented permission/store constraints |
 | S600 | React dashboard/auth/sidebar/authorized APIs | S459 | responsive/a11y list/search/status |
 | S610 | Review, version viewer/download, folder tree | S600 | visual/manual e2e + scope isolation |
@@ -614,7 +654,9 @@ Each task gets a narrow branch, baseline, acceptance test, actual result, change
 | S720 | Real pilot, read-only preview, user-approved selected files | S710 | owner signed scope, original preservation and restore |
 | S730 | Windows installer signed when feasible, update channel/rollback | S720 | clean install/uninstall, upgrade/rollback on Windows |
 | S740 | Android APK/AAB signing, permission review and store checklist | S720 | real device acceptance, release signing protected |
-| S750 | Deployment runbooks, backups, rollback and handover | S730,S740 | staging validated, no prod without separate authorization |
+| S745 | macOS signed + notarized build (DMG), update/rollback | S720, S159 | clean install on a real Mac; Gatekeeper passes (needs ADR-011) |
+| S748 | iOS TestFlight build and App Store checklist | S720, S559 | TestFlight install on real device (needs ADR-011) |
+| S750 | Deployment runbooks, backups, rollback and handover | S730,S740,S745,S748 | staging validated, no prod without separate authorization |
 | S790 | Final production readiness / acceptance review | S750 | every gate PASS or documented accepted limitation; owner explicit release approval |
 
 S459 marks first useful Windows/cloud milestone; S790 is not claimed complete from documentation. Optional provider-dependent tasks require credentials/test accounts and approval, not fabricated simulations. Use local mock for tests; distinguish contract test from live provider validation. 
@@ -635,7 +677,7 @@ S459 marks first useful Windows/cloud milestone; S790 is not claimed complete fr
 | Perf | synthetic 10k candidates, 10 active users, representative devices | report scan throughput, p50/p95 latency, CPU/RAM/IO; initial target p95 search <=1s warm fixture under stated conditions; tune or document |
 | Offline | restart agent, device sleep, network loss, cloud disconnect | queue preserved, no silent loss, correct user state |
 | Backup | manifest verify + restore to isolated destination | exact verified version recovery |
-| Release | Windows clean PC installer, Android physical device, browser staging | verified artifacts, rollback path, explicit owner signoff |
+| Release | Windows clean PC installer, macOS clean Mac (notarized), Android physical device, iPhone via TestFlight, browser staging | verified artifacts, rollback path, explicit owner signoff |
 
 Unit, integration, RLS/SQL, API contract, storage mocked, end-to-end, visual/accessibility, platform QA, dependency/secret/security scans. Keep actual logs redacted. GitHub Actions free limits and local runs; avoid paid quota, caching where safe. Do not invent green tests. Performance optimizations: cursor-based fetch, batch hash/OCR with backpressure, parallel but bounded workers, memoized/virtualized list, web route splitting, cached thumbnails with ACL, lazy previews, self-host lean fonts when licensed, no duplicate polling, cancellation and memory limits. Only benchmark controlled fixture and note hardware. 
 Definition of Done per task: requirements mapped, code review, no secrets, tests executed with outcomes, relevant docs/ADR updated, clean git, remote verify, PR checks, risks/next task. Mark NOT_RUN / BLOCKED / NOT_APPLICABLE separately; no fabricated acceptance.
@@ -654,7 +696,7 @@ Definition of Done per task: requirements mapped, code review, no secrets, tests
 
 | ID | Recommendation | Status |
 |---|---|---|
-| ADR-001 | Flutter native UI + React web + modular Fastify/Postgres; Windows-first | proposed baseline; pin toolchain in S010 |
+| ADR-001 | Flutter clients + modular Fastify/Postgres (Supabase); Windows-first delivery order | proposed baseline; pinned in docs/adr/0001 |
 | ADR-002 | File bytes user-owned cloud; metadata DB; local-first processing and no paid AI required | proposed |
 | ADR-003 | Copy-first + manual review; auto-file disabled until calibrated rule | proposed safe default |
 | ADR-004 | Google Drive primary; OneDrive next; optional other providers | proposed |
@@ -664,6 +706,9 @@ Definition of Done per task: requirements mapped, code review, no secrets, tests
 | ADR-008 | Windows background user agent before service; Android limited permissions before broad access | proposed |
 | ADR-009 | Soft trash and retention policy; never implicit physical deletion | owner to approve retention |
 | ADR-010 | Optional WhatsApp Business vs native share only | later after actual provider authorization |
+| ADR-011 | Apple platforms: iOS + macOS in scope. Building needs a Mac or GitHub macOS runner (free for this public repo). Distribution (TestFlight/App Store, notarized macOS) needs a paid Apple Developer Program membership | **owner decision** before S745/S748; development can proceed without it |
+| ADR-012 | One Flutter codebase for Android, iOS, Windows, macOS and Web (instead of separate React web) | proposed; owner to confirm, re-check at S600 gate |
+| ADR-013 | Desktop scanner core in Dart isolate + thin native helpers (instead of a separate .NET worker), so Windows and macOS share one tested scanner | proposed |
 
 Open decisions must not stop reversible synthetic scaffolding. If a decision impacts irreversible data, external permissions or cost, stop and obtain approval. Default safe posture always applies.
 

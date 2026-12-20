@@ -4,7 +4,7 @@ Universal Company & Personal Document Management Platform
 
 **Current state: Architecture / initialization — no application build or live integration yet.**
 
-RAR SmartDocs will help individuals and small organizations discover approved files on Windows and Android, categorize PDF/images using Bengali-English OCR and rules, review uncertain classifications, and securely store verified copies in user-owned Google Drive, OneDrive or another approved provider. Originals are preserved by default.
+RAR SmartDocs will help individuals and small organizations discover approved files on Windows, macOS, Android and iOS (within each platform's file-access limits), use it from any browser, categorize PDF/images using Bengali-English OCR and rules, review uncertain classifications, and securely store verified copies in user-owned Google Drive, OneDrive or another approved provider. Originals are preserved by default.
 
 | Start here | Purpose |
 |---|---|
@@ -18,7 +18,7 @@ RAR SmartDocs will help individuals and small organizations discover approved fi
 1. Verify framework and engineering foundation.
 2. Windows read-only scanner, local indexing, OCR, rule-based filing and review.
 3. Multi-tenant authorization, metadata and verified Google Drive upload.
-4. Additional cloud provider, Android scanner/share/camera and optional authorized WhatsApp Business API.
+4. Additional cloud provider, Android and iOS apps (scanner/share/camera, WhatsApp share), macOS scanner, and optional authorized WhatsApp Business API.
 5. Web dashboard, security, backups, measurements, private pilot and signed release evidence.
 
 ## Start with Claude
