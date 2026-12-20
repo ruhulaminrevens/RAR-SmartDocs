@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../../data/models.dart';
+import '../../data/local_vault.dart';
 import '../../data/repository.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
@@ -13,25 +14,34 @@ class ReviewScreen extends StatefulWidget {
     super.key,
     required this.repository,
     required this.run,
+    this.target,
   });
 
   final DocumentRepository repository;
   final RunAction run;
+  final String? target;
 
   @override
   State<ReviewScreen> createState() => _ReviewScreenState();
 }
 
 class _ReviewScreenState extends State<ReviewScreen> {
-  int _selected = 0;
+  late int _selected = _initialIndex();
+
+  int _initialIndex() {
+    final queue = widget.repository.reviewQueue();
+    final index = queue.indexWhere((item) => widget.target == null
+        ? item.decision == Decision.waiting : item.id == widget.target);
+    return index < 0 ? 0 : index;
+  }
 
   Future<void> _change(ReviewItem item) async {
-    final result = await showDialog<(String, String)>(
+    final result = await showDialog<(String, String, DateTime?)>(
       context: context,
       builder: (_) => _ChangeDialog(item: item, repository: widget.repository),
     );
     if (result == null) return;
-    widget.run(() => widget.repository.approve(item.id, categoryCode: result.$1, year: result.$2));
+    widget.run(() => widget.repository.approve(item.id, categoryCode: result.$1, year: result.$2, expiry: result.$3, editExpiry: true));
   }
 
   @override
@@ -69,10 +79,20 @@ class _ReviewScreenState extends State<ReviewScreen> {
         title: 'Check before it is filed',
         actions: [
           if (widget.repository.isSample) const SampleBanner(),
+          if (waiting > 0 && (approved || waiting > 1))
+            SecondaryButton(label: 'Next pending', icon: Icons.skip_next_rounded, onPressed: () {
+              for (var n = 1; n <= queue.length; n++) {
+                final i = (_selected + n) % queue.length;
+                if (queue[i].decision == Decision.waiting) {
+                  setState(() => _selected = i);
+                  break;
+                }
+              }
+            }),
           ConstrainedBox(
             constraints: BoxConstraints(maxWidth: 360),
             child: Text(
-              'AI যেগুলো নিয়ে নিশ্চিত না সেগুলো এখানে। Approve না করা পর্যন্ত কিছুই Drive-এ যায় না।',
+              'ফাইলের তথ্য মিলিয়ে দেখুন। পরিবর্তনের জন্য Edit details চাপুন।',
               style: TextStyle(color: AppColors.muted, fontSize: 13),
             ),
           ),
@@ -95,7 +115,17 @@ class _ReviewScreenState extends State<ReviewScreen> {
           sample: widget.repository.isSample,
           onApprove: () => widget.run(() => widget.repository.approve(item.id)),
           onChange: () => _change(item),
-          onReject: () => widget.run(() => widget.repository.reject(item.id)),
+          onReject: () async {
+            final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+              title: const Text('Reject this document?'),
+              content: Text('${item.fileName} will be removed from this queue. The source file stays unchanged.'),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Reject file')),
+              ],
+            ));
+            if (ok == true && mounted) widget.run(() => widget.repository.reject(item.id));
+          },
         );
         if (c.maxWidth >= 1180) {
           return Row(
@@ -517,7 +547,7 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('AI SUGGESTION', style: t.labelSmall?.copyWith(color: AppColors.violetText)),
+                    Text('SUGGESTED FILING', style: t.labelSmall?.copyWith(color: AppColors.violetText)),
                     const SizedBox(height: 2),
                     Text(item.suggestion, style: t.headlineSmall?.copyWith(fontSize: 20)),
                   ],
@@ -536,7 +566,7 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
             const SizedBox(height: 6),
             TextField(
               controller: _controllers[i],
-              enabled: !widget.approved,
+              readOnly: true,
               decoration: InputDecoration(
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
@@ -557,7 +587,7 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
                 border: Border.all(color: const Color(0x59F5B849)),
               ),
               child: Text(
-                '${weak.map((f) => f.label).join(', ')}-এ AI কম নিশ্চিত। Approve করার আগে মিলিয়ে নিন।',
+                '${weak.map((f) => f.label).join(', ')}-এ তথ্য অসম্পূর্ণ হতে পারে। Approve করার আগে মিলিয়ে নিন।',
                 style: const TextStyle(color: Color(0xFFFBE3B4), fontSize: 13),
               ),
             ),
@@ -620,18 +650,20 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                              widget.sample
+                              widget.sample || item.filingStatus == DocStatus.verified
                                   ? 'Filed and verified in Google Drive'
-                                  : (widget.storage.connected ? 'Filed · Google Drive-এ copy যাচাই হচ্ছে' : 'Filed in your vault'),
+                                  : item.filingStatus == DocStatus.failed
+                                      ? 'Saved locally · Drive verification failed'
+                                      : 'Filed in your vault',
                               style: const TextStyle(color: Color(0xFFC6F7E1), fontWeight: FontWeight.w600)),
                         ),
                       ],
                     ),
                     const SizedBox(height: 4),
                     Text(
-                        widget.sample || widget.storage.connected
-                            ? 'checksum match · original kept where it was'
-                            : 'Google Drive যুক্ত হলে এখান থেকে copy যাবে',
+                        widget.sample || item.filingStatus == DocStatus.verified
+                            ? 'Checksum verified · original unchanged'
+                            : 'Drive copy not verified',
                         style: monoStyle.copyWith(color: const Color(0xFF8FDDBB), fontSize: 11)),
                   ],
                 ),
@@ -643,7 +675,7 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
               runSpacing: 10,
               children: [
                 PrimaryButton(label: 'Approve & file', icon: Icons.check_rounded, onPressed: widget.onApprove),
-                SecondaryButton(label: 'Change', onPressed: widget.onChange),
+                SecondaryButton(label: 'Edit details', onPressed: widget.onChange),
                 SecondaryButton(label: 'Reject', color: AppColors.red, onPressed: widget.onReject),
               ],
             ),
@@ -760,6 +792,8 @@ class _ChangeDialog extends StatefulWidget {
 
 class _ChangeDialogState extends State<_ChangeDialog> {
   late String _code = widget.item.categoryCode;
+  late DateTime? _expiry = widget.item.expiry;
+  String? _error;
   late final _year = TextEditingController(
     text: widget.item.fields.where((f) => f.label == 'Year').map((f) => f.value).firstOrNull ?? '',
   );
@@ -775,7 +809,8 @@ class _ChangeDialogState extends State<_ChangeDialog> {
     final cats = widget.repository.categories;
     return AlertDialog(
       backgroundColor: AppColors.panelRaised,
-      title: const Text('কোথায় রাখবেন?'),
+      title: const Text('Edit filing details'),
+      scrollable: true,
       content: SizedBox(
         width: 380,
         child: Column(
@@ -796,7 +831,22 @@ class _ChangeDialogState extends State<_ChangeDialog> {
             TextField(
               controller: _year,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Year (যেমন 2026)', hintText: 'না জানলে খালি রাখুন'),
+              decoration: InputDecoration(labelText: 'Year (যেমন 2026)', errorText: _error),
+            ),
+            const SizedBox(height: 12),
+            Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+              TextButton.icon(
+                icon: const Icon(Icons.event_outlined),
+                label: Text(_expiry == null ? 'Set expiry' : formatDay(_expiry!)),
+                onPressed: () async {
+                  final date = await showDatePicker(context: context,
+                    initialDate: _expiry ?? DateTime.now(), firstDate: DateTime(1), lastDate: DateTime(9999,12,31));
+                  if (mounted && date != null) setState(() => _expiry = date);
+                },
+              ),
+              if (_expiry != null) IconButton(tooltip: 'Clear expiry', icon: const Icon(Icons.clear),
+                onPressed: () => setState(() => _expiry = null)),
+            ]
             ),
           ],
         ),
@@ -806,7 +856,15 @@ class _ChangeDialogState extends State<_ChangeDialog> {
         PrimaryButton(
           label: 'Save & file',
           icon: Icons.check_rounded,
-          onPressed: () => Navigator.pop(context, (_code, _year.text)),
+          onPressed: () {
+            final value = _year.text.trim().replaceAllMapped(RegExp('[০-৯]'),
+              (m) => (m[0]!.codeUnitAt(0) - 0x09e6).toString());
+            if (value.isNotEmpty && !RegExp(r'^[0-9]{4}$').hasMatch(value)) {
+              setState(() => _error = 'Use four digits or leave blank');
+              return;
+            }
+            Navigator.pop(context, (_code, value, _expiry));
+          },
         ),
       ],
     );

@@ -333,7 +333,7 @@ class LiveRepository extends DocumentRepository {
         label: 'Duplicates prevented',
         value: '$_duplicates',
         note: 'Saved ${formatSize(_duplicateBytes)}',
-        trend: const [10, 10, 10, 10, 10, 10, 10],
+        trend: const [],
       ),
     ];
   }

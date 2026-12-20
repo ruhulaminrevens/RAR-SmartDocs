@@ -3,13 +3,15 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../../data/models.dart';
+import '../../data/local_vault.dart';
 import '../../data/repository.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../widgets/common.dart';
 
 class VaultScreen extends StatefulWidget {
-  const VaultScreen({super.key, required this.repository, required this.run});
+  const VaultScreen({super.key, required this.repository, required this.run, this.target});
+  final String? target;
 
   final DocumentRepository repository;
   final RunAction run;
@@ -20,7 +22,45 @@ class VaultScreen extends StatefulWidget {
 
 class _VaultScreenState extends State<VaultScreen> {
   late String _folder = widget.repository.isSample ? 'trade-license/2026' : '';
-  int _selected = 0;
+  static const _pageSize = 12;
+  int _page = 0;
+  String? _selectedId;
+  String _type = 'All files';
+  String _order = 'Newest';
+  bool _pending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.target != null) {
+      _folder = '';
+      _selectedId = widget.target;
+      final index = widget.repository.documents().indexWhere((d) => d.id == _selectedId);
+      if (index >= 0) _page = index ~/ _pageSize;
+    }
+  }
+
+  void _reset() {
+    _page = 0;
+    _selectedId = null;
+  }
+
+  Widget _picker(String label, List<String> items, String current, ValueChanged<String> change) =>
+      PopupMenuButton<String>(
+        tooltip: label, initialValue: current,
+        onSelected: (v) => setState(() { change(v); _reset(); }),
+        itemBuilder: (_) => [for (final item in items) CheckedPopupMenuItem(
+          value: item, checked: current == item, child: Text(item))],
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(color: AppColors.wash, borderRadius: BorderRadius.circular(10)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(current), const SizedBox(width: 6), const Icon(Icons.expand_more, size: 16),
+          ]),
+        ),
+      );
+
   bool _grid = true;
 
   bool _inFolder(VaultDocument d) => _folder.isEmpty || d.folderKey == _folder || d.folderKey.startsWith('$_folder/');
@@ -38,7 +78,7 @@ class _VaultScreenState extends State<VaultScreen> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          SecondaryButton(label: 'Remove', color: AppColors.red, onPressed: () => Navigator.pop(context, true)),
+          if (!sample) SecondaryButton(label: 'Remove', color: AppColors.red, onPressed: () => Navigator.pop(context, true)),
         ],
       ),
     );
@@ -49,8 +89,21 @@ class _VaultScreenState extends State<VaultScreen> {
   Widget build(BuildContext context) {
     final repo = widget.repository;
     final folders = repo.folders();
-    final docs = repo.documents().where(_inFolder).toList();
-    if (_selected >= docs.length) _selected = docs.isEmpty ? 0 : docs.length - 1;
+    final matches = repo.documents().where(_inFolder).where((d) {
+      final pdf = d.mime == 'application/pdf' || d.fileName.toLowerCase().endsWith('.pdf');
+      if (_pending && d.status == DocStatus.verified) return false;
+      return _type == 'All files' || (_type == 'PDF' ? pdf : !pdf);
+    }).toList();
+    if (_order == 'Name A–Z') matches.sort((a,b) => a.fileName.toLowerCase().compareTo(b.fileName.toLowerCase()));
+    if (_order == 'Expiry first') {
+      final last = DateTime(9999);
+      matches.sort((a,b) => (a.expiryDate ?? last).compareTo(b.expiryDate ?? last));
+    }
+    final pages = matches.isEmpty ? 1 : (matches.length + _pageSize - 1) ~/ _pageSize;
+    if (_page >= pages) _page = pages - 1;
+    final docs = matches.skip(_page * _pageSize).take(_pageSize).toList();
+    final selected = docs.indexWhere((d) => d.id == _selectedId);
+    final index = selected < 0 ? 0 : selected;
     final current = folders.where((f) => f.key == _folder).firstOrNull;
     final title = _folder.isEmpty
         ? 'All documents'
@@ -67,9 +120,10 @@ class _VaultScreenState extends State<VaultScreen> {
         actions: [
           if (repo.isSample) const SampleBanner(),
           SecondaryButton(
-            label: 'Export ZIP',
+            label: 'Export results (${matches.length})',
             icon: Icons.archive_outlined,
-            onPressed: busy ? null : () => widget.run(repo.exportZip),
+            onPressed: busy || matches.isEmpty || repo is! LiveRepository ? null
+                : () => widget.run(() => repo.exportSelection(matches.map((d) => d.id).toSet())),
           ),
           _ViewToggle(grid: _grid, onChanged: (g) => setState(() => _grid = g)),
           PrimaryButton(
@@ -79,6 +133,31 @@ class _VaultScreenState extends State<VaultScreen> {
           ),
         ],
       ),
+      Wrap(spacing: 10, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        _picker('File type', const ['All files', 'PDF', 'Images'], _type, (v) => _type = v),
+        _picker('Sort files', const ['Newest', 'Name A–Z', 'Expiry first'], _order, (v) => _order = v),
+        FilterChip(label: const Text('Unverified'), selected: _pending, onSelected: (v) => setState(() {
+          _pending = v;
+          _reset();
+        })),
+        if (_folder.isNotEmpty || _pending || _type != 'All files' || _order != 'Newest')
+          TextButton(onPressed: () => setState(() {
+            _folder = '';
+            _type = 'All files';
+            _order = 'Newest';
+            _pending = false;
+            _reset();
+          }), child: const Text('Reset filters')),
+        if (pages > 1) ...[
+          IconButton(tooltip: 'Previous page', onPressed: _page > 0 ? () => setState(() {
+            _page--; _selectedId = null;
+          }) : null, icon: const Icon(Icons.chevron_left)),
+          Text('${_page+1} / $pages'),
+          IconButton(tooltip: 'Next page', onPressed: _page+1 < pages ? () => setState(() {
+            _page++; _selectedId = null;
+          }) : null, icon: const Icon(Icons.chevron_right)),
+        ],
+      ]),
       LayoutBuilder(builder: (context, c) {
         final tree = _FolderTree(
           folders: folders,
@@ -86,7 +165,7 @@ class _VaultScreenState extends State<VaultScreen> {
           provider: repo.storage().provider,
           onSelect: (k) => setState(() {
             _folder = k;
-            _selected = 0;
+            _reset();
           }),
         );
         if (docs.isEmpty) {
@@ -94,13 +173,13 @@ class _VaultScreenState extends State<VaultScreen> {
             child: Text(
               repo.isEmpty
                   ? 'Vault এখনো খালি। "Add documents" চাপুন বা file এই window-এ টেনে আনুন।'
-                  : 'এই folder-এ এখনো কিছু নেই। Review queue-তে কিছু অপেক্ষা করছে কিনা দেখুন।',
+                  : 'No matches · Filter বদলান অথবা অন্য folder দেখুন।',
               style: const TextStyle(color: AppColors.muted),
             ),
           );
           if (c.maxWidth >= 760) {
             return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              SizedBox(width: 240, child: tree),
+              SizedBox(width: 204, child: tree),
               const SizedBox(width: 18),
               Expanded(child: empty),
             ]);
@@ -109,14 +188,14 @@ class _VaultScreenState extends State<VaultScreen> {
         }
         final list = _DocumentList(
           docs: docs,
-          selected: _selected,
+          selected: index,
           grid: _grid,
           storage: repo.storage(),
           sample: repo.isSample,
           repository: repo,
-          onSelect: (i) => setState(() => _selected = i),
+          onSelect: (i) => setState(() => _selectedId = docs[i].id),
         );
-        final doc = docs[_selected];
+        final doc = docs[index];
         final detail = _DetailPanel(
           doc: doc,
           sample: repo.isSample,
@@ -124,15 +203,15 @@ class _VaultScreenState extends State<VaultScreen> {
           onOpen: () => widget.run(() => repo.openInCloud(doc.id)),
           onRemove: () => _remove(doc),
         );
-        if (c.maxWidth >= 1240) {
+        if (c.maxWidth >= 1040) {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(width: 240, child: tree),
+              SizedBox(width: 204, child: tree),
               const SizedBox(width: 18),
               Expanded(child: list),
               const SizedBox(width: 18),
-              SizedBox(width: 330, child: detail),
+              SizedBox(width: 292, child: detail),
             ],
           );
         }
@@ -140,13 +219,16 @@ class _VaultScreenState extends State<VaultScreen> {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(width: 220, child: tree),
+              SizedBox(width: 204, child: tree),
               const SizedBox(width: 18),
               Expanded(child: Column(children: [list, const SizedBox(height: 18), detail])),
             ],
           );
         }
-        return Column(children: [list, const SizedBox(height: 18), detail, const SizedBox(height: 18), tree]);
+        return Column(children: [
+          ExpansionTile(title: const Text('Browse folders'), children: [tree]),
+          const SizedBox(height: 12), detail, const SizedBox(height: 18), list,
+        ]);
       }),
     ]);
   }
@@ -294,16 +376,14 @@ class _DocumentList extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  sample || storage.connected
-                      ? 'এই folder আপনার Google Drive-এ। App বন্ধ করলেও file-গুলো Drive-এ থেকে যাবে।'
-                      : 'File-গুলো এখন এই browser-এ রাখা। Google Drive যুক্ত হলে একই folder সাজিয়ে সেখানে যাবে; চাইলে এখনই Export ZIP নিতে পারেন।',
+                  sample ? 'Sample documents' : storage.connected ? 'Drive connected · See file status' : 'Stored in this browser · Export a backup',
                   style: const TextStyle(color: AppColors.muted, fontSize: 13),
                 ),
               ),
               const SizedBox(width: 10),
               StatusChip(
-                tone: sample || storage.connected ? Tone.ok : Tone.accent,
-                label: sample || storage.connected ? '${docs.length} files · in sync' : '${docs.length} files',
+                tone: Tone.info,
+                label: '${docs.length} files',
               ),
             ],
           ),
@@ -378,7 +458,7 @@ class _DocCard extends StatelessWidget {
                   alignment: Alignment.bottomCenter,
                   clipBehavior: Clip.hardEdge,
                   child: doc.mime.startsWith('image/') && doc.hasOriginal
-                      ? _Thumbnail(id: doc.id, repository: repository)
+                      ? _Thumbnail(key: ValueKey(doc.id), id: doc.id, repository: repository)
                       : Transform.translate(
                           offset: const Offset(0, 14),
                           child: Transform.rotate(angle: -0.035, child: const _Page()),
@@ -543,9 +623,9 @@ class _DetailPanel extends StatelessWidget {
             runSpacing: 8,
             children: [
               SecondaryButton(label: 'Download', icon: Icons.download_rounded, onPressed: onDownload),
-              if (sample || doc.driveLink != null)
+              if (doc.status == DocStatus.verified && doc.driveLink != null)
                 SecondaryButton(label: 'Open in Drive', icon: Icons.open_in_new_rounded, onPressed: onOpen),
-              SecondaryButton(label: 'Remove', icon: Icons.delete_outline_rounded, color: AppColors.red, onPressed: onRemove),
+              if (!sample) SecondaryButton(label: 'Remove', icon: Icons.delete_outline_rounded, color: AppColors.red, onPressed: onRemove),
             ],
           ),
           const SizedBox(height: 16),
@@ -581,7 +661,7 @@ class _DetailPanel extends StatelessWidget {
 }
 
 class _Thumbnail extends StatelessWidget {
-  const _Thumbnail({required this.id, required this.repository});
+  const _Thumbnail({super.key, required this.id, required this.repository});
 
   final String id;
   final DocumentRepository repository;

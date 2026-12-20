@@ -37,7 +37,7 @@ class GlassCard extends StatelessWidget {
           color: highlight ? const Color(0x8C5DD8FF) : AppColors.line,
         ),
         boxShadow: const [
-          BoxShadow(color: Color(0x40000000), blurRadius: 40, offset: Offset(0, 20)),
+          BoxShadow(color: Color(0x19000000), blurRadius: 14, offset: Offset(0, 5)),
         ],
       ),
       child: child,
@@ -196,7 +196,7 @@ class PrimaryButton extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(AppRadii.control),
         gradient: const LinearGradient(colors: [AppColors.violetDeep, AppColors.blue]),
-        boxShadow: const [BoxShadow(color: Color(0x596D35FF), blurRadius: 24, offset: Offset(0, 8))],
+        boxShadow: const [BoxShadow(color: Color(0x306D35FF), blurRadius: 12, offset: Offset(0, 8))],
       ),
       child: TextButton.icon(
         onPressed: onPressed,
@@ -482,7 +482,7 @@ class SampleBanner extends StatelessWidget {
         border: Border.all(color: const Color(0x59F5B849)),
       ),
       child: const Text(
-        'Preview · sample data — আসল document এখনো যুক্ত হয়নি',
+        'Preview · sample data',
         style: TextStyle(color: Color(0xFFFBE3B4), fontSize: 12, fontWeight: FontWeight.w600),
       ),
     );
@@ -523,4 +523,3 @@ typedef NotReady = void Function(String what);
 
 /// Runs a repository action and shows its message, if any.
 typedef RunAction = void Function(Future<String?> Function() action);
-

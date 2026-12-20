@@ -30,43 +30,59 @@ class CommandCenterScreen extends StatelessWidget {
     required this.onOpenReview,
     required this.onOpenVault,
     required this.run,
+    required this.onSetup,
+    required this.onDocument,
   });
 
   final DocumentRepository repository;
   final VoidCallback onOpenReview;
   final VoidCallback onOpenVault;
   final RunAction run;
+  final VoidCallback onSetup;
+  final void Function(String, bool) onDocument;
 
   @override
   Widget build(BuildContext context) {
     final busy = repository.busyMessage != null;
+    final demo = repository.isSample;
+    final empty = repository.isEmpty;
     return PageFrame(children: [
-      PageHeader(
-        kicker: 'COMMAND CENTER · ${repository.workspace.name.toUpperCase()}',
-        title: greeting(DateTime.now()),
-        actions: [
-          if (repository.isSample) const SampleBanner(),
-          SecondaryButton(
-            label: 'Scan a folder',
-            icon: Icons.document_scanner_outlined,
-            onPressed: busy ? null : () => run(() => repository.addFiles(folder: true)),
+      if (empty)
+        _Welcome(repository: repository, run: run, onSetup: onSetup)
+      else ...[
+        PageHeader(
+          kicker: 'COMMAND CENTER · ${repository.workspace.name.toUpperCase()}',
+          title: 'Document overview',
+          actions: [
+            if (demo) const SampleBanner()
+            else ...[
+              SecondaryButton(label: 'Scan a folder', icon: Icons.folder_open_outlined,
+                  onPressed: busy ? null : () => run(() => repository.addFiles(folder: true))),
+              PrimaryButton(label: 'Add documents', icon: Icons.add_rounded,
+                  onPressed: busy ? null : () => run(() => repository.addFiles())),
+            ],
+          ],
+        ),
+        if (repository.waitingCount > 0)
+          Material(
+            color: const Color(0xFF25233D),
+            borderRadius: BorderRadius.circular(14),
+            child: ListTile(
+              onTap: onOpenReview,
+              leading: const Icon(Icons.fact_check_outlined, color: AppColors.amber),
+              title: Text('${repository.waitingCount} awaiting review'),
+              subtitle: const Text('ফাইলের ধরন ও মেয়াদ মিলিয়ে নিন'),
+              trailing: const Icon(Icons.arrow_forward_rounded, color: AppColors.cyan),
+            ),
           ),
-          PrimaryButton(
-            label: 'Add documents',
-            icon: Icons.upload_rounded,
-            onPressed: busy ? null : () => run(() => repository.addFiles()),
-          ),
-        ],
-      ),
-      if (repository.isEmpty) _StartCard(repository: repository, run: run),
-      _Pipeline(stages: repository.pipeline(), onOpenReview: onOpenReview),
-      if (!repository.isEmpty) _KpiGrid(kpis: repository.kpis()),
-      if (!repository.isEmpty) LayoutBuilder(builder: (context, c) {
-        final intake = _IntakeTable(items: repository.intake(), onOpenReview: onOpenReview, onOpenVault: onOpenVault);
+        _KpiGrid(kpis: repository.kpis()),
+      ],
+      if (!empty) LayoutBuilder(builder: (context, c) {
+        final intake = _IntakeTable(items: repository.intake(), onDocument: onDocument, onOpenVault: onOpenVault);
         final aside = _Aside(
           health: repository.vaultHealthPercent(),
           healthNote: repository.vaultHealthNote(),
-          renewals: repository.renewals(),
+          renewals: repository.renewals().take(5).toList(),
         );
         if (c.maxWidth >= 1080) {
           return Row(
@@ -80,12 +96,14 @@ class CommandCenterScreen extends StatelessWidget {
         }
         return Column(children: [intake, const SizedBox(height: 20), aside]);
       }),
+      if (!empty) _Pipeline(stages: repository.pipeline(), onOpenReview: onOpenReview, demo: demo),
     ]);
   }
 }
 
 class _Pipeline extends StatelessWidget {
-  const _Pipeline({required this.stages, required this.onOpenReview});
+  const _Pipeline({required this.stages, required this.onOpenReview, required this.demo});
+  final bool demo;
 
   final List<PipelineStage> stages;
   final VoidCallback onOpenReview;
@@ -102,8 +120,8 @@ class _Pipeline extends StatelessWidget {
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text("Today's intake pipeline", style: t.titleLarge),
-              Text('ফোন, PC আর WhatsApp থেকে আসা file কোন ধাপে আছে', style: t.bodySmall),
+              Text(demo ? "Today's intake pipeline" : "Processing summary", style: t.titleLarge),
+
               const StatusChip(tone: Tone.ok, label: 'Originals untouched'),
             ],
           ),
@@ -238,7 +256,7 @@ class _KpiCard extends StatelessWidget {
               Expanded(
                 child: Text(kpi.value, style: Theme.of(context).textTheme.displaySmall?.copyWith(fontSize: 34)),
               ),
-              TrendBars(values: kpi.trend, color: color),
+              if (kpi.trend.isNotEmpty) TrendBars(values: kpi.trend, color: color),
             ],
           ),
           const SizedBox(height: 12),
@@ -257,10 +275,10 @@ IconData sourceIcon(IntakeSource s) => switch (s) {
     };
 
 class _IntakeTable extends StatelessWidget {
-  const _IntakeTable({required this.items, required this.onOpenReview, required this.onOpenVault});
+  const _IntakeTable({required this.items, required this.onDocument, required this.onOpenVault});
 
   final List<IntakeItem> items;
-  final VoidCallback onOpenReview;
+  final void Function(String, bool) onDocument;
   final VoidCallback onOpenVault;
 
   static const _minWidth = 760.0;
@@ -283,7 +301,20 @@ class _IntakeTable extends StatelessWidget {
             ),
           ),
           LayoutBuilder(builder: (context, c) {
-            final width = c.maxWidth < _minWidth ? _minWidth : c.maxWidth;
+            if (c.maxWidth < _minWidth) {
+              return Column(children: [
+                for (final item in items)
+                  ListTile(
+                    onTap: () => onDocument(item.id, item.status == DocStatus.review),
+                    leading: Icon(sourceIcon(item.source), color: AppColors.cyan),
+                    title: Text(item.fileName, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle: Text(item.filedAs, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    trailing: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 100),
+                      child: StatusChip(tone: toneForStatus(item.status), label: labelForStatus(item.status))),
+                  ),
+              ]);
+            }
+            final width = c.maxWidth;
             return SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: SizedBox(
@@ -294,7 +325,7 @@ class _IntakeTable extends StatelessWidget {
                       const [
                         Text('FILE'),
                         Text('FILED AS'),
-                        Text('AI CONFIDENCE'),
+                        Text('CONFIDENCE'),
                         Text('STATUS'),
                       ],
                       header: true,
@@ -375,10 +406,10 @@ class _IntakeTable extends StatelessWidget {
       ),
       StatusChip(tone: toneForStatus(item.status), label: labelForStatus(item.status)),
     ]);
-    if (!review) return row;
+
     return Material(
       color: Colors.transparent,
-      child: InkWell(onTap: onOpenReview, child: row),
+      child: InkWell(onTap: () => onDocument(item.id, review), child: row),
     );
   }
 }
@@ -462,75 +493,109 @@ class _Aside extends StatelessWidget {
   }
 }
 
-/// First-run card: the three ways in, and what happens to the files.
-class _StartCard extends StatelessWidget {
-  const _StartCard({required this.repository, required this.run});
-
+class _Welcome extends StatelessWidget {
+  const _Welcome({required this.repository, required this.run, required this.onSetup});
   final DocumentRepository repository;
   final RunAction run;
+  final VoidCallback onSetup;
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    Widget way(IconData icon, String title, String body, {VoidCallback? onTap, String? action}) => Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: AppColors.wash,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.line),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              IconTile(icon: icon, size: 38, color: AppColors.cyan),
-              const SizedBox(height: 12),
-              Text(title, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-              const SizedBox(height: 6),
-              Text(body, style: t.bodySmall),
-              if (action != null) ...[
-                const SizedBox(height: 12),
-                SecondaryButton(label: action, onPressed: onTap),
-              ],
-            ],
-          ),
-        );
-    return GlassCard(
-      highlight: true,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('শুরু করুন: আপনার document যোগ করুন', style: t.titleLarge),
-          const SizedBox(height: 6),
-          Text(
-            'ছবি আর PDF এই browser-এই পড়া হয়, বাংলা আর English দুটোই। App নিজে বুঝে ঠিক folder-এ রাখে; '
-            'নিশ্চিত না হলে Review-এ আপনাকে জিজ্ঞেস করে। আপনার computer-এর আসল file যেমন আছে তেমনই থাকে।',
-            style: t.bodySmall,
-          ),
-          const SizedBox(height: 16),
-          LayoutBuilder(builder: (context, c) {
-            final cols = c.maxWidth >= 860 ? 3 : (c.maxWidth >= 520 ? 2 : 1);
-            const gap = 12.0;
-            final w = (c.maxWidth - gap * (cols - 1)) / cols - 0.5;
-            return Wrap(spacing: gap, runSpacing: gap, children: [
-              SizedBox(
-                width: w,
-                child: way(Icons.upload_file_outlined, 'File বেছে নিন', 'এক বা একাধিক ছবি/PDF। এই window-এ টেনে এনে ছাড়লেও হবে।',
-                    action: 'Add documents', onTap: () => run(() => repository.addFiles())),
-              ),
-              SizedBox(
-                width: w,
-                child: way(Icons.folder_open_outlined, 'পুরো folder scan', 'Downloads বা অফিসের document folder বাছুন; ভেতরের সব ছবি আর PDF নেওয়া হবে।',
-                    action: 'Scan a folder', onTap: () => run(() => repository.addFiles(folder: true))),
-              ),
-              SizedBox(
-                width: w,
-                child: way(Icons.chat_outlined, 'WhatsApp-এর file',
-                    'WhatsApp Desktop-এ file save করুন, তারপর সেই folder scan করুন। WhatsApp-এর নাম (IMG-…-WA…) দেখে app চিনে নেয়।'),
-              ),
-            ]);
-          }),
-        ],
+    final busy = repository.busyMessage != null;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      PageHeader(kicker: 'COMMAND CENTER · ${repository.workspace.name.toUpperCase()}',
+        title: 'Document workspace',
+        actions: [SecondaryButton(label: 'Workspace settings', icon: Icons.tune_rounded, onPressed: onSetup)]),
+      const SizedBox(height: 24),
+      Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(colors: [Color(0xFF151F37), Color(0xFF22214D), Color(0xFF123856)]),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: AppColors.lineStrong),
+        ),
+        child: LayoutBuilder(builder: (_, c) {
+          final wide = c.maxWidth >= 720;
+          return Stack(alignment: Alignment.centerRight, children: [
+            if (wide) const Positioned(right: 0, top: 0, bottom: 0,
+              child: RepaintBoundary(child: SizedBox(width: 290, child: CustomPaint(painter: _FolderArt())))),
+            Padding(padding: EdgeInsets.fromLTRB(wide ? 36 : 20, 38, wide ? 290 : 20, 38),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Icon(Icons.drive_folder_upload_outlined, color: AppColors.cyan, size: 34),
+                const SizedBox(height: 20),
+                Text('শুরু করুন: আপনার document যোগ করুন',
+                  style: t.headlineSmall?.copyWith(fontSize: wide ? 26 : 21, height: 1.4)),
+                const SizedBox(height: 10),
+                Text('Drop PDFs or images here. SmartDocs reads বাংলা and English, groups files by category and flags uncertain matches.',
+                  style: t.bodyMedium?.copyWith(color: const Color(0xFFCBD6F0))),
+                const SizedBox(height: 24),
+                Wrap(spacing: 12, runSpacing: 10, children: [
+                  PrimaryButton(label: 'Add documents', icon: Icons.add_rounded,
+                    onPressed: busy ? null : () => run(() => repository.addFiles())),
+                  SecondaryButton(label: 'Scan a folder', icon: Icons.folder_open_rounded,
+                    onPressed: busy ? null : () => run(() => repository.addFiles(folder: true))),
+                ]),
+              ])),
+          ]);
+        }),
       ),
-    );
+      const SizedBox(height: 24),
+      GlassCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Before you import', style: t.titleLarge),
+        const SizedBox(height: 12),
+        for (final tip in [
+          (Icons.verified_user_outlined, 'Originals stay untouched', 'এই browser-এ কপি থাকবে। Browser data মুছলে কপি হারাতে পারেন।'),
+          (Icons.chat_bubble_outline_rounded, 'WhatsApp attachments', 'প্রথমে ছবিটি বা PDF ডাউনলোড করুন। তারপর Add documents থেকে বেছে নিন।'),
+          (Icons.cloud_outlined, 'Back up your vault', 'Use Export ZIP for a local backup. Check Drive availability under Sources & storage.'),
+        ])
+          Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Row(children: [
+            IconTile(icon: tip.$1, color: AppColors.cyan, size: 38), const SizedBox(width: 14),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(tip.$2, style: t.titleMedium), const SizedBox(height: 3), Text(tip.$3, style: t.bodySmall),
+            ])),
+          ])),
+      ])),
+    ]);
   }
+}
+
+class _FolderArt extends CustomPainter {
+  const _FolderArt();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.translate(138, size.height / 2);
+    for (final radius in [111.0, 137.0, 168.0, 209.0]) {
+      canvas.drawCircle(Offset.zero, radius, Paint()..color = const Color(0x225DD8FF)..style = PaintingStyle.stroke);
+    }
+    canvas.rotate(-0.12);
+    final back = Path()..moveTo(-96, 68)..lineTo(-96,-56)..quadraticBezierTo(-96,-70,-80,-70)
+      ..lineTo(-28,-70)..lineTo(-10,-52)..lineTo(75,-52)..quadraticBezierTo(93,-52,93,-36)
+      ..lineTo(93,68)..close();
+    canvas.drawPath(back, Paint()..color = const Color(0xFF8F85F8));
+    for (var i = 0; i < 2; i++) {
+      canvas.save();
+      canvas.rotate(i == 0 ? -0.14 : 0.22);
+      canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-60,-90,126,137), const Radius.circular(10)),
+        Paint()..color = i == 0 ? const Color(0xFF65D8EC) : const Color(0xFFE1EEFF));
+      for (var j = 0; j < 3; j++) {
+        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(-42,-71+j*13.0,j==0 ? 46 : 83,5),const Radius.circular(3)),
+          Paint()..color = const Color(0xFF839CCB));
+      }
+      canvas.restore();
+    }
+    final face = Path()..moveTo(-98,-16)..quadraticBezierTo(-98,-29,-83,-29)..lineTo(93,-29)
+      ..quadraticBezierTo(109,-29,106,-12)..lineTo(92,66)..quadraticBezierTo(89,80,73,80)
+      ..lineTo(-80,80)..quadraticBezierTo(-96,80,-96,64)..close();
+    canvas.drawPath(face, Paint()..shader = const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+      colors: [Color(0xFF59DBF3), Color(0xFF417AEC),Color(0xFF5442CA)]).createShader(face.getBounds()));
+    canvas.drawPath(face, Paint()..style = PaintingStyle.stroke..color = const Color(0x8877EBFF));
+    final tick = Path()..moveTo(-16,23)..lineTo(-4,35)..lineTo(20,10);
+    canvas.drawPath(tick, Paint()..style = PaintingStyle.stroke..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round..strokeWidth = 6..color = Colors.white);
+  }
+
+  @override
+  bool shouldRepaint(_FolderArt oldDelegate) => false;
 }
