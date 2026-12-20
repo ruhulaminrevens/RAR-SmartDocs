@@ -42,6 +42,22 @@ class _SetupScreenState extends State<SetupScreen> {
     super.dispose();
   }
 
+  Future<void> _confirmDrive(DocumentRepository repo) async {
+    final count = repo.storage().waitingForCloud;
+    final connect = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Connect and sync?'),
+        content: Text('$count filed documents are waiting. New filings will also sync to the Google account you choose until you disconnect or reload.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          PrimaryButton(label: 'Continue to Google', onPressed: () => Navigator.pop(ctx, true)),
+        ],
+      ),
+    );
+    if (mounted && connect == true) widget.run(repo.connectCloud);
+  }
+
   void _fillFrom(MailSettings? m) {
     if (m == null || identical(m, _shown)) return;
     _shown = m;
@@ -246,9 +262,18 @@ class _SetupScreenState extends State<SetupScreen> {
                 ? PrimaryButton(
                     label: s.connected ? 'Sync now' : 'Connect Google Drive',
                     icon: Icons.cloud_upload_outlined,
-                    onPressed: busy ? null : () => widget.run(s.connected ? repo.syncToCloud : repo.connectCloud),
+                    onPressed: busy || repo.isSample ? null : () {
+                      if (s.connected) {
+                        widget.run(repo.syncToCloud);
+                      } else {
+                        _confirmDrive(repo);
+                      }
+                    },
                   )
                 : null),
+        if (repo is LiveRepository && s.connected)
+          SecondaryButton(label: 'Disconnect this session', icon: Icons.link_off_rounded,
+            onPressed: busy ? null : () => widget.run(repo.disconnectCloud)),
         const Divider(),
         Text('Drive connect করলে filed documents আপলোড হবে। নতুন filed documents-ও এই session-এ sync হবে।', style: t.bodySmall),
       ]),

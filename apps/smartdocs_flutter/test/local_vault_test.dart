@@ -198,4 +198,16 @@ void main() {
     expect(repo.reviewQueue().single.filingStatus, DocStatus.failed);
     expect(repo.storage().inCloud, 0);
   });
+
+  test('disconnect blocks subsequent uploads but keeps prior copies', () async {
+    bridge.driveClientId = 'test';
+    await repo.connectCloud();
+    await repo.addPicked([file('BIN_certificate.pdf', 'existing')]);
+    await repo.disconnectCloud();
+    await repo.addPicked([file('TIN_certificate.pdf', 'new')]);
+    expect(bridge.uploads, 1);
+    expect(repo.storage().connected, isFalse);
+    expect(repo.storage().inCloud, 1);
+    expect(repo.storage().waitingForCloud, 1);
+  });
 }

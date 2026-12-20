@@ -722,6 +722,13 @@ class LiveRepository extends DocumentRepository {
     }
   }
 
+  Future<String?> disconnectCloud() async {
+    if (_busy != null) return 'Wait for the current operation to finish.';
+    _token = null;
+    notifyListeners();
+    return 'Sync stopped. Existing Drive copies and Google permissions are unchanged.';
+  }
+
   @override
   Future<String?> connectCloud() async {
     if (bridge.driveClientId.isEmpty) {

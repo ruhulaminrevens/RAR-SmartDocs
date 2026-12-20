@@ -63,6 +63,8 @@ class _MembersScreenState extends State<MembersScreen> {
               ],
             ],
           ),
+          const Text('Members manage team access. Files in My vault stay in this browser, even after sign-out. Use a private browser profile on shared devices.',
+              style: TextStyle(color: AppColors.muted)),
           if (cloud.busy) const LinearProgressIndicator(minHeight: 2, color: AppColors.cyan, backgroundColor: Colors.transparent),
           ...switch (cloud.state) {
             CloudState.unavailable => [_unavailable()],

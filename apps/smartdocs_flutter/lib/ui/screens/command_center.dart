@@ -120,7 +120,7 @@ class _Pipeline extends StatelessWidget {
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text(demo ? "Today's intake pipeline" : "Processing summary", style: t.titleLarge),
+              Text(demo ? "Today's intake pipeline" : 'Processing summary', style: t.titleLarge),
 
               const StatusChip(tone: Tone.ok, label: 'Originals untouched'),
             ],

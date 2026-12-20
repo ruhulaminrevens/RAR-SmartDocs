@@ -39,7 +39,13 @@ Phase 01 (2026-12-20, branch feat/phase-01-foundation): first SQL migration and 
 | Email-link sign-in, Members (invite / role / remove / leave), Audit log screens | Built, 53 Flutter tests + 43 DB checks pass |
 | Owner dashboard steps: Site URL + redirect, custom SMTP | Waiting on owner |
 
-## Active task
+## Web 0.2.0 preview candidate
+
+The current web client extends the Flutter preview on feat/web-app-shell (baseline 92a2357). See [release scope](releases/web-v0.2.0.md). Browser vault data is local, independent from the Supabase team directory. No hosted database changes in this update. The current public configuration includes a Google OAuth client ID and Supabase public settings. Their presence does not demonstrate live account access.
+
+CI on 1e1435d passed 73 Flutter tests, the web build and the contracts/database job. Check [PR 4](https://github.com/ruhulaminrevens/RAR-SmartDocs/pull/4) for subsequent browser checks, disconnect coverage and final status. Live OAuth, mail delivery, native packages and medical/legal document accuracy remain unverified. Check GitHub Releases and Pages for publication status.
+
+## Earlier foundation checkpoint
 Phase 01 merged (PR #1, #2). Web app shell in progress on feat/web-app-shell; mobile apps later by owner decision. Owner decisions open: Project OS adopt apply (ADR 0002), Flutter web vs React (ADR-012), Apple Developer Program for iOS/macOS distribution (ADR-011), which Supabase project to use for the first real migration.
 
 Next safe task after approval: S300 continuation (entities, categories, access grants seeded from packages/contracts/templates), then S100 local domain + SQLite.
