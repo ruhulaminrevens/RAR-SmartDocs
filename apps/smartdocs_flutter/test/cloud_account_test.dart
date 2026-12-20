@@ -60,11 +60,19 @@ void main() {
   });
 
   test('explains when the built-in mail server will not send to an address', () async {
-    final cloud = FakeCloud()..on('POST /auth/v1/otp', {'msg': 'Email address not authorized'}, status: 400);
+    final cloud = FakeCloud()
+      ..on('POST /auth/v1/otp', {'code': 400, 'error_code': 'email_address_not_authorized', 'msg': 'Email address "x" cannot be used'}, status: 400);
     final account = CloudAccount(MemoryBridge(), config: config, transport: cloud, clock: now);
     final message = await account.sendLink('someone@example.test');
     expect(message, contains('SMTP'));
     expect(account.state, CloudState.signedOut);
+  });
+
+  test('says plainly when an address is refused', () async {
+    final cloud = FakeCloud()
+      ..on('POST /auth/v1/otp', {'code': 400, 'error_code': 'email_address_invalid', 'msg': 'Email address "x" is invalid'}, status: 400);
+    final account = CloudAccount(MemoryBridge(), config: config, transport: cloud, clock: now);
+    expect(await account.sendLink('someone@example.test'), contains('ঠিকানাটা আবার দেখুন'));
   });
 
   test('signs in from the link, tidies the address and loads the workspace', () async {

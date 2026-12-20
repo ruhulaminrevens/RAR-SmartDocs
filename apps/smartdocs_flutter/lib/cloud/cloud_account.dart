@@ -613,15 +613,25 @@ class CloudAccount extends ChangeNotifier {
   void _saveSession() => _bridge.writeSetting(_sessionKey, jsonEncode(_session!.toJson()));
 
   String _authError(CloudReply reply) {
-    final body = reply.body.toLowerCase();
-    if (reply.status == 429 || body.contains('rate limit')) {
+    var code = '';
+    var text = '';
+    try {
+      final m = (reply.json as Map).cast<String, dynamic>();
+      code = (m['error_code'] ?? '').toString();
+      text = (m['msg'] ?? m['error_description'] ?? m['message'] ?? '').toString();
+    } catch (_) {}
+    final lower = '$code $text'.toLowerCase();
+    if (reply.status == 429 || lower.contains('rate_limit') || lower.contains('rate limit')) {
       return 'এখন অনেকবার চাওয়া হয়েছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।';
     }
-    if (body.contains('not authorized')) {
+    if (lower.contains('not_authorized') || lower.contains('not authorized')) {
       return 'এই email-এ এখনো link পাঠানো যায় না। Supabase-এ নিজের email server (SMTP) যুক্ত হলে সবাই পাবে।';
     }
-    if (body.contains('signups not allowed')) return 'নতুন account খোলা এখন বন্ধ।';
-    return 'Sign-in server সাড়া দেয়নি (${reply.status})।';
+    if (lower.contains('email_address_invalid') || lower.contains('is invalid')) {
+      return 'এই email-এ link পাঠানো যায় না। ঠিকানাটা আবার দেখুন।';
+    }
+    if (lower.contains('signup_disabled') || lower.contains('signups not allowed')) return 'নতুন account খোলা এখন বন্ধ।';
+    return 'Sign in হয়নি (${reply.status}${text.isEmpty ? '' : ': $text'})।';
   }
 
   String _dbError(CloudReply reply) {
