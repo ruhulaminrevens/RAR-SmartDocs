@@ -248,7 +248,7 @@ class _IntakeTable extends StatelessWidget {
   final VoidCallback onOpenReview;
   final VoidCallback onOpenVault;
 
-  static const _minWidth = 680.0;
+  static const _minWidth = 760.0;
 
   @override
   Widget build(BuildContext context) {
