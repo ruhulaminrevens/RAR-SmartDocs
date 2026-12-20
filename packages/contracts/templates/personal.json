@@ -1,0 +1,19 @@
+{
+  "$comment": "Generic personal/family document template (blueprint §3.2).",
+  "id": "personal",
+  "schemaVersion": 1,
+  "kind": "personal",
+  "categories": [
+    { "code": "identity", "label": { "en": "Identity (NID, Passport)", "bn": "পরিচয়পত্র" }, "group": "identity", "restricted": true, "reviewRequired": true, "aliases": ["nid", "passport", "birth certificate"] },
+    { "code": "education", "label": { "en": "Education", "bn": "শিক্ষা" }, "group": "education", "aliases": ["certificate", "transcript", "marksheet"] },
+    { "code": "health", "label": { "en": "Medical Reports", "bn": "চিকিৎসা" }, "group": "health", "restricted": true, "reviewRequired": true, "aliases": ["prescription", "medical report", "lab report"] },
+    { "code": "bank", "label": { "en": "Bank", "bn": "ব্যাংক" }, "group": "finance", "restricted": true, "aliases": ["bank statement", "cheque"] },
+    { "code": "tax", "label": { "en": "Tax", "bn": "কর" }, "group": "finance", "aliases": ["tax return", "e-return", "tin"] },
+    { "code": "property", "label": { "en": "Property", "bn": "সম্পত্তি" }, "group": "property", "aliases": ["deed", "dolil", "khatian", "mutation"] },
+    { "code": "insurance", "label": { "en": "Insurance", "bn": "বীমা" }, "group": "finance", "aliases": ["policy", "insurance"] },
+    { "code": "travel", "label": { "en": "Travel", "bn": "ভ্রমণ" }, "group": "travel", "aliases": ["visa", "ticket", "boarding pass"] },
+    { "code": "family", "label": { "en": "Family", "bn": "পরিবার" }, "group": "family", "aliases": ["marriage certificate", "nikah"] },
+    { "code": "receipts", "label": { "en": "Receipts & Bills", "bn": "রসিদ ও বিল" }, "group": "finance", "aliases": ["receipt", "invoice", "bill"] },
+    { "code": "other-documents", "label": { "en": "Other Documents", "bn": "অন্যান্য ডকুমেন্ট" }, "group": "misc", "aliases": [] }
+  ]
+}

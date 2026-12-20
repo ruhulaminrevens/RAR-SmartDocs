@@ -1,0 +1,26 @@
+{
+  "$comment": "Generic Bangladesh company document template. Category codes are stable identifiers; labels are shown to users. Aliases help the rule engine and folder mapping (S210). No real company data here.",
+  "id": "bd-company-compliance",
+  "schemaVersion": 1,
+  "kind": "company",
+  "categories": [
+    { "code": "bida", "label": { "en": "BIDA", "bn": "বিডা" }, "group": "legal-compliance", "aliases": ["bida", "investment development authority"] },
+    { "code": "rjsc", "label": { "en": "RJSC (Company Registration)", "bn": "আরজেএসসি" }, "group": "legal-compliance", "aliases": ["rjsc", "joint stock", "incorporation", "memorandum", "articles of association"] },
+    { "code": "tin", "label": { "en": "TIN", "bn": "টিআইএন" }, "group": "tax", "aliases": ["tin", "e-tin", "taxpayer identification"] },
+    { "code": "bin", "label": { "en": "BIN (VAT)", "bn": "বিআইএন" }, "group": "tax", "aliases": ["bin", "vat registration", "mushak"] },
+    { "code": "trade-license", "label": { "en": "Trade License", "bn": "ট্রেড লাইসেন্স" }, "group": "legal-compliance", "periodFolders": "year", "aliases": ["trade lic", "trade license", "trade licence", "ট্রেড লাইসেন্স"] },
+    { "code": "wholesale-license", "label": { "en": "Wholesale License", "bn": "পাইকারি লাইসেন্স" }, "group": "legal-compliance", "aliases": ["wholesale lic", "wholesale license", "wholesale licence"] },
+    { "code": "import-license", "label": { "en": "Import License", "bn": "আমদানি লাইসেন্স" }, "group": "legal-compliance", "aliases": ["import lic", "import license", "import licence"] },
+    { "code": "irc", "label": { "en": "IRC", "bn": "আইআরসি" }, "group": "legal-compliance", "aliases": ["irc", "import registration certificate"] },
+    { "code": "factory-license", "label": { "en": "Factory License", "bn": "কারখানা লাইসেন্স" }, "group": "legal-compliance", "aliases": ["factory lic", "factory license", "factory licence"] },
+    { "code": "fire-license", "label": { "en": "Fire License", "bn": "ফায়ার লাইসেন্স" }, "group": "legal-compliance", "aliases": ["fire lic", "fire license", "fire licence", "fire service"] },
+    { "code": "bsti", "label": { "en": "BSTI", "bn": "বিএসটিআই" }, "group": "product-certification", "aliases": ["bsti", "standards and testing"] },
+    { "code": "formulation-license", "label": { "en": "Formulation License", "bn": "ফর্মুলেশন লাইসেন্স" }, "group": "product-certification", "aliases": ["formulation lic", "formulation license", "formulation licence"] },
+    { "code": "advertisement-license", "label": { "en": "Advertisement License", "bn": "বিজ্ঞাপন লাইসেন্স" }, "group": "legal-compliance", "aliases": ["advertisement lic", "advertisement license", "advertisement licence"] },
+    { "code": "trademark", "label": { "en": "Trademark", "bn": "ট্রেডমার্ক" }, "group": "legal-compliance", "aliases": ["trademark", "trade mark"] },
+    { "code": "membership", "label": { "en": "Membership", "bn": "সদস্যপদ" }, "group": "legal-compliance", "aliases": ["membership", "chamber", "association certificate"] },
+    { "code": "other-licenses", "label": { "en": "Other Licenses", "bn": "অন্যান্য লাইসেন্স" }, "group": "legal-compliance", "aliases": ["other licences", "other licenses"] },
+    { "code": "nid", "label": { "en": "NID", "bn": "জাতীয় পরিচয়পত্র" }, "group": "identity", "restricted": true, "reviewRequired": true, "aliases": ["nid", "national id", "জাতীয় পরিচয়পত্র"] },
+    { "code": "other-documents", "label": { "en": "Other Documents", "bn": "অন্যান্য ডকুমেন্ট" }, "group": "misc", "aliases": ["other documents"] }
+  ]
+}

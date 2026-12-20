@@ -1,0 +1,30 @@
+# Dependencies and builds
+node_modules/
+dist/
+build/
+coverage/
+.dart_tool/
+.flutter-plugins*
+*.iml
+
+# Local and private configuration (selected folders, provider IDs, tokens)
+.env
+.env.*
+!.env.example
+config/local/
+*.local.json
+supabase/.temp/
+supabase/.branches/
+
+# Never commit real documents or scan output
+fixtures/private/
+scan-output/
+*.sqlite
+*.sqlite3
+*.db
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

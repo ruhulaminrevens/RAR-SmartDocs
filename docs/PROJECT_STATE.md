@@ -15,20 +15,24 @@ Date: 2026-12-20. This is the initial documentation checkpoint, not a software r
 |---|---|---|
 | Master blueprint | Documentation prepared | docs/MASTER_DEVELOPMENT_BLUEPRINT.md |
 | Agent instructions | Documentation prepared | AGENTS.md, CLAUDE.md |
-| OS adoption | NOT_RUN | S000 pending |
-| Toolchain / scaffold | NOT_STARTED | S010–S029 pending |
+| OS adoption | Preview done; apply waits for owner | docs/adr/0002-project-os-adoption.md (pinned v3.2.0 `ca35a832d2ff`) |
+| Stack decision | Proposed | docs/adr/0001-stack-and-platforms.md |
+| Toolchain / scaffold | Minimal monorepo + CI | package.json, pnpm-workspace.yaml, .github/workflows/ci.yml |
+| Workspaces, seats, roles, invitations (S300/S310 part) | Implemented, tested on PostgreSQL 16 | supabase/migrations, docs/qa/phase-01-evidence.md |
 | Windows scanner | NOT_STARTED | S100 series |
 | OCR/classification | NOT_STARTED | S200 series |
-| Database/auth/API | NOT_STARTED | S300 series |
+| Entities/categories/grants, documents, API | NOT_STARTED | S300 continuation, S320, S330 |
 | Cloud storage | NOT_STARTED | S400 series |
 | Android/WhatsApp | NOT_STARTED | S500 series |
 | Web dashboard | NOT_STARTED | S600 series |
 | Pilot/release/production | NOT_STARTED | S700 series |
 
-No application code, actual DB migration, native scan, cloud upload, live API test, CI workflow, installer, APK, or deployment has been performed. Diagrams and schema are conceptual pending implementation review; do not report as runtime PASS.
+Phase 01 (2026-12-20, branch feat/phase-01-foundation): first SQL migration and shared contracts exist and pass local tests. No migration has been applied to a real Supabase project. No native scan, cloud upload, live API, installer, APK or deployment has been performed. Diagrams and schema are conceptual pending implementation review; do not report as runtime PASS.
 
 ## Active task
-S000 — confirm actual branch/HEAD/PR; select and pin compatible published stable Project OS revision; preview adoption; identify conflicts/approval; create ADR and evidence. Follow official framework docs, not guessed commands. No direct main merge. After authorized acceptance, S010 stack/adrs, S020 minimal scaffold, S029 gate.
+Phase 01 under owner review (PR for feat/phase-01-foundation). Owner decisions open: Project OS adopt apply (ADR 0002), Flutter web vs React (ADR-012), Apple Developer Program for iOS/macOS distribution (ADR-011), which Supabase project to use for the first real migration.
+
+Next safe task after approval: S300 continuation (entities, categories, access grants seeded from packages/contracts/templates), then S100 local domain + SQLite.
 
 ## Handover template
 - Actual baseline branch + SHA:
