@@ -321,7 +321,7 @@ class _IntakeTable extends StatelessWidget {
                 width: width,
                 child: Column(
                   children: [
-                    _row(
+                    _row(context,
                       const [
                         Text('FILE'),
                         Text('FILED AS'),
@@ -341,7 +341,7 @@ class _IntakeTable extends StatelessWidget {
     );
   }
 
-  Widget _row(List<Widget> cells, {bool header = false}) {
+  Widget _row(BuildContext context, List<Widget> cells, {bool header = false}) {
     final style = header
         ? TextStyle(fontSize: 11, letterSpacing: 1.2, color: Palette.of(context).dim, fontWeight: FontWeight.w600)
         : TextStyle(fontSize: 14, color: Palette.of(context).text);
@@ -364,7 +364,7 @@ class _IntakeTable extends StatelessWidget {
 
   Widget _itemRow(BuildContext context, IntakeItem item) {
     final review = item.status == DocStatus.review;
-    final row = _row([
+    final row = _row(context, [
       Row(
         children: [
           IconTile(icon: sourceIcon(item.source)),
@@ -529,7 +529,7 @@ class _Welcome extends StatelessWidget {
                 Text('শুরু করুন: আপনার document যোগ করুন',
                   style: t.headlineSmall?.copyWith(fontSize: wide ? 26 : 21, height: 1.4)),
                 const SizedBox(height: 10),
-                Text('Drop PDFs or images here. SmartDocs reads বাংলা and English, groups files by category and flags uncertain matches.',
+                Text('Drop PDFs, photos or vCards here. SmartDocs reads বাংলা and English, groups files by category and flags uncertain matches.',
                   style: t.bodyMedium?.copyWith(color: Palette.of(context).muted)),
                 const SizedBox(height: 24),
                 Wrap(spacing: 12, runSpacing: 10, children: [

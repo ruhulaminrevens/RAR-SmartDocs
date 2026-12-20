@@ -342,7 +342,9 @@ class _TopBar extends StatelessWidget {
             child: IconButton(tooltip: 'Search documents', icon: const Icon(Icons.search_rounded), onPressed: onSearch))
               : _SearchField(onTap: onSearch)),
           const SizedBox(width: 10),
-          if (demo)
+          if (demo && MediaQuery.sizeOf(context).width < 370)
+            TextButton(onPressed: () => onDemo(false),child: const Text('Exit'))
+          else if (demo)
             TextButton.icon(onPressed: () => onDemo(false), icon: const Icon(Icons.close_rounded), label: const Text('My vault'))
           else ...[
             if (!signed && !busy)
@@ -527,7 +529,7 @@ class _SearchField extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(child: Text('Search documents', overflow: TextOverflow.ellipsis,
               style: TextStyle(color: Palette.of(context).muted))),
-            if (MediaQuery.sizeOf(context).width > 1100) Text('Ctrl K', style: monoStyle(context)),
+            if (MediaQuery.sizeOf(context).width > 1100) SizedBox(width: 55, child: FittedBox(fit: BoxFit.scaleDown, child: Text('Ctrl K', style: monoStyle(context)))),
           ]),
         ),
       ),

@@ -239,4 +239,32 @@ void main() {
     expect(find.text('Add documents to start searching'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('personal profile, appearance, backup and app on phone', (tester) async {
+    final bridge = MemoryBridge();
+    await pumpAt(tester, const Size(360,820), demo:false,bridge:bridge);
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds:450));
+      expect(tester.takeException(),isNull);
+    }
+    await tap(find.byTooltip('Open menu'));
+    await tap(find.text('Settings'));
+    await tester.enterText(find.byType(TextField).first,'Test Owner');
+    await tap(find.text('Save profile'));
+    expect(bridge.settings.values, contains('Test Owner'));
+    await tap(find.text('Appearance'));
+    for (final label in ['Light','Dark','System default']) {
+      await tap(find.text(label));
+      expect(bridge.settings['theme'],label.split(' ').first.toLowerCase());
+    }
+    await tap(find.text('Backup'));
+    expect(find.text('Restore backup'),findsOneWidget);
+    await tap(find.text('App'));
+    expect(find.text('Install app'),findsOneWidget);
+    await tap(find.text('Workspace'));
+    expect(find.text('Add business'),findsOneWidget);
+  });
 }

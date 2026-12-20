@@ -61,6 +61,10 @@
     return new Promise((resolve) => {
       const dialog = document.createElement('dialog');
       dialog.className = 'sd-import';
+    const mode = localStorage.getItem('smartdocs.theme') || 'system';
+    if (mode === 'light' || (mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches)) {
+      dialog.classList.add('light');
+    }
       dialog.setAttribute('aria-labelledby', 'import-title');
       dialog.innerHTML = `
         <h2 id="import-title">Choose documents</h2>

@@ -56,17 +56,17 @@ jobs:
           git add -A
           git commit -q -m "Web preview from ${SOURCE_SHA}"
           git push -q --force "https://x-access-token:${TOKEN}@github.com/${REPO}.git" gh-pages
-      - name: Publish Web 0.2.0 preview and integrity manifest
-        if: github.event_name == 'push' && github.ref == 'refs/heads/feat/web-app-shell' && contains(github.event.head_commit.message, '[release-web-0.2.0]')
+      - name: Publish Web 0.3.0 preview and integrity manifest
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feat/web-app-shell' && contains(github.event.head_commit.message, '[release-web-0.3.0]')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          grep -Fxq 'version: 0.2.0+2' pubspec.yaml
-          file=RAR-SmartDocs-Web-0.2.0.zip
+          grep -Fxq 'version: 0.3.0+3' pubspec.yaml
+          file=RAR-SmartDocs-Web-0.3.0.zip
           (cd build/web && zip -q -r "$RUNNER_TEMP/$file" . -x '.git/*' './.git/*' 'CNAME' './CNAME')
           (cd "$RUNNER_TEMP" && unzip -tq "$file" && sha256sum "$file" > "$file.sha256")
-          gh release create web-v0.2.0 "$RUNNER_TEMP/$file" "$RUNNER_TEMP/$file.sha256" \
-            --target "$GITHUB_SHA" --prerelease --title 'RAR SmartDocs Web 0.2.0 · Preview' \
-            --notes-file ../../docs/releases/web-v0.2.0.md
+          gh release create web-v0.3.0 "$RUNNER_TEMP/$file" "$RUNNER_TEMP/$file.sha256" \
+            --target "$GITHUB_SHA" --prerelease --title 'RAR SmartDocs Web 0.3.0 · Preview' \
+            --notes-file ../../docs/releases/web-v0.3.0.md
