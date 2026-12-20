@@ -12,7 +12,7 @@
   const base = (p) => new URL(p, document.baseURI).href;
 
   function mimeOf(file) {
-    if (file.type) return file.type;
+    if (file.type && file.type !== 'application/octet-stream') return file.type;
     const n = file.name.toLowerCase();
     if (n.endsWith('.pdf')) return 'application/pdf';
     if (/\.jpe?g$/.test(n)) return 'image/jpeg';
@@ -23,20 +23,111 @@
   }
 
   function wanted(file) {
-    return (ACCEPT.test(mimeOf(file)) || EXT.test(file.name)) && file.size > 0 && file.size <= MAX_BYTES;
+    return (ACCEPT.test(mimeOf(file)) || ((!file.type || file.type === 'application/octet-stream') && EXT.test(file.name))) && file.size > 0 && file.size <= MAX_BYTES;
   }
 
-  async function toRecords(files) {
-    const out = [];
-    for (const f of files) {
-      if (!wanted(f.file)) continue;
-      out.push({
-        name: f.file.name,
-        path: f.path || f.file.webkitRelativePath || f.file.name,
-        type: mimeOf(f.file),
-        bytes: new Uint8Array(await f.file.arrayBuffer()),
-      });
+  // Review directory contents before allocating buffers or running OCR.
+  const batchLimit = 128 * 1024 * 1024;
+  const relativeName = (entry) => entry.path || entry.file.webkitRelativePath || entry.file.name;
+  function confirmBatch(entries, skipped) {
+    return new Promise((resolve) => {
+      const dialog = document.createElement('dialog');
+      dialog.className = 'sd-import';
+      dialog.setAttribute('aria-labelledby', 'import-title');
+      dialog.innerHTML = `
+        <h2 id="import-title">Choose documents</h2>
+        <p>Local copies · Connected Drive sessions also sync filed items. Originals stay unchanged.</p>
+        <input type="search" placeholder="Filter by filename or folder" aria-label="Filter files">
+        <div class="sd-tools"><button data-all>Select visible</button><button data-none>Clear visible</button></div>
+        <div class="sd-files"></div>
+        <span class="sd-summary" role="status"></span>
+        <div class="sd-tools"><button data-back>Cancel</button><button data-import>Import selected</button></div>`;
+      const find = (selector) => dialog.querySelector(selector);
+      const selected = new Set();
+      let total = 0;
+      for (const entry of entries) {
+        if (total + entry.file.size <= batchLimit && selected.size < 100) {
+          selected.add(entry);
+          total += entry.file.size;
+        }
+      }
+      function update() {
+        const tooLarge = total > batchLimit || selected.size > 100;
+        find('[data-import]').disabled = tooLarge || !selected.size;
+        find('.sd-summary').textContent = selected.size + ' / ' + entries.length + ' selected · ' +
+          (total / 1048576).toFixed(1) + ' MiB · Limit 100 files / 128 MiB' +
+          (skipped ? ' · ' + skipped + ' unsupported, empty or over 50 MiB' : '') +
+          (tooLarge ? ' · Reduce selection to continue' : '');
+      }
+      const query = find('input');
+      const filtered = () => entries.filter((e) => relativeName(e).toLowerCase().includes(query.value.trim().toLowerCase()));
+      const select = (e, value) => {
+        if (selected.has(e) === value) return;
+        if (value) selected.add(e); else selected.delete(e);
+        total += value ? e.file.size : -e.file.size;
+      };
+      let page = 0;
+      function render() {
+        const list = find('.sd-files');
+        list.replaceChildren();
+        const all = filtered();
+        const current = all.slice(page * 50, (page + 1) * 50);
+        if (!current.length) list.textContent = 'No matching files';
+        for (const entry of current) {
+          const row = document.createElement('label');
+          const check = document.createElement('input');
+          check.type = 'checkbox';
+          check.checked = selected.has(entry);
+          check.onchange = () => { select(entry, check.checked); update(); };
+          row.append(check, document.createTextNode(relativeName(entry)));
+          list.append(row);
+        }
+        for (const delta of [-1, 1]) {
+          if (page + delta < 0 || (page + delta) * 50 >= all.length) continue;
+          const control = document.createElement('button');
+          control.textContent = delta < 0 ? 'Previous' : 'Next';
+          control.onclick = () => { page += delta; render(); list.scrollTop = 0; };
+          list.append(control);
+        }
+        update();
+      }
+      query.oninput = () => { page = 0; render(); };
+      for (const on of [true, false]) {
+        find(on ? '[data-all]' : '[data-none]').onclick = () => {
+          for (const entry of filtered().slice(page * 50, (page + 1) * 50)) select(entry, on);
+          render();
+        };
+      }
+      find('[data-back]').onclick = () => dialog.close();
+      find('[data-import]').onclick = () => dialog.close('ok');
+      dialog.onclose = () => {
+        dialog.remove();
+        resolve(dialog.returnValue === 'ok' ? entries.filter((e) => selected.has(e)) : []);
+      };
+      document.body.append(dialog);
+      render();
+      dialog.showModal();
+    });
+  }
+
+  async function toRecords(files, review) {
+    const valid = files.filter((e) => wanted(e.file) &&
+      !/(^|\/)(?:\.git|\.ssh|\.aws|AppData|Windows|System Volume Information|node_modules)(?:\/|$)/i.test(relativeName(e)));
+    if (!valid.length) {
+      if (files.length) window.alert('No supported images or PDFs up to 50 MiB.');
+      return [];
     }
+    const chosen = review || files.length > 1
+      ? await confirmBatch(valid, files.length - valid.length) : valid;
+    const out = [];
+    let failed = 0;
+    for (const f of chosen) {
+      try {
+        out.push({ name: f.file.name, path: relativeName(f), type: mimeOf(f.file),
+          bytes: new Uint8Array(await f.file.arrayBuffer()) });
+      } catch (_) { failed++; }
+    }
+    if (failed) window.alert(failed + ' unreadable file(s) skipped.');
     return out;
   }
 
@@ -58,7 +149,7 @@
         done = true;
         const files = Array.from(input.files || []).map((file) => ({ file }));
         input.remove();
-        resolve(await toRecords(files));
+        resolve(await toRecords(files, folder));
       };
       input.addEventListener('change', finish);
       input.addEventListener('cancel', () => { done = true; input.remove(); resolve([]); });
@@ -103,7 +194,7 @@
       } else {
         files = Array.from((e.dataTransfer && e.dataTransfer.files) || []).map((file) => ({ file }));
       }
-      const records = await toRecords(files);
+      const records = await toRecords(files, true);
       if (records.length) callback(records);
     }, false);
   };
@@ -129,7 +220,21 @@
       for (let i = 1; i <= pages; i++) {
         const page = await doc.getPage(i);
         const content = await page.getTextContent();
-        text += content.items.map((it) => it.str || '').join(' ') + '\n';
+        let pageText = content.items.map((it) => it.str || '').join(' ');
+        if (!pageText.trim() && i <= 2) {
+          const size = page.getViewport({scale: 1});
+          const viewport = page.getViewport({scale: Math.min(2, 1800 / Math.max(size.width, size.height))});
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.ceil(viewport.width);
+          canvas.height = Math.ceil(viewport.height);
+          try {
+            await page.render({canvasContext: canvas.getContext('2d'), viewport}).promise;
+            const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+            if (blob) pageText = await window.smartdocsOcr(new Uint8Array(await blob.arrayBuffer()), 'image/png');
+          } finally { canvas.width = canvas.height = 0; }
+        }
+        text += pageText + '\n';
+        page.cleanup();
       }
       window.smartdocsLastTextError = '';
       return text;
@@ -218,6 +323,7 @@
   const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
 
   window.smartdocsDriveToken = async function (clientId) {
+    folderCache.clear();
     if (!(window.google && google.accounts && google.accounts.oauth2)) {
       await loadScript('https://accounts.google.com/gsi/client');
     }
@@ -242,7 +348,7 @@
 
   const folderCache = new Map();
   async function ensureFolder(token, name, parent) {
-    const key = parent + '/' + name;
+    const key = JSON.stringify([parent, name]);
     if (folderCache.has(key)) return folderCache.get(key);
     const safe = name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     const q = "mimeType='application/vnd.google-apps.folder' and trashed=false and name='" + safe + "' and '" + parent + "' in parents";

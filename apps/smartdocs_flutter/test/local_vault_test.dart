@@ -150,4 +150,64 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(repo.notice.value, contains('1টা file যোগ হয়েছে'));
   });
+
+  test('rejected bytes can be imported again without stale metadata', () async {
+    final source = file('unknown.pdf', 'x');
+    await repo.addPicked([source]);
+    await repo.reject(repo.reviewQueue().single.id);
+    await repo.addPicked([source]);
+    expect(repo.waitingCount, 1);
+    expect(repo.reviewQueue().single.decision, Decision.waiting);
+    expect(bridge.originals, hasLength(1));
+  });
+
+  test('review validates years and saves expiry across reloads', () async {
+    await repo.addPicked([file('unknown.pdf', 'z')]);
+    final id = repo.reviewQueue().single.id;
+    await repo.approve(id, year: '../2026');
+    expect(repo.waitingCount, 1);
+    await repo.approve(id, year: '2026', categoryCode: 'trade-license',
+      editExpiry: true, expiry: DateTime(2027, 1, 10));
+    final restored = LiveRepository(bridge, clock: () => now);
+    expect(restored.renewals().single.daysLeft, 21);
+    expect(restored.documents().single.folderKey, 'trade-license/2026');
+  });
+
+  test('scoped export includes only selected original bytes and safe paths', () async {
+    repo.setWorkspace(name: '../../Unsafe', kind: 'company');
+    await repo.addPicked([file('Trade_License_2026.pdf', 'first'), file('BIN_certificate.pdf', 'second')]);
+    final selected = repo.documents().firstWhere((d) => d.originalName.startsWith('Trade'));
+    await repo.exportSelection({selected.id});
+    final archive = ZipDecoder().decodeBytes(bridge.lastDownload!);
+    expect(archive.files.single.name.split('/'), isNot(contains('..')));
+    expect(archive.files.single.content, utf8.encode('first'));
+  });
+
+  test('duplicate-only import survives reload', () async {
+    await repo.addPicked([file('Trade_License_2026.pdf', 'one')]);
+    await repo.addPicked([file('Copy.pdf', 'one')]);
+    expect(LiveRepository(bridge).kpis().last.value, '1');
+  });
+
+  test('a failed Drive checksum stays visible after review', () async {
+    bridge.driveClientId = 'test';
+    bridge.md5Override = 'wrong';
+    await repo.connectCloud();
+    await repo.addPicked([file('unknown.pdf', 'content')]);
+    await repo.approve(repo.reviewQueue().single.id);
+    expect(repo.reviewQueue().single.filingStatus, DocStatus.failed);
+    expect(repo.storage().inCloud, 0);
+  });
+
+  test('disconnect blocks subsequent uploads but keeps prior copies', () async {
+    bridge.driveClientId = 'test';
+    await repo.connectCloud();
+    await repo.addPicked([file('BIN_certificate.pdf', 'existing')]);
+    await repo.disconnectCloud();
+    await repo.addPicked([file('TIN_certificate.pdf', 'new')]);
+    expect(bridge.uploads, 1);
+    expect(repo.storage().connected, isFalse);
+    expect(repo.storage().inCloud, 1);
+    expect(repo.storage().waitingForCloud, 1);
+  });
 }

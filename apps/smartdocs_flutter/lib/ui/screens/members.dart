@@ -63,6 +63,8 @@ class _MembersScreenState extends State<MembersScreen> {
               ],
             ],
           ),
+          const Text('Members manage team access. Files in My vault stay in this browser, even after sign-out. Use a private browser profile on shared devices.',
+              style: TextStyle(color: AppColors.muted)),
           if (cloud.busy) const LinearProgressIndicator(minHeight: 2, color: AppColors.cyan, backgroundColor: Colors.transparent),
           ...switch (cloud.state) {
             CloudState.unavailable => [_unavailable()],
@@ -175,7 +177,7 @@ class _MembersScreenState extends State<MembersScreen> {
               : () => widget.run(() async {
                     final repo = widget.repository;
                     final m = await cloud.createWorkspace(_wsKind, _wsName.text);
-                    if (repo is LiveRepository && cloud.workspace != null) {
+                    if (repo is LiveRepository && repo.isEmpty && cloud.workspace != null) {
                       repo.setWorkspace(name: cloud.workspace!.name, kind: cloud.workspace!.kind);
                     }
                     return m;

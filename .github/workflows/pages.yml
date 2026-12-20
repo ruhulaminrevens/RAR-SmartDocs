@@ -1,6 +1,6 @@
 name: web-preview-pages
 
-# Publishes the Flutter web app (sample data only) to GitHub Pages.
+# Publish the local-first Flutter app to the existing preview site.
 # Owner approved a public preview link on 20 Dec 2026.
 on:
   push:
@@ -36,6 +36,8 @@ jobs:
       # Served at the root of the custom domain set in Settings > Pages.
       - name: Build for https://files.freebangla.com/
         run: flutter build web --release --no-web-resources-cdn --base-href "/" --dart-define-from-file=config/public.json
+      - name: Check Flutter startup and browser import
+        run: python3 test/browser_smoke.py
       - name: Push build to gh-pages branch
         working-directory: apps/smartdocs_flutter/build/web
         env:
@@ -54,3 +56,17 @@ jobs:
           git add -A
           git commit -q -m "Web preview from ${SOURCE_SHA}"
           git push -q --force "https://x-access-token:${TOKEN}@github.com/${REPO}.git" gh-pages
+      - name: Publish Web 0.2.0 preview and integrity manifest
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feat/web-app-shell' && contains(github.event.head_commit.message, '[release-web-0.2.0]')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          grep -Fxq 'version: 0.2.0+2' pubspec.yaml
+          file=RAR-SmartDocs-Web-0.2.0.zip
+          (cd build/web && zip -q -r "$RUNNER_TEMP/$file" . -x '.git/*' './.git/*' 'CNAME' './CNAME')
+          (cd "$RUNNER_TEMP" && unzip -tq "$file" && sha256sum "$file" > "$file.sha256")
+          gh release create web-v0.2.0 "$RUNNER_TEMP/$file" "$RUNNER_TEMP/$file.sha256" \
+            --target "$GITHUB_SHA" --prerelease --title 'RAR SmartDocs Web 0.2.0 · Preview' \
+            --notes-file ../../docs/releases/web-v0.2.0.md

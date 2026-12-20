@@ -12,6 +12,22 @@
     html, body { margin: 0; height: 100%; background: #060A14; }
     #boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
             color: #9AA6C0; font: 14px system-ui, sans-serif; }
+    .sd-import { box-sizing:border-box; width:min(580px,94vw); max-height:92dvh; overflow:auto; color:#e8edf8;
+      font:14px/1.5 system-ui,sans-serif; background:#111a2e; border:1px solid #354365; border-radius:20px; padding:clamp(14px,4vw,26px); }
+    .sd-import::backdrop { background:#030916cc; }
+    .sd-import h2 { margin:0; letter-spacing:-.5px; }
+    .sd-import p,.sd-summary { color:#b7c6dc; }
+    .sd-import input[type=search] { box-sizing:border-box; width:100%; border:1px solid #415077; border-radius:10px;
+      color:white; padding:12px; background:#080f22; }
+    .sd-tools { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; margin-top:14px; }
+    .sd-import button { cursor:pointer; padding:11px 14px; color:#ddedff; border:0; background:#233254; border-radius:10px; font-weight:600; }
+    .sd-import button[data-import] { background:#5742dd; color:white; }
+    .sd-import button:disabled { opacity:.5; cursor:not-allowed; }
+    .sd-files { max-height:36dvh; overflow:auto; margin:12px 0; border-block:1px solid #33405c; }
+    .sd-files label { display:flex; gap:10px; align-items:center; padding:11px 4px; overflow-wrap:anywhere; cursor:pointer; }
+    .sd-files label:hover { background:#1a2746; }
+    .sd-files input { accent-color:#5dd8ff; width:18px; height:18px; flex:none; }
+    .sd-summary { display:block; font-size:13px; }
   </style>
 </head>
 <body>

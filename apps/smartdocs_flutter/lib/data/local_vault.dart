@@ -4,6 +4,7 @@
 /// with Drive's md5 checksum. Nothing goes to an app server.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -134,10 +135,27 @@ String formatSize(int bytes) {
 class LiveRepository extends DocumentRepository {
   LiveRepository(this.bridge, {DateTime Function()? clock}) : _clock = clock ?? DateTime.now {
     _load();
-    bridge.drops.listen((files) async {
-      final m = await addPicked(files);
-      if (m != null) notice.value = m;
+    _drops = bridge.drops.listen((files) async {
+      if (!allowDrops) {
+        notice.value = 'Demo mode · Switch to My vault before dropping files.';
+        return;
+      }
+      try {
+        final m = await addPicked(files);
+        if (m != null) notice.value = m;
+      } catch (_) {
+        notice.value = 'Import stopped. Check browser storage and retry.';
+      }
     });
+  }
+
+  bool allowDrops = true;
+  late final StreamSubscription<List<PickedFile>> _drops;
+
+  @override
+  void dispose() {
+    _drops.cancel();
+    super.dispose();
   }
 
   final PlatformBridge bridge;
@@ -242,7 +260,7 @@ class LiveRepository extends DocumentRepository {
     if (d.decision == Decision.waiting) return DocStatus.review;
     if (d.cloudError != null) return DocStatus.failed;
     if (d.cloudVerified) return DocStatus.verified;
-    return storage().connected ? DocStatus.uploading : DocStatus.filed;
+    return _token != null ? DocStatus.uploading : DocStatus.filed;
   }
 
   String _sourceLabel(LocalDoc d) {
@@ -315,7 +333,7 @@ class LiveRepository extends DocumentRepository {
         label: 'Duplicates prevented',
         value: '$_duplicates',
         note: 'Saved ${formatSize(_duplicateBytes)}',
-        trend: const [10, 10, 10, 10, 10, 10, 10],
+        trend: const [],
       ),
     ];
   }
@@ -326,6 +344,7 @@ class LiveRepository extends DocumentRepository {
     return [
       for (final d in recent.where((d) => d.decision != Decision.rejected).take(8))
         IntakeItem(
+          id: d.id,
           fileName: d.originalName,
           source: d.source,
           sourceLabel: _sourceLabel(d),
@@ -350,7 +369,7 @@ class LiveRepository extends DocumentRepository {
       }
     }
     out.sort((a, b) => a.daysLeft.compareTo(b.daysLeft));
-    return out.take(5).toList();
+    return out;
   }
 
   @override
@@ -392,7 +411,9 @@ class LiveRepository extends DocumentRepository {
         ExtractedField(label: 'Year', value: d.year ?? '', confidence: d.year == null ? 30 : 90),
         ExtractedField(label: 'Expiry date', value: d.expiry == null ? '' : formatDay(d.expiry!), confidence: d.expiry == null ? 30 : 75),
       ],
-      destination: ['Google Drive', ..._folders(d)],
+      destination: [_token == null ? 'Browser' : 'Google Drive', ..._folders(d)],
+      expiry: d.expiry,
+      filingStatus: _status(d),
       newName: d.newName,
       restricted: c.restricted,
       categoryCode: c.code,
@@ -429,6 +450,8 @@ class LiveRepository extends DocumentRepository {
         VaultDocument(
           id: d.id,
           folderKey: _folderKey(d),
+          searchText: '${_cat(d).bn} ${d.text}',
+          expiryDate: d.expiry,
           fileName: d.newName,
           entity: _wsName,
           docType: _cat(d).en,
@@ -486,12 +509,14 @@ class LiveRepository extends DocumentRepository {
   Future<String?> addPicked(List<PickedFile> files) async {
     if (_busy != null) return 'আগের file-গুলো এখনো process হচ্ছে, একটু পরে চেষ্টা করুন।';
     var added = 0, auto = 0, review = 0, dup = 0;
+    final rejected = {for (final d in _docs) if (d.decision == Decision.rejected) d.id};
+    final existing = {for (final d in _docs) if (d.decision != Decision.rejected) d.id};
     try {
       for (var i = 0; i < files.length; i++) {
         final f = files[i];
         _setBusy('Reading ${i + 1} of ${files.length}: ${f.name}');
         final id = sha256.convert(f.bytes).toString();
-        if (_docs.any((d) => d.id == id)) {
+        if (existing.contains(id)) {
           dup++;
           _duplicates++;
           _duplicateBytes += f.bytes.length;
@@ -534,10 +559,22 @@ class LiveRepository extends DocumentRepository {
         } else {
           review++;
         }
+        if (rejected.remove(id)) {
+          _decidedThisSession.remove(id);
+          _docs.removeWhere((d) => d.id == id);
+        }
+        existing.add(id);
         _docs.add(doc);
+        try {
+          _save();
+        } catch (_) {
+          _docs.remove(doc);
+          await bridge.deleteOriginal(id);
+          rethrow;
+        }
         added++;
-        _save();
       }
+      if (dup > 0) _save();
     } finally {
       _setBusy(null);
     }
@@ -554,10 +591,17 @@ class LiveRepository extends DocumentRepository {
   LocalDoc? _find(String id) => _docs.where((d) => d.id == id).firstOrNull;
 
   @override
-  Future<String?> approve(String id, {String? categoryCode, String? year}) async {
+  Future<String?> approve(String id, {String? categoryCode, String? year, DateTime? expiry, bool editExpiry = false}) async {
     final d = _find(id);
-    if (d == null) return null;
+    if (d == null || d.decision != Decision.waiting || _busy != null) return null;
+    if (year != null && year.trim().isNotEmpty && !RegExp(r'^[0-9]{4}$').hasMatch(year.trim())) {
+      return 'Use a four-digit year.';
+    }
     final now = _clock();
+    if (editExpiry && expiry != d.expiry) {
+      d.expiry = expiry;
+      d.log('Expiry corrected', expiry == null ? 'Removed' : formatDay(expiry), now);
+    }
     if (categoryCode != null && categoryCode != d.categoryCode) {
       d.categoryCode = categoryCode;
       d.log('Category changed', categoryByCode(categories, categoryCode).en, now);
@@ -569,14 +613,21 @@ class LiveRepository extends DocumentRepository {
     _decidedThisSession.add(id);
     _save();
     notifyListeners();
-    if (_token != null) await _upload(d);
+    if (_token != null) {
+      _setBusy('Verifying Drive copy…');
+      try {
+        if (!await _upload(d)) return 'Saved locally. Drive verification failed.';
+      } finally {
+        _setBusy(null);
+      }
+    }
     return null;
   }
 
   @override
   Future<String?> reject(String id) async {
     final d = _find(id);
-    if (d == null) return null;
+    if (d == null || d.decision != Decision.waiting || _busy != null) return null;
     d.decision = Decision.rejected;
     d.log('Rejected', 'Not added to the vault', _clock());
     _decidedThisSession.add(id);
@@ -619,7 +670,17 @@ class LiveRepository extends DocumentRepository {
 
   @override
   Future<String?> exportZip() async {
-    final filed = _filed.toList();
+    return exportSelection(null);
+  }
+
+  String _safeSegment(String input) {
+    final segment = input.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_').trim().replaceAll(RegExp(r'[. ]+$'), '');
+    return segment.isEmpty ? '_' : segment;
+  }
+
+  Future<String?> exportSelection(Set<String>? ids) async {
+    if (_busy != null) return 'An operation is already in progress.';
+    final filed = _filed.where((d) => ids == null || ids.contains(d.id)).toList();
     if (filed.isEmpty) return 'Export করার মতো কোনো filed document নেই।';
     _setBusy('ZIP বানানো হচ্ছে…');
     try {
@@ -632,17 +693,20 @@ class LiveRepository extends DocumentRepository {
           missing++;
           continue;
         }
-        var path = [..._folders(d), d.newName].join('/');
+        final segments = _folders(d).map(_safeSegment).toList();
+        final name = _safeSegment(d.newName);
+        var path = [...segments, name].join('/');
         var n = 2;
         while (!used.add(path)) {
-          final dot = d.newName.lastIndexOf('.');
-          final stem = dot > 0 ? d.newName.substring(0, dot) : d.newName;
-          final ext = dot > 0 ? d.newName.substring(dot) : '';
-          path = [..._folders(d), '${stem}_$n$ext'].join('/');
+          final dot = name.lastIndexOf('.');
+          final stem = dot > 0 ? name.substring(0, dot) : name;
+          final ext = dot > 0 ? name.substring(dot) : '';
+          path = [...segments, '${stem}_$n$ext'].join('/');
           n++;
         }
         archive.addFile(ArchiveFile(path, bytes.length, bytes));
       }
+      if (archive.isEmpty) return 'No originals available for export.';
       final zip = ZipEncoder().encode(archive);
       final today = _clock();
       bridge.download(
@@ -656,6 +720,13 @@ class LiveRepository extends DocumentRepository {
     } finally {
       _setBusy(null);
     }
+  }
+
+  Future<String?> disconnectCloud() async {
+    if (_busy != null) return 'Wait for the current operation to finish.';
+    _token = null;
+    notifyListeners();
+    return 'Sync stopped. Existing Drive copies and Google permissions are unchanged.';
   }
 
   @override
@@ -674,6 +745,7 @@ class LiveRepository extends DocumentRepository {
 
   @override
   Future<String?> syncToCloud() async {
+    if (_busy != null) return 'An operation is already in progress.';
     if (_token == null) return connectCloud();
     final pending = _filed.where((d) => !d.cloudVerified).toList();
     if (pending.isEmpty) return 'সব file Drive-এ আছে, যাচাইও হয়েছে।';
@@ -681,6 +753,10 @@ class LiveRepository extends DocumentRepository {
     try {
       for (var i = 0; i < pending.length; i++) {
         _setBusy('Drive-এ রাখছি ${i + 1} of ${pending.length}: ${pending[i].newName}');
+        if (_token == null) {
+          failed += pending.length - i;
+          break;
+        }
         if (await _upload(pending[i], notify: false)) {
           ok++;
         } else {

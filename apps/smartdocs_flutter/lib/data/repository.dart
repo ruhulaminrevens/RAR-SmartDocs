@@ -35,7 +35,7 @@ abstract class DocumentRepository extends ChangeNotifier {
   Future<Uint8List?> preview(String id);
 
   Future<String?> addFiles({bool folder = false});
-  Future<String?> approve(String id, {String? categoryCode, String? year});
+  Future<String?> approve(String id, {String? categoryCode, String? year, DateTime? expiry, bool editExpiry = false});
   Future<String?> reject(String id);
   Future<String?> downloadOriginal(String id);
   Future<String?> openInCloud(String id);
@@ -90,7 +90,7 @@ class SampleRepository extends DocumentRepository {
   Future<Uint8List?> preview(String id) async => null;
 
   @override
-  Future<String?> approve(String id, {String? categoryCode, String? year}) async {
+  Future<String?> approve(String id, {String? categoryCode, String? year, DateTime? expiry, bool editExpiry = false}) async {
     _decided[id] = Decision.filed;
     notifyListeners();
     return null;
