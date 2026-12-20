@@ -234,12 +234,12 @@ select tests.check('password is not in the settings table',
 
 -- 15. Mail rate limit and invitation lookup for the mail function
 select public.mail_log_add('signin', 'User12@Example.test', true);
-select tests.check('second mail within a minute waits', public.mail_rate_check('user05@example.test'), 'too_soon');
+select tests.check('second mail within a minute waits', public.mail_rate_check('user12@example.test'), 'too_soon');
 select tests.check('other address may get mail', public.mail_rate_check('user11@example.test'), 'ok');
 insert into tests.ctx values ('mailws',
   tests.value_as(tests.u(13), $q$select public.create_workspace('company', 'Mail Test Ltd')$q$));
 insert into tests.ctx values ('tok_mail',
-  tests.value_as(tests.u(13), format($q$select public.create_invitation(%L, 'user05@example.test', 'viewer')$q$, tests.ctx('mailws'))));
+  tests.value_as(tests.u(13), format($q$select public.create_invitation(%L, 'user12@example.test', 'viewer')$q$, tests.ctx('mailws'))));
 select tests.check('manager can mail own invitation',
   (select email || '|' || workspace_name from public.invitation_for_mail(tests.ctx('tok_mail'), tests.u(13))), 'user12@example.test|Mail Test Ltd');
 select tests.check('others cannot mail that invitation',

@@ -842,7 +842,7 @@ class CloudAccount extends ChangeNotifier {
       message = ((reply.json as Map)['message'] as String?) ?? '';
     } catch (_) {}
     return switch (message) {
-      'seat_limit_reached' => 'Workspace-এ আর জায়গা নেই (company-তে ১০ জন, personal-এ ৩ জন)।',
+      'seat_limit_reached' => 'Owner সহ সর্বোচ্চ ১০ জন যুক্ত করা যায়।',
       'forbidden' => 'এই কাজের অনুমতি আপনার role-এ নেই।',
       'invalid_role' => 'এই role দেওয়া যায় না।',
       'invitation_invalid' => 'Invite link আর কাজ করে না (বাতিল বা আগেই ব্যবহার হয়েছে)।',

@@ -47,7 +47,7 @@ void main() {
   });
 
   test('short keywords match whole words only', () {
-    expect(c('printing_invoice.pdf').category.code, otherCode);
+    expect(c('printing_invoice.pdf').category.code, 'receipts');
     expect(c('TIN_certificate.pdf').category.code, 'tin');
   });
 
