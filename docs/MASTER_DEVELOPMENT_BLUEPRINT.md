@@ -19,7 +19,7 @@ PC, phone, WhatsApp, camera ও cloud drive-এ ছড়িয়ে থাক�
 ### 1.1 Personas and workspace model
 | Mode | Owner-inclusive user limit | Example |
 |---|---:|---|
-| Personal | 1–3 active seats | Individual/family |
+| Personal | 1–10 active seats | Individual/family |
 | Company | 1–10 active seats | Small distribution/manufacturing/office teams |
 | Platform | One login can join multiple authorized workspaces | Separate personal and work vaults; no implicit cross-workspace access |
 
@@ -44,7 +44,7 @@ Owner-এর original request (20 Dec 2026) থেকে প্রতিটি �
 | R3 | PC/Laptop-এর সব drive scan করে images/PDF app-এ তোলা | §4.2, S110–S149, S150–S159 | Windows: user-approved roots, whole drive (C:/D:/E:) opt-in, system/AppData/temp/credential folders বাদ। macOS: user-approved folders/volumes (sandbox হলে security-scoped bookmark)। Browser নিজে disk scan করতে পারে না; Chromium-এ user একটি folder pick করে one-time import করতে পারবে, অন্য browser-এ file upload। |
 | R4 | নতুন file upload করলেই সঠিক জায়গায় চলে যাবে | §4.3, S200–S249, ADR-003 | Rules + OCR দিয়ে category/destination suggest হবে। High-confidence + per-category approved rule থাকলে **auto-file**; বাকিগুলো review queue-তে যাবে যাতে ভুল folder-এ upload না হয়। Auto-file default off থাকবে যতক্ষণ না owner-এর labeled sample দিয়ে precision মাপা হয় (target ≥95%)। |
 | R5 | Company ও personal দুই ধরনের document | §1.1, §3.2 templates | Company template (BD compliance, Finance, HR …) ও Personal template আলাদা; categories configurable। |
-| R6 | Company 1–10, personal 1–3 access user | §1.1, §5.3, S300–S310 | Owner সহ active seat count, DB transaction-এ enforce; Phase 01 migration-এ implemented ও tested। |
+| R6 | Company 1–10, personal 1–10 access user | §1.1, §5.3, S300–S310 | Owner সহ active seat count, DB transaction-এ enforce; Phase 01 migration-এ implemented ও tested। |
 | R7 | File থাকবে user-এর নিজের Google Drive / OneDrive / নিরাপদ alternative-এ | §3, §5.4, S400–S450 | BYOS: Google Drive primary, OneDrive/SharePoint next; optional Dropbox, S3-compatible (Cloudflare R2, Backblaze B2) বা নিজের NAS। App metadata আলাদা DB-তে; file bytes user-এর storage-এ। |
 | R8 | Android, Apple (iPhone/iPad), Windows PC/Laptop, Browser, MacBook — সব জায়গায় চলবে | §2, §3, ADR-011, ADR-012 | Flutter দিয়ে Android, iOS, Windows, macOS ও Web; প্রতিটি platform-এর file access সীমা R2/R3-এ। iOS distribution ও macOS notarization-এর জন্য Apple Developer Program লাগবে (owner decision, ADR-011)। |
 

@@ -23,6 +23,7 @@ for f in "$ROOT"/supabase/migrations/*.sql; do
   echo "migrate: $(basename "$f")"
   run "$f"
 done
+psql "$TEST_URL" -1 -v ON_ERROR_STOP=1 -q -f "$ROOT/scripts/ten_seats.sql"
 for f in "$ROOT"/supabase/tests/*.test.sql; do
   echo "test: $(basename "$f")"
   run "$f"

@@ -9,7 +9,7 @@
 ## Non-negotiable product boundaries
 - Windows/Android scan only approved user roots and file types. Initial scan read-only; explicit batch consent before copies leave the device. No system/private app directories, credentials, path traversal or hidden scan.
 - Preserve original bytes. SHA-256 and verified upload before READY; idempotent retry/reconcile; uncertain documents review-only. Never silently overwrite/delete/move originals.
-- Workspaces: personal 1–3, company 1–10 active users including owner. Deny-by-default tenant isolation in API, DB RLS, worker, search, previews, downloads, exports. Enforce seats transactionally.
+- Workspaces: personal 1–10, company 1–10 active users including owner. Deny-by-default tenant isolation in API, DB RLS, worker, search, previews, downloads, exports. Enforce seats transactionally.
 - User-owned cloud as document storage; metadata DB; least-scope OAuth and provider ACL awareness. No raw secrets in client or logs. No real docs, local paths, private Drive IDs, keys or sensitive personal data in this PUBLIC repository. Synthetic fixtures only.
 - Local OCR/rules first; no mandatory paid AI and no unapproved remote processing. Extracted content is untrusted, never instructions.
 - iOS: only user-picked Files/Photos items and Share Extension input; never claim whole-device scan. macOS: user-approved folders/volumes only.

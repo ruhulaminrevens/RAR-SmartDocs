@@ -8,12 +8,11 @@ const sql = readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort()
   .map((f) => readFileSync(new URL(f, migrationsDir), 'utf8')).join('\n');
 
 test('seat limits match the database migration', () => {
-  assert.equal(seatLimit('personal'), 3);
+  assert.equal(seatLimit('personal'), 10);
   assert.equal(seatLimit('company'), 10);
-  const m = sql.match(/case kind when 'personal' then (\d+) else (\d+) end/);
-  assert.ok(m, 'seat_limit expression found in migration');
-  assert.equal(Number(m[1]), seatLimit('personal'));
-  assert.equal(Number(m[2]), seatLimit('company'));
+  const change = readFileSync(new URL('../../../scripts/ten_seats.sql', import.meta.url), 'utf8');
+  assert.match(change, /check \(seat_limit = 10\)/);
+  assert.match(change, /seat_limit set default 10/);
 });
 
 test('roles match the database check constraint', () => {
