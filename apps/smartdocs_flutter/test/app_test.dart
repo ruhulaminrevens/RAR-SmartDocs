@@ -214,6 +214,25 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('setup: a signed-out owner can find the mail server tab', (tester) async {
+    tester.view.physicalSize = const Size(1440, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(SmartDocsApp(
+      bridge: MemoryBridge(),
+      cloudConfig: const CloudConfig(url: 'https://proj.supabase.test', key: 'sb_publishable_test'),
+      cloudTransport: FakeCloud(),
+    ));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Sources & storage'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Email'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Email server (SMTP)'), findsOneWidget);
+    expect(find.text('Members-এ যান'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('search opens exactly the document selected across folders', (tester) async {
     await pumpAt(tester, const Size(1440, 1000));
     await tester.tap(find.text('Search documents'));

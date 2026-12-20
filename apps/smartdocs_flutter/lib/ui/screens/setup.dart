@@ -90,6 +90,14 @@ class _SetupScreenState extends State<SetupScreen> {
         if (_smtpFrom.text.isEmpty) _smtpFrom.text = _smtpUser.text;
       });
 
+  // Signed-out visitors see the tab too, so the owner can find where the
+  // mail server goes before signing in. Invited members never see it.
+  bool get _showEmailTab {
+    final cloud = widget.cloud;
+    if (cloud == null || !cloud.enabled || widget.repository.isSample) return false;
+    return cloud.state != CloudState.signedIn || cloud.isPlatformAdmin;
+  }
+
   List<Widget> _mailServer(TextTheme t) {
     final cloud = widget.cloud;
     if (cloud == null || !cloud.enabled) {
@@ -244,7 +252,7 @@ class _SetupScreenState extends State<SetupScreen> {
         actions: [if (repo.isSample) const SampleBanner()],
       ),
       Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final tab in widget.preferences ? ['Profile','Workspace','Appearance','Backup','App'] : ['Storage', 'Import', if (widget.cloud?.isPlatformAdmin == true) 'Email'])
+        for (final tab in widget.preferences ? ['Profile','Workspace','Appearance','Backup','App'] : ['Storage', 'Import', if (_showEmailTab) 'Email'])
           ChoiceChip(
             label: Text(tab), selected: _tab == tab,
             onSelected: (_) => setState(() => _tab = tab),
