@@ -14,6 +14,7 @@ class MemoryBridge implements PlatformBridge {
   final originals = <String, Uint8List>{};
   final texts = <String, String>{};
   final downloads = <String>[];
+  Uint8List? lastDownload;
   final opened = <String>[];
   List<PickedFile> nextPick = const [];
   final _drops = StreamController<List<PickedFile>>.broadcast();
@@ -49,7 +50,10 @@ class MemoryBridge implements PlatformBridge {
   Future<void> deleteOriginal(String id) async => originals.remove(id);
 
   @override
-  void download(String fileName, Uint8List bytes, String mime) => downloads.add(fileName);
+  void download(String fileName, Uint8List bytes, String mime) {
+    downloads.add(fileName);
+    lastDownload = bytes;
+  }
 
   @override
   void openLink(String url) => opened.add(url);

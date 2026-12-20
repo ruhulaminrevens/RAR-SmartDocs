@@ -55,7 +55,9 @@ class Kpi {
 }
 
 class IntakeItem {
+  final String id;
   const IntakeItem({
+    this.id = '',
     required this.fileName,
     required this.source,
     required this.sourceLabel,
@@ -105,10 +107,14 @@ class ReviewItem {
     this.decision = Decision.waiting,
     this.duplicateOf,
     this.readNote,
+    this.expiry,
+    this.filingStatus,
   });
 
   /// Why no text could be read, when the reader failed.
   final String? readNote;
+  final DateTime? expiry;
+  final DocStatus? filingStatus;
 
   final String id;
   final String fileName;
@@ -170,6 +176,8 @@ class VaultDocument {
     this.mime = '',
     this.driveLink,
     this.hasOriginal = false,
+    this.searchText = '',
+    this.expiryDate,
   });
 
   final String id;
@@ -179,6 +187,8 @@ class VaultDocument {
 
   /// The original bytes are kept in this browser and can be downloaded.
   final bool hasOriginal;
+  final String searchText;
+  final DateTime? expiryDate;
   final String fileName;
   final String entity;
   final String docType;
