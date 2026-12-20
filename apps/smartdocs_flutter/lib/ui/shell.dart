@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'widgets/document_search.dart';
@@ -57,6 +59,7 @@ class _AppShellState extends State<AppShell> {
   bool get _signedIn => widget.cloud.state == CloudState.signedIn;
   late bool _demoMode = widget.startInDemo && !_signedIn;
   String? _actor;
+  late final StreamSubscription<void> _sessions;
   String _settingsTab = 'Profile';
 
   void _accountChanged() {
@@ -129,6 +132,7 @@ class _AppShellState extends State<AppShell> {
     _actor = _signedIn ? widget.cloud.userId : null;
     widget.live.activateAccount(_actor);
     widget.live.allowDrops = !_demoMode;
+    _sessions = widget.live.bridge.sessionChanges.listen((_) => widget.cloud.readBrowserSession());
     widget.cloud.addListener(_accountChanged);
     widget.live.addListener(_accountChanged);
     widget.live.notice.addListener(_onNotice);
@@ -142,6 +146,7 @@ class _AppShellState extends State<AppShell> {
 
   @override
   void dispose() {
+    _sessions.cancel();
     widget.cloud.removeListener(_accountChanged);
     widget.live.removeListener(_accountChanged);
     widget.live.notice.removeListener(_onNotice);
@@ -376,7 +381,7 @@ class _TopBar extends StatelessWidget {
                 action(Icons.backup_outlined, 'Backup & restore', 'Backup'),
                 action(Icons.contrast, 'Appearance', 'Appearance'),
                 action(Icons.install_desktop, 'Install & version', 'App'),
-                if (!signed) action(Icons.visibility_outlined, 'Demo', 'Demo'),
+                if (!signed && !live.storage().connected) action(Icons.visibility_outlined, 'Demo', 'Demo'),
                 if (signed) action(Icons.logout, 'Sign out', 'Sign out'),
               ],
             ],

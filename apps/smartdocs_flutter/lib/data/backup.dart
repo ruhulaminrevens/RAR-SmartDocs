@@ -66,7 +66,9 @@ extension VaultBackup on LiveRepository {
             !categories.any((c) => c.code == d.categoryCode) ||
             (d.year != null && !RegExp(r'^[0-9]{4}$').hasMatch(d.year!)) ||
             d.confidence < 0 || d.confidence > 100 || d.text.length > 4000 ||
-            d.decision == Decision.rejected) throw const FormatException();
+            d.decision == Decision.rejected) {
+          throw const FormatException();
+        }
         final bytes = Uint8List.sublistView(data, offset, offset + d.size);
         offset += d.size;
         if (sha256.convert(bytes).toString() != d.id) throw const FormatException();

@@ -45,6 +45,7 @@ abstract class PlatformBridge {
   Future<String> extractText(PickedFile file);
 
   /// Small settings and the document list (JSON), kept in the browser.
+  Stream<void> get sessionChanges;
   String? readSetting(String key);
   void writeSetting(String key, String value);
 

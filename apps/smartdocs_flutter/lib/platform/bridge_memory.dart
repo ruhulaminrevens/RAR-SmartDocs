@@ -17,6 +17,9 @@ class MemoryBridge implements PlatformBridge {
   Uint8List? lastDownload;
   final opened = <String>[];
   List<PickedFile> nextPick = const [];
+  final sessionEvents = StreamController<void>.broadcast();
+  @override
+  Stream<void> get sessionChanges => sessionEvents.stream;
   final _drops = StreamController<List<PickedFile>>.broadcast();
 
   Uint8List? backupInput;

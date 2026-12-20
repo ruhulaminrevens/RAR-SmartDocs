@@ -386,8 +386,7 @@ create table public.workspaces (
   kind text not null check (kind in ('personal','company')),
   name text not null check (length(trim(name)) > 0),
   owner_id uuid not null references auth.users(id),
-  seat_limit smallint generated always as
-    (case when kind = 'personal' then 3 else 10 end) stored,
+  seat_limit smallint not null default 10 check (seat_limit = 10),
   created_at timestamptz not null default now()
 );
 
@@ -672,7 +671,7 @@ S459 marks first useful Windows/cloud milestone; S790 is not claimed complete fr
 | Classification | labeled diverse ben/eng docs, per-class confusion matrix & confidence calibration | establish baseline, aim >=95% precision for auto-file subset; otherwise disable auto |
 | Storage | interrupted chunks, expired token, failed finalize, quota, checksum mismatch | no READY unless verified, retries/recovery safe |
 | Auth/RLS | 2+ tenants, all roles, indirect grants, search and preview | all unauthorized requests denied, no existence leak |
-| Seats | concurrent invitation accepts at limit | never exceed 3/10 active including owner |
+| Seats | concurrent invitation accepts at limit | never exceed 10 active including owner |
 | UI | desktop 1280px/mobile 360px, keyboard, contrast, dark/light, large text | no unexpected overflow, clear focus, correct status |
 | Perf | synthetic 10k candidates, 10 active users, representative devices | report scan throughput, p50/p95 latency, CPU/RAM/IO; initial target p95 search <=1s warm fixture under stated conditions; tune or document |
 | Offline | restart agent, device sleep, network loss, cloud disconnect | queue preserved, no silent loss, correct user state |
@@ -700,7 +699,7 @@ Definition of Done per task: requirements mapped, code review, no secrets, tests
 | ADR-002 | File bytes user-owned cloud; metadata DB; local-first processing and no paid AI required | proposed |
 | ADR-003 | Copy-first + manual review; auto-file disabled until calibrated rule | proposed safe default |
 | ADR-004 | Google Drive primary; OneDrive next; optional other providers | proposed |
-| ADR-005 | Company 10 / personal 3 active incl owner; explicit scope | proposed |
+| ADR-005 | Company 10 / personal 10 active incl owner; explicit scope | proposed |
 | ADR-006 | Private pilot config, no real data in public repo | mandatory security boundary |
 | ADR-007 | Encryption mode/preview/search trade-off and backup recovery keys | deferred for design review before sensitive pilot |
 | ADR-008 | Windows background user agent before service; Android limited permissions before broad access | proposed |

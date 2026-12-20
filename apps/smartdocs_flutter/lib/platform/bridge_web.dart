@@ -69,10 +69,19 @@ class WebBridge implements PlatformBridge {
   Future<String> installApp() async => (await _install().toDart).toDart;
 
   WebBridge() {
+    web.window.addEventListener('storage', ((web.StorageEvent event) {
+      if (event.key == 'smartdocs.cloud.session.v1' || event.key == null) {
+        _sessionChanges.add(null);
+      }
+    }).toJS);
     _onDrop(((JSArray<_Record> records) {
       _drops.add(records.toDart.map(_toPicked).toList());
     }).toJS);
   }
+
+  final _sessionChanges = StreamController<void>.broadcast();
+  @override
+  Stream<void> get sessionChanges => _sessionChanges.stream;
 
   final _drops = StreamController<List<PickedFile>>.broadcast();
 

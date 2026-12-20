@@ -77,9 +77,11 @@ void main() {
       for (final label in const ['Review queue', 'Vault', 'Sources & storage', 'Members', 'Audit log', 'Command center']) {
         if (narrow) {
           await tester.tap(find.byTooltip('Open menu'));
+          await tester.pump();
           await tester.pump(const Duration(milliseconds: 400));
         }
         await tester.tap(find.text(label).last);
+        await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         expect(tester.takeException(), isNull, reason: '$label at $size');
       }
@@ -139,8 +141,10 @@ void main() {
     await pumpAt(tester, const Size(1440, 1000), demo: false);
     expect(find.textContaining('sample data'), findsNothing);
     await tester.tap(find.byTooltip('Account & workspaces'));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds:400));
     await tester.tap(find.text('Demo'));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.textContaining('sample data'), findsOneWidget);
     await tester.tap(find.text('My vault'));
@@ -191,10 +195,12 @@ void main() {
     expect(find.textContaining('sample data'),findsNothing);
     expect(find.text('Demo'),findsNothing);
     await tester.tap(find.byTooltip('Account & workspaces'));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds:400));
     expect(find.text('Demo'),findsNothing);
     expect(find.text('Sign out'),findsOneWidget);
     await tester.tapAt(const Offset(20,200));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds:400));
     await tester.tap(find.text('Sources & storage'));
     await tester.pump(const Duration(milliseconds: 400));
@@ -266,5 +272,35 @@ void main() {
     expect(find.text('Install app'),findsOneWidget);
     await tap(find.text('Workspace'));
     expect(find.text('Add business'),findsOneWidget);
+  });
+
+  testWidgets('a sign-in link in another tab closes Demo and clears on logout', (tester) async {
+    tester.view.physicalSize = const Size(1440, 920);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final bridge = MemoryBridge();
+    final server = FakeCloud()
+      ..on('GET /rest/v1/workspaces', [])
+      ..on('POST /rest/v1/rpc/is_platform_admin', false);
+    await tester.pumpWidget(SmartDocsApp(bridge:bridge,startInDemo:true,cloudTransport:server,
+      cloudConfig: const CloudConfig(url:'https://proj.supabase.test',key:'test')));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('sample data'),findsOneWidget);
+    bridge.writeSetting('cloud.session.v1',jsonEncode({
+      'userId':'u2','email':'signed@example.test','access':'test','refresh':'test',
+      'expiresAt':DateTime.now().add(const Duration(hours:1)).toIso8601String(),
+    }));
+    bridge.sessionEvents.add(null);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds:400));
+    expect(find.textContaining('sample data'),findsNothing);
+    expect(find.text('Sign in'),findsNothing);
+    expect(find.text('Document workspace'),findsOneWidget);
+    bridge.writeSetting('cloud.session.v1','');
+    bridge.sessionEvents.add(null);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds:400));
+    expect(find.text('Sign in'),findsOneWidget);
+    expect(tester.takeException(),isNull);
   });
 }

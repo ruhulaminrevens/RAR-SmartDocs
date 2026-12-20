@@ -421,8 +421,34 @@ class CloudAccount extends ChangeNotifier {
     return 'Sign out হয়েছে। এই browser-এর file যেমন ছিল তেমনই আছে।';
   }
 
-  void _clear() {
-    _session = null;
+  // A magic link often opens a second tab. Read the session from this
+  // origin, and clear all team-specific state before notifying the shell.
+  Future<void> readBrowserSession() async {
+    if (!enabled) return;
+    if (busy) {
+      _sessionPending = true;
+      return;
+    }
+    _sessionPending = false;
+    final next = _Session.fromJson(_bridge.readSetting(_sessionKey));
+    if (next?.userId == _session?.userId) {
+      _session = next;
+      return;
+    }
+    _resetDirectory();
+    _session = next;
+    _workspaceId = _nonEmpty(_bridge.readSetting(_workspaceKey));
+    _pendingInvite = _nonEmpty(_bridge.readSetting(_inviteKey));
+    notifyListeners();
+    if (next != null) await refresh(quiet: true);
+  }
+
+  bool _sessionPending = false;
+
+  void _resetDirectory() {
+    _linkSentTo = null;
+    _lastError = null;
+    lastInviteEmail = null;
     workspaces = const [];
     members = const [];
     invites = const [];
@@ -431,6 +457,11 @@ class CloudAccount extends ChangeNotifier {
     _lastInviteToken = null;
     isPlatformAdmin = false;
     mailSettings = null;
+  }
+
+  void _clear() {
+    _session = null;
+    _resetDirectory();
     _bridge.writeSetting(_sessionKey, '');
     notifyListeners();
   }
@@ -705,6 +736,11 @@ class CloudAccount extends ChangeNotifier {
       _bridge.openLink(Uri.https('wa.me', '/', {'text': text}).toString());
 
   void chooseWorkspace(String id) {
+    if (_busy || !workspaces.any((w) => w.id == id)) return;
+    members = const [];
+    invites = const [];
+    events = const [];
+    lastInviteLink = lastInviteEmail = _lastInviteToken = null;
     _workspaceId = id;
     _bridge.writeSetting(_workspaceKey, id);
     refresh(quiet: true);
@@ -750,6 +786,7 @@ class CloudAccount extends ChangeNotifier {
     } finally {
       _busy = false;
       notifyListeners();
+      if (_sessionPending) await readBrowserSession();
     }
   }
 

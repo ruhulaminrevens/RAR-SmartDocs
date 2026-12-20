@@ -524,6 +524,7 @@ class LiveRepository extends DocumentRepository {
 
   /// Reads, de-duplicates, classifies and files each picked file.
   Future<String?> addPicked(List<PickedFile> files, {String? extracted}) async {
+    final scope = _prefix;
     final routed = <String, String>{};
     if (_busy != null) return 'আগের file-গুলো এখনো process হচ্ছে, একটু পরে চেষ্টা করুন।';
     var added = 0, auto = 0, review = 0, dup = 0;
@@ -608,6 +609,7 @@ class LiveRepository extends DocumentRepository {
     } finally {
       _setBusy(null);
     }
+    if (_prefix != scope) return null;
     if (routed.length == 1 && added == 0 && dup == 0) switchSpace(routed.keys.single);
     if (_token != null && auto > 0) await syncToCloud();
     final parts = <String>[
@@ -767,7 +769,10 @@ class LiveRepository extends DocumentRepository {
       return 'Google Drive যুক্ত করার setup এখনো বাকি। Client ID পেলে এটা চালু হবে।';
     }
     try {
-      _token = await bridge.driveSignIn();
+      final scope = _prefix;
+      final token = await bridge.driveSignIn();
+      if (scope != _prefix || !allowDrops) return 'Workspace changed. Please reconnect.';
+      _token = token;
     } catch (e) {
       return 'Google sign-in হয়নি ($e)।';
     }
