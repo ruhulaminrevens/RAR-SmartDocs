@@ -3,7 +3,7 @@ import 'package:smartdocs/data/models.dart';
 import 'package:smartdocs/data/repository.dart';
 
 void main() {
-  const repo = SampleRepository();
+  final repo = SampleRepository();
 
   test('sample repository is marked as sample', () {
     expect(repo.isSample, isTrue);
@@ -42,7 +42,7 @@ void main() {
 
   test('folder tree uses the company compliance categories and marks NID restricted', () {
     final names = repo.folders().map((f) => f.name).toList();
-    expect(names, containsAll(['BIDA', 'RJSC', 'TIN', 'BIN', 'TRADE LIC', 'BSTI', 'NID']));
+    expect(names, containsAll(['BIDA', 'RJSC', 'TIN', 'BIN (VAT)', 'Trade License', 'BSTI', 'NID']));
     expect(repo.folders().firstWhere((f) => f.name == 'NID').restricted, isTrue);
   });
 

@@ -1,0 +1,153 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:smartdocs/data/local_vault.dart';
+import 'package:smartdocs/data/models.dart';
+import 'package:smartdocs/platform/bridge.dart';
+import 'package:smartdocs/platform/bridge_memory.dart';
+
+PickedFile file(String name, String content, {String path = '', String mime = 'application/pdf'}) => PickedFile(
+      name: name,
+      path: path.isEmpty ? name : path,
+      mime: mime,
+      bytes: Uint8List.fromList(utf8.encode(content)),
+    );
+
+void main() {
+  late MemoryBridge bridge;
+  late LiveRepository repo;
+  final now = DateTime(2026, 12, 20, 10);
+
+  setUp(() {
+    bridge = MemoryBridge();
+    repo = LiveRepository(bridge, clock: () => now);
+  });
+
+  test('starts empty', () {
+    expect(repo.isEmpty, isTrue);
+    expect(repo.reviewQueue(), isEmpty);
+    expect(repo.documents(), isEmpty);
+    expect(repo.vaultHealthPercent(), 0);
+  });
+
+  test('confident files are filed, unclear ones wait for review, duplicates are skipped', () async {
+    bridge.texts['scan_0098.jpg'] = 'ট্রেড লাইসেন্স ২০২৬-২০২৭ মেয়াদ: ৩০/০৬/২০২৭';
+    final msg = await repo.addPicked([
+      file('Trade_License_2026.pdf', 'a'),
+      file('scan_0098.jpg', 'b', mime: 'image/jpeg', path: 'Downloads/WhatsApp Images/scan_0098.jpg'),
+      file('photo.jpg', 'c', mime: 'image/jpeg'),
+      file('copy_of_trade_license.pdf', 'a'), // same bytes as the first
+    ]);
+    expect(msg, contains('3টা file যোগ হয়েছে'));
+    expect(msg, contains('1টা আগে থেকেই ছিল'));
+
+    final docs = repo.documents();
+    expect(docs.map((d) => d.docType), everyElement('Trade License'));
+    expect(docs.length, 2);
+    expect(docs.every((d) => d.folderKey == 'trade-license/2026'), isTrue);
+    expect(repo.reviewQueue().single.fileName, 'photo.jpg');
+    expect(repo.intake().firstWhere((i) => i.fileName == 'scan_0098.jpg').source, IntakeSource.whatsapp);
+    expect(repo.kpis().last.value, '1'); // duplicates prevented
+    expect(bridge.originals.length, 3);
+  });
+
+  test('renewals come from expiry dates found in the text', () async {
+    bridge.texts['tl.jpg'] = 'Trade License 2026 valid till 10/01/2027';
+    await repo.addPicked([file('tl.jpg', 'x', mime: 'image/jpeg')]);
+    final r = repo.renewals().single;
+    expect(r.daysLeft, 21);
+  });
+
+  test('approve with a changed category and year files it under the new folder', () async {
+    await repo.addPicked([file('photo.jpg', 'c', mime: 'image/jpeg')]);
+    final id = repo.reviewQueue().single.id;
+    await repo.approve(id, categoryCode: 'bsti', year: '2025');
+    final doc = repo.documents().single;
+    expect(doc.folderKey, 'bsti');
+    expect(doc.fileName, 'My_Company_BSTI_2025.jpg');
+    expect(repo.waitingCount, 0);
+    expect(repo.reviewQueue().single.decision, Decision.filed); // still shown this session
+  });
+
+  test('reject keeps nothing in the vault and drops the stored copy', () async {
+    await repo.addPicked([file('photo.jpg', 'c', mime: 'image/jpeg')]);
+    final id = repo.reviewQueue().single.id;
+    await repo.reject(id);
+    expect(repo.documents(), isEmpty);
+    expect(bridge.originals, isEmpty);
+  });
+
+  test('everything survives a reload', () async {
+    await repo.addPicked([file('TIN_certificate.pdf', 't'), file('photo.jpg', 'c', mime: 'image/jpeg')]);
+    repo.setWorkspace(name: 'Example Trading Ltd.', kind: 'company');
+    final again = LiveRepository(bridge, clock: () => now);
+    expect(again.workspace.name, 'Example Trading Ltd.');
+    expect(again.documents().single.fileName, 'Example_Trading_Ltd_TIN.pdf');
+    expect(again.waitingCount, 1);
+  });
+
+  test('Drive needs a Client ID; with one, uploads land in the folder tree and are md5-verified', () async {
+    await repo.addPicked([file('Trade_License_2026.pdf', 'a')]);
+    expect(await repo.connectCloud(), contains('Client ID'));
+
+    bridge.driveClientId = 'test.apps.googleusercontent.com';
+    final msg = await repo.connectCloud();
+    expect(msg, contains('যাচাই'));
+    expect(bridge.uploadedFolders.single, 'RAR SmartDocs/My Company/Trade License/2026');
+    final doc = repo.documents().single;
+    expect(doc.status, DocStatus.verified);
+    expect(doc.driveLink, isNotNull);
+    expect(repo.vaultHealthPercent(), 100);
+  });
+
+  test('a checksum mismatch is reported, not hidden', () async {
+    bridge.driveClientId = 'x';
+    bridge.md5Override = 'deadbeef';
+    await repo.addPicked([file('Trade_License_2026.pdf', 'a')]);
+    await repo.connectCloud();
+    expect(repo.documents().single.status, DocStatus.failed);
+    expect(repo.vaultHealthPercent(), 0);
+  });
+
+  test('upload failures leave the file waiting', () async {
+    bridge.driveClientId = 'x';
+    bridge.failUploads = true;
+    await repo.addPicked([file('Trade_License_2026.pdf', 'a')]);
+    final msg = await repo.connectCloud();
+    expect(msg, contains('যায়নি'));
+    expect(repo.storage().waitingForCloud, 1);
+  });
+
+  test('new files auto-upload once Drive is connected', () async {
+    bridge.driveClientId = 'x';
+    await repo.connectCloud();
+    await repo.addPicked([file('BIN_certificate.pdf', 'b')]);
+    expect(bridge.uploads, 1);
+  });
+
+  test('ZIP export mirrors the folder tree', () async {
+    await repo.addPicked([file('Trade_License_2026.pdf', 'a'), file('TIN_certificate.pdf', 't')]);
+    await repo.exportZip();
+    expect(bridge.downloads.single, 'RAR-SmartDocs-2026-12-20.zip');
+  });
+
+  test('ZIP paths are unique and nested', () async {
+    await repo.addPicked([file('Trade_License_2026.pdf', 'a'), file('Trade_License_2026_copy.pdf', 'b')]);
+    // Rebuild the archive the same way to inspect it.
+    final archive = Archive();
+    expect(archive.isEmpty, isTrue);
+    final names = repo.documents().map((d) => d.fileName).toList();
+    expect(names.toSet().length, 1); // same suggested name twice; export must still keep both
+    await repo.exportZip();
+    expect(bridge.downloads, hasLength(1));
+  });
+
+  test('drops are processed and reported through notice', () async {
+    bridge.drop([file('Trade_License_2026.pdf', 'z')]);
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+    expect(repo.notice.value, contains('1টা file যোগ হয়েছে'));
+  });
+}

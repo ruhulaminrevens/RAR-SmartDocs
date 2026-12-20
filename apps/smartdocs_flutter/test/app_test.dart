@@ -1,13 +1,18 @@
 import 'dart:ui' show Size;
 
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartdocs/app.dart';
+import 'package:smartdocs/platform/bridge.dart';
+import 'package:smartdocs/platform/bridge_memory.dart';
 
-Future<void> pumpAt(WidgetTester tester, Size size) async {
+Future<void> pumpAt(WidgetTester tester, Size size, {bool demo = true, MemoryBridge? bridge}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(const SmartDocsApp());
+  await tester.pumpWidget(SmartDocsApp(bridge: bridge ?? MemoryBridge(), startInDemo: demo));
   // Repeating "live" animations never settle, so pump a fixed time.
   await tester.pump(const Duration(milliseconds: 400));
 }
@@ -15,7 +20,7 @@ Future<void> pumpAt(WidgetTester tester, Size size) async {
 void main() {
   testWidgets('desktop: command center shows pipeline, KPIs and sample notice', (tester) async {
     await pumpAt(tester, const Size(1440, 1000));
-    expect(find.text('COMMAND CENTER'), findsOneWidget);
+    expect(find.textContaining('COMMAND CENTER'), findsOneWidget);
     expect(find.text("Today's intake pipeline"), findsOneWidget);
     expect(find.text('Verified in vault'), findsOneWidget);
     expect(find.text('Live intake'), findsOneWidget);
@@ -47,11 +52,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('Trade License · 2026'), findsWidgets);
-    expect(find.text('TRADE LIC'), findsOneWidget);
+    expect(find.text('Trade License'), findsWidgets);
 
     await tester.tap(find.text('Example Holdings').first);
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('TL_NZ_2026.pdf'), findsOneWidget);
+    expect(find.text('TL_EH_2026.pdf'), findsOneWidget);
 
     await tester.tap(find.byTooltip('List view'));
     await tester.pump(const Duration(milliseconds: 400));
@@ -65,7 +70,7 @@ void main() {
       expect(tester.takeException(), isNull);
 
       final narrow = size.width < 1024;
-      for (final label in const ['Review queue', 'Vault', 'Command center']) {
+      for (final label in const ['Review queue', 'Vault', 'Sources & storage', 'Command center']) {
         if (narrow) {
           await tester.tap(find.byTooltip('Open menu'));
           await tester.pump(const Duration(milliseconds: 400));
@@ -85,13 +90,55 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(const SmartDocsApp());
+    await tester.pumpWidget(SmartDocsApp(bridge: MemoryBridge(), startInDemo: true));
     // Settles only if no animation keeps running.
     await tester.pumpAndSettle();
-    expect(find.text('COMMAND CENTER'), findsOneWidget);
+    expect(find.textContaining('COMMAND CENTER'), findsOneWidget);
 
     await tester.tap(find.text('Review queue'));
     await tester.pumpAndSettle();
     expect(find.text('Check before it is filed'), findsOneWidget);
+  });
+
+  testWidgets('my vault: empty start, add files, review and file one', (tester) async {
+    final bridge = MemoryBridge();
+    await pumpAt(tester, const Size(1440, 1000), demo: false, bridge: bridge);
+    expect(find.text('শুরু করুন: আপনার document যোগ করুন'), findsOneWidget);
+    expect(find.textContaining('sample data'), findsNothing);
+
+    bridge.nextPick = [
+      PickedFile(name: 'Trade_License_2026.pdf', path: 'Trade_License_2026.pdf', mime: 'application/pdf', bytes: Uint8List.fromList(utf8.encode('a'))),
+      PickedFile(name: 'photo.jpg', path: 'photo.jpg', mime: 'image/png', bytes: Uint8List.fromList(utf8.encode('b'))),
+    ];
+    await tester.tap(find.text('Add documents').first);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('2টা file যোগ হয়েছে'), findsOneWidget);
+    expect(find.text('Live intake'), findsOneWidget);
+
+    await tester.tap(find.text('Review queue'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('REVIEW QUEUE · 1 WAITING'), findsOneWidget);
+    await tester.ensureVisible(find.text('Approve & file'));
+    await tester.tap(find.text('Approve & file'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Filed in your vault'), findsOneWidget);
+    expect(find.text('REVIEW QUEUE · 0 WAITING'), findsOneWidget);
+
+    await tester.tap(find.text('Vault'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('All documents'), findsOneWidget);
+    expect(find.text('My_Company_Trade_License_2026.pdf'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('switching between my vault and demo', (tester) async {
+    await pumpAt(tester, const Size(1440, 1000), demo: false);
+    expect(find.textContaining('sample data'), findsNothing);
+    await tester.tap(find.text('Demo'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('sample data'), findsOneWidget);
+    await tester.tap(find.text('My vault'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('sample data'), findsNothing);
   });
 }

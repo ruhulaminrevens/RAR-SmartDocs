@@ -1,0 +1,728 @@
+/// The real vault: files the user adds in this browser. Originals stay on
+/// the device (IndexedDB), the document list is kept in local storage, and
+/// filed documents are copied to the user's own Google Drive and checked
+/// with Drive's md5 checksum. Nothing goes to an app server.
+library;
+
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
+
+import '../domain/categories.dart';
+import '../domain/classifier.dart';
+import '../platform/bridge.dart';
+import 'models.dart';
+import 'repository.dart';
+
+class LocalDoc {
+  LocalDoc({
+    required this.id,
+    required this.originalName,
+    required this.path,
+    required this.mime,
+    required this.size,
+    required this.addedAt,
+    required this.source,
+    required this.categoryCode,
+    required this.confidence,
+    required this.decision,
+    required this.newName,
+    this.year,
+    this.expiry,
+    this.text = '',
+    this.autoFiled = false,
+    this.cloudId,
+    this.cloudLink,
+    this.cloudVerified = false,
+    this.cloudError,
+    List<Map<String, String>>? history,
+  }) : history = history ?? [];
+
+  final String id; // sha256 of the bytes
+  final String originalName;
+  final String path;
+  final String mime;
+  final int size;
+  final DateTime addedAt;
+  final IntakeSource source;
+  String categoryCode;
+  int confidence;
+  Decision decision;
+  String newName;
+  String? year;
+  DateTime? expiry;
+  String text;
+  bool autoFiled;
+  String? cloudId;
+  String? cloudLink;
+  bool cloudVerified;
+  String? cloudError;
+  final List<Map<String, String>> history;
+
+  void log(String title, String detail, DateTime when) =>
+      history.insert(0, {'title': title, 'detail': detail, 'when': when.toIso8601String()});
+
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'originalName': originalName,
+        'path': path,
+        'mime': mime,
+        'size': size,
+        'addedAt': addedAt.toIso8601String(),
+        'source': source.name,
+        'categoryCode': categoryCode,
+        'confidence': confidence,
+        'decision': decision.name,
+        'newName': newName,
+        'year': year,
+        'expiry': expiry?.toIso8601String(),
+        'text': text,
+        'autoFiled': autoFiled,
+        'cloudId': cloudId,
+        'cloudLink': cloudLink,
+        'cloudVerified': cloudVerified,
+        'cloudError': cloudError,
+        'history': history,
+      };
+
+  static LocalDoc fromJson(Map<String, dynamic> j) => LocalDoc(
+        id: j['id'] as String,
+        originalName: j['originalName'] as String,
+        path: (j['path'] as String?) ?? j['originalName'] as String,
+        mime: (j['mime'] as String?) ?? '',
+        size: (j['size'] as num?)?.toInt() ?? 0,
+        addedAt: DateTime.parse(j['addedAt'] as String),
+        source: IntakeSource.values.firstWhere((s) => s.name == j['source'], orElse: () => IntakeSource.upload),
+        categoryCode: (j['categoryCode'] as String?) ?? otherCode,
+        confidence: (j['confidence'] as num?)?.toInt() ?? 0,
+        decision: Decision.values.firstWhere((d) => d.name == j['decision'], orElse: () => Decision.waiting),
+        newName: (j['newName'] as String?) ?? j['originalName'] as String,
+        year: j['year'] as String?,
+        expiry: j['expiry'] == null ? null : DateTime.tryParse(j['expiry'] as String),
+        text: (j['text'] as String?) ?? '',
+        autoFiled: (j['autoFiled'] as bool?) ?? false,
+        cloudId: j['cloudId'] as String?,
+        cloudLink: j['cloudLink'] as String?,
+        cloudVerified: (j['cloudVerified'] as bool?) ?? false,
+        cloudError: j['cloudError'] as String?,
+        history: [
+          for (final h in (j['history'] as List? ?? const []))
+            {for (final e in (h as Map).entries) '${e.key}': '${e.value}'},
+        ],
+      );
+}
+
+const _monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+String formatDay(DateTime d) => '${d.day} ${_monthNames[d.month - 1]} ${d.year}';
+
+String formatWhen(DateTime d) {
+  final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+  final m = d.minute.toString().padLeft(2, '0');
+  return '${d.day} ${_monthNames[d.month - 1]}, $h:$m ${d.hour < 12 ? 'AM' : 'PM'}';
+}
+
+String formatSize(int bytes) {
+  if (bytes >= 1024 * 1024 * 1024) return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
+  if (bytes >= 1024 * 1024) return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  if (bytes >= 1024) return '${(bytes / 1024).round()} KB';
+  return '$bytes B';
+}
+
+class LiveRepository extends DocumentRepository {
+  LiveRepository(this.bridge, {DateTime Function()? clock}) : _clock = clock ?? DateTime.now {
+    _load();
+    bridge.drops.listen((files) async {
+      final m = await addPicked(files);
+      if (m != null) notice.value = m;
+    });
+  }
+
+  final PlatformBridge bridge;
+  final DateTime Function() _clock;
+
+  static const _docsKey = 'vault.v1';
+  static const _wsKey = 'workspace.v1';
+  static const _dupKey = 'duplicates.v1';
+
+  final List<LocalDoc> _docs = [];
+  final Set<String> _decidedThisSession = {};
+  String _wsName = 'My Company';
+  String _wsKind = 'company';
+  int _duplicates = 0;
+  int _duplicateBytes = 0;
+  String? _busy;
+  String? _token;
+
+  // ---- persistence --------------------------------------------------------
+
+  void _load() {
+    final ws = bridge.readSetting(_wsKey);
+    if (ws != null) {
+      final m = jsonDecode(ws) as Map<String, dynamic>;
+      _wsName = (m['name'] as String?) ?? _wsName;
+      _wsKind = (m['kind'] as String?) ?? _wsKind;
+    }
+    final dup = bridge.readSetting(_dupKey);
+    if (dup != null) {
+      final m = jsonDecode(dup) as Map<String, dynamic>;
+      _duplicates = (m['count'] as num?)?.toInt() ?? 0;
+      _duplicateBytes = (m['bytes'] as num?)?.toInt() ?? 0;
+    }
+    final raw = bridge.readSetting(_docsKey);
+    if (raw != null) {
+      for (final j in jsonDecode(raw) as List) {
+        _docs.add(LocalDoc.fromJson(j as Map<String, dynamic>));
+      }
+    }
+  }
+
+  void _save() {
+    bridge.writeSetting(_docsKey, jsonEncode([for (final d in _docs) d.toJson()]));
+    bridge.writeSetting(_dupKey, jsonEncode({'count': _duplicates, 'bytes': _duplicateBytes}));
+  }
+
+  void setWorkspace({required String name, required String kind}) {
+    _wsName = name.trim().isEmpty ? _wsName : name.trim();
+    _wsKind = kind == 'personal' ? 'personal' : 'company';
+    bridge.writeSetting(_wsKey, jsonEncode({'name': _wsName, 'kind': _wsKind}));
+    for (final d in _docs) {
+      d.newName = _name(d, categoryByCode(categories, d.categoryCode));
+    }
+    _save();
+    notifyListeners();
+  }
+
+  // ---- read model ---------------------------------------------------------
+
+  @override
+  bool get isSample => false;
+
+  @override
+  Workspace get workspace => Workspace(
+        name: _wsName,
+        kind: _wsKind,
+        activeSeats: 1,
+        seatLimit: _wsKind == 'personal' ? 3 : 10,
+      );
+
+  @override
+  List<DocCategory> get categories => categoriesFor(_wsKind);
+
+  @override
+  bool get isEmpty => _docs.isEmpty;
+
+  @override
+  String? get busyMessage => _busy;
+
+  Iterable<LocalDoc> get _filed => _docs.where((d) => d.decision == Decision.filed);
+  Iterable<LocalDoc> get _waiting => _docs.where((d) => d.decision == Decision.waiting);
+
+  @override
+  int get waitingCount => _waiting.length;
+
+  DocCategory _cat(LocalDoc d) => categoryByCode(categories, d.categoryCode);
+
+  String _name(LocalDoc d, DocCategory c) =>
+      suggestedName(workspace: _wsName, category: c, originalName: d.originalName, year: d.year);
+
+  List<String> _folders(LocalDoc d) {
+    final c = _cat(d);
+    return ['RAR SmartDocs', _wsName, c.folder, if (c.perYear && d.year != null) d.year!];
+  }
+
+  String _folderKey(LocalDoc d) {
+    final c = _cat(d);
+    return c.perYear && d.year != null ? '${c.code}/${d.year}' : c.code;
+  }
+
+  DocStatus _status(LocalDoc d) {
+    if (d.decision == Decision.waiting) return DocStatus.review;
+    if (d.cloudError != null) return DocStatus.failed;
+    if (d.cloudVerified) return DocStatus.verified;
+    return storage().connected ? DocStatus.uploading : DocStatus.filed;
+  }
+
+  String _sourceLabel(LocalDoc d) {
+    final folder = d.path.contains('/') ? d.path.substring(0, d.path.lastIndexOf('/')) : '';
+    final where = switch (d.source) {
+      IntakeSource.whatsapp => 'WhatsApp',
+      IntakeSource.pc => 'Folder scan',
+      IntakeSource.phoneCamera => 'Camera',
+      IntakeSource.upload => 'Added from this device',
+    };
+    return folder.isEmpty ? where : '$where · $folder';
+  }
+
+  List<int> _trend(Iterable<LocalDoc> docs) {
+    final today = _clock();
+    final counts = List<int>.filled(7, 0);
+    for (final d in docs) {
+      final age = DateTime(today.year, today.month, today.day)
+          .difference(DateTime(d.addedAt.year, d.addedAt.month, d.addedAt.day))
+          .inDays;
+      if (age >= 0 && age < 7) counts[6 - age]++;
+    }
+    final max = counts.fold<int>(0, (a, b) => b > a ? b : a);
+    return [for (final c in counts) max == 0 ? 8 : 8 + (c * 92 / max).round()];
+  }
+
+  @override
+  List<PipelineStage> pipeline() {
+    final cloudOn = storage().connected;
+    return [
+      PipelineStage(label: 'Capture', count: _docs.length, note: 'files added'),
+      PipelineStage(label: 'Read (OCR)', count: _docs.where((d) => d.text.trim().isNotEmpty).length, note: 'বাংলা + English'),
+      PipelineStage(label: 'Classify', count: _docs.where((d) => d.autoFiled).length, note: 'auto-filed'),
+      PipelineStage(label: 'Review', count: _waiting.length, note: 'needs you', needsUser: _waiting.isNotEmpty),
+      PipelineStage(
+        label: 'Verify & file',
+        count: cloudOn ? _filed.where((d) => d.cloudVerified).length : _filed.length,
+        note: cloudOn ? 'in Drive' : 'filed here',
+      ),
+    ];
+  }
+
+  @override
+  List<Kpi> kpis() {
+    final week = _clock().subtract(const Duration(days: 7));
+    final filed = _filed.toList();
+    final waiting = _waiting.toList()..sort((a, b) => a.addedAt.compareTo(b.addedAt));
+    final oldest = waiting.isEmpty ? null : _clock().difference(waiting.first.addedAt).inDays;
+    final soon = renewals();
+    return [
+      Kpi(
+        label: 'Filed in vault',
+        value: '${filed.length}',
+        note: '+${filed.where((d) => d.addedAt.isAfter(week)).length} this week',
+        trend: _trend(filed),
+      ),
+      Kpi(
+        label: 'Waiting for your review',
+        value: '${waiting.length}',
+        note: oldest == null ? 'Nothing waiting' : (oldest == 0 ? 'Oldest: today' : 'Oldest: $oldest days'),
+        trend: _trend(waiting),
+      ),
+      Kpi(
+        label: 'Renewals in 60 days',
+        value: '${soon.where((r) => r.daysLeft >= 0).length}',
+        note: soon.isEmpty ? 'No expiry dates found yet' : '${soon.first.title}: ${soon.first.daysLeft} days',
+        trend: _trend(_docs.where((d) => d.expiry != null)),
+      ),
+      Kpi(
+        label: 'Duplicates prevented',
+        value: '$_duplicates',
+        note: 'Saved ${formatSize(_duplicateBytes)}',
+        trend: const [10, 10, 10, 10, 10, 10, 10],
+      ),
+    ];
+  }
+
+  @override
+  List<IntakeItem> intake() {
+    final recent = [..._docs]..sort((a, b) => b.addedAt.compareTo(a.addedAt));
+    return [
+      for (final d in recent.where((d) => d.decision != Decision.rejected).take(8))
+        IntakeItem(
+          fileName: d.originalName,
+          source: d.source,
+          sourceLabel: _sourceLabel(d),
+          filedAs: d.decision == Decision.waiting && d.confidence < 50
+              ? 'Unclear'
+              : [_cat(d).en, if (d.year != null) d.year!].join(' · '),
+          confidence: d.confidence,
+          status: _status(d),
+        ),
+    ];
+  }
+
+  @override
+  List<Renewal> renewals() {
+    final today = _clock();
+    final out = <Renewal>[];
+    for (final d in _filed) {
+      if (d.expiry == null) continue;
+      final days = d.expiry!.difference(DateTime(today.year, today.month, today.day)).inDays;
+      if (days <= 60) {
+        out.add(Renewal(title: [_cat(d).en, if (d.year != null) d.year!].join(' '), entity: _wsName, daysLeft: days));
+      }
+    }
+    out.sort((a, b) => a.daysLeft.compareTo(b.daysLeft));
+    return out.take(5).toList();
+  }
+
+  @override
+  int vaultHealthPercent() {
+    final filed = _filed.length;
+    if (filed == 0) return 0;
+    return (_filed.where((d) => d.cloudVerified).length * 100 / filed).round();
+  }
+
+  @override
+  String vaultHealthNote() {
+    final filed = _filed.length;
+    final ok = _filed.where((d) => d.cloudVerified).length;
+    if (filed == 0) return 'File যোগ করলে এখানে দেখাবে কতগুলোর copy Drive-এ যাচাই হয়েছে।';
+    if (!storage().configured) return '$filed files are filed on this device. Google Drive যুক্ত হলে প্রতিটার copy যাচাই হবে।';
+    return '$ok of $filed files have a verified copy and checksum in Drive.';
+  }
+
+  @override
+  List<ReviewItem> reviewQueue() {
+    final items = _docs
+        .where((d) => d.decision == Decision.waiting || _decidedThisSession.contains(d.id))
+        .toList()
+      ..sort((a, b) => a.addedAt.compareTo(b.addedAt));
+    return [for (final d in items) _reviewItem(d)];
+  }
+
+  ReviewItem _reviewItem(LocalDoc d) {
+    final c = _cat(d);
+    final lowConfidence = d.confidence < 50;
+    return ReviewItem(
+      id: d.id,
+      fileName: d.originalName,
+      sourceLabel: _sourceLabel(d),
+      suggestion: lowConfidence ? 'Unclear' : [c.en, if (d.year != null) d.year!].join(' · '),
+      confidence: d.confidence,
+      fields: [
+        ExtractedField(label: 'Document type', value: c.en, confidence: d.confidence),
+        ExtractedField(label: 'Year', value: d.year ?? '', confidence: d.year == null ? 30 : 90),
+        ExtractedField(label: 'Expiry date', value: d.expiry == null ? '' : formatDay(d.expiry!), confidence: d.expiry == null ? 30 : 75),
+      ],
+      destination: ['Google Drive', ..._folders(d)],
+      newName: d.newName,
+      restricted: c.restricted,
+      categoryCode: c.code,
+      mime: d.mime,
+      textSnippet: d.text.length > 600 ? '${d.text.substring(0, 600)}…' : d.text,
+      decision: d.decision,
+    );
+  }
+
+  @override
+  List<VaultFolder> folders() {
+    final filed = _filed.toList();
+    final out = <VaultFolder>[VaultFolder(name: _wsName, depth: 0, count: filed.length)];
+    for (final c in categories) {
+      final inCat = filed.where((d) => d.categoryCode == c.code).toList();
+      if (inCat.isEmpty) continue;
+      out.add(VaultFolder(name: c.folder, depth: 1, key: c.code, count: inCat.length, restricted: c.restricted));
+      if (c.perYear) {
+        final years = inCat.map((d) => d.year).whereType<String>().toSet().toList()..sort();
+        for (final y in years) {
+          out.add(VaultFolder(name: y, depth: 2, key: '${c.code}/$y', count: inCat.where((d) => d.year == y).length));
+        }
+      }
+    }
+    return out;
+  }
+
+  @override
+  List<VaultDocument> documents() {
+    final filed = _filed.toList()..sort((a, b) => b.addedAt.compareTo(a.addedAt));
+    return [
+      for (final d in filed)
+        VaultDocument(
+          id: d.id,
+          folderKey: _folderKey(d),
+          fileName: d.newName,
+          entity: _wsName,
+          docType: _cat(d).en,
+          expires: d.expiry == null ? '—' : formatDay(d.expiry!),
+          status: _status(d),
+          originalName: d.originalName,
+          size: formatSize(d.size),
+          mime: d.mime,
+          driveLink: d.cloudLink,
+          hasOriginal: true,
+          history: [
+            for (final h in d.history)
+              HistoryEvent(
+                title: h['title'] ?? '',
+                detail: h['detail'] ?? '',
+                when: DateTime.tryParse(h['when'] ?? '') == null ? '' : formatWhen(DateTime.parse(h['when']!)),
+              ),
+          ],
+        ),
+    ];
+  }
+
+  @override
+  StorageStatus storage() {
+    final filed = _filed.toList();
+    return StorageStatus(
+      provider: 'Google Drive',
+      configured: bridge.driveClientId.isNotEmpty,
+      connected: _token != null,
+      filesInVault: filed.length,
+      bytesInVault: filed.fold<int>(0, (a, d) => a + d.size),
+      waitingForCloud: filed.where((d) => !d.cloudVerified).length,
+      inCloud: filed.where((d) => d.cloudVerified).length,
+    );
+  }
+
+  @override
+  Future<Uint8List?> preview(String id) => bridge.loadOriginal(id);
+
+  // ---- actions ------------------------------------------------------------
+
+  void _setBusy(String? m) {
+    _busy = m;
+    notifyListeners();
+  }
+
+  @override
+  Future<String?> addFiles({bool folder = false}) async {
+    final picked = await bridge.pickFiles(folder: folder);
+    if (picked.isEmpty) return folder ? 'এই folder-এ কোনো ছবি বা PDF পাওয়া যায়নি।' : null;
+    return addPicked(picked);
+  }
+
+  /// Reads, de-duplicates, classifies and files each picked file.
+  Future<String?> addPicked(List<PickedFile> files) async {
+    if (_busy != null) return 'আগের file-গুলো এখনো process হচ্ছে, একটু পরে চেষ্টা করুন।';
+    var added = 0, auto = 0, review = 0, dup = 0;
+    try {
+      for (var i = 0; i < files.length; i++) {
+        final f = files[i];
+        _setBusy('Reading ${i + 1} of ${files.length}: ${f.name}');
+        final id = sha256.convert(f.bytes).toString();
+        if (_docs.any((d) => d.id == id)) {
+          dup++;
+          _duplicates++;
+          _duplicateBytes += f.bytes.length;
+          continue;
+        }
+        await bridge.saveOriginal(id, f.bytes);
+        var text = '';
+        try {
+          text = await bridge.extractText(f);
+        } catch (_) {
+          text = '';
+        }
+        final now = _clock();
+        final c = classify(fileName: f.name, text: text, categories: categories, now: now);
+        final whatsapp = looksLikeWhatsApp(f.name, f.path);
+        final doc = LocalDoc(
+          id: id,
+          originalName: f.name,
+          path: f.path,
+          mime: f.mime,
+          size: f.bytes.length,
+          addedAt: now,
+          source: whatsapp ? IntakeSource.whatsapp : (f.path.contains('/') ? IntakeSource.pc : IntakeSource.upload),
+          categoryCode: c.category.code,
+          confidence: c.confidence,
+          decision: shouldAutoFile(c) ? Decision.filed : Decision.waiting,
+          newName: f.name,
+          year: c.year,
+          expiry: c.expiry,
+          text: text.length > 4000 ? text.substring(0, 4000) : text,
+          autoFiled: shouldAutoFile(c),
+        );
+        doc.newName = _name(doc, c.category);
+        doc.log('Added', f.path, now);
+        if (doc.autoFiled) {
+          doc.log('Auto-filed by rule', '${c.category.en} · ${c.confidence}% sure', now);
+          auto++;
+        } else {
+          review++;
+        }
+        _docs.add(doc);
+        added++;
+        _save();
+      }
+    } finally {
+      _setBusy(null);
+    }
+    if (_token != null && auto > 0) await syncToCloud();
+    final parts = <String>[
+      if (added > 0) '$addedটা file যোগ হয়েছে',
+      if (auto > 0) '$autoটা নিজে থেকে ঠিক জায়গায় গেছে',
+      if (review > 0) '$reviewটা Review-এ আপনার জন্য অপেক্ষা করছে',
+      if (dup > 0) '$dupটা আগে থেকেই ছিল, তাই বাদ',
+    ];
+    return parts.isEmpty ? null : '${parts.join(', ')}।';
+  }
+
+  LocalDoc? _find(String id) => _docs.where((d) => d.id == id).firstOrNull;
+
+  @override
+  Future<String?> approve(String id, {String? categoryCode, String? year}) async {
+    final d = _find(id);
+    if (d == null) return null;
+    final now = _clock();
+    if (categoryCode != null && categoryCode != d.categoryCode) {
+      d.categoryCode = categoryCode;
+      d.log('Category changed', categoryByCode(categories, categoryCode).en, now);
+    }
+    if (year != null) d.year = year.trim().isEmpty ? null : year.trim();
+    d.newName = _name(d, _cat(d));
+    d.decision = Decision.filed;
+    d.log('Approved', [_cat(d).en, if (d.year != null) d.year!].join(' · '), now);
+    _decidedThisSession.add(id);
+    _save();
+    notifyListeners();
+    if (_token != null) await _upload(d);
+    return null;
+  }
+
+  @override
+  Future<String?> reject(String id) async {
+    final d = _find(id);
+    if (d == null) return null;
+    d.decision = Decision.rejected;
+    d.log('Rejected', 'Not added to the vault', _clock());
+    _decidedThisSession.add(id);
+    await bridge.deleteOriginal(id);
+    _save();
+    notifyListeners();
+    return 'Vault-এ রাখা হয়নি। আপনার computer-এ আসল file যেমন ছিল তেমনই আছে।';
+  }
+
+  @override
+  Future<String?> downloadOriginal(String id) async {
+    final d = _find(id);
+    if (d == null) return null;
+    final bytes = await bridge.loadOriginal(id);
+    if (bytes == null) return 'এই browser-এ file-টা আর নেই। Drive থেকে খুলুন।';
+    bridge.download(d.newName, bytes, d.mime);
+    return null;
+  }
+
+  @override
+  Future<String?> openInCloud(String id) async {
+    final d = _find(id);
+    if (d?.cloudLink == null || d!.cloudLink!.isEmpty) return 'এই file এখনো Drive-এ যায়নি।';
+    bridge.openLink(d.cloudLink!);
+    return null;
+  }
+
+  @override
+  Future<String?> removeFromVault(String id) async {
+    final d = _find(id);
+    if (d == null) return null;
+    _docs.remove(d);
+    await bridge.deleteOriginal(id);
+    _save();
+    notifyListeners();
+    return d.cloudId == null
+        ? 'Vault থেকে সরানো হয়েছে।'
+        : 'এই browser-এর vault থেকে সরানো হয়েছে। Drive-এর copy আগের মতোই আছে।';
+  }
+
+  @override
+  Future<String?> exportZip() async {
+    final filed = _filed.toList();
+    if (filed.isEmpty) return 'Export করার মতো কোনো filed document নেই।';
+    _setBusy('ZIP বানানো হচ্ছে…');
+    try {
+      final archive = Archive();
+      final used = <String>{};
+      var missing = 0;
+      for (final d in filed) {
+        final bytes = await bridge.loadOriginal(d.id);
+        if (bytes == null) {
+          missing++;
+          continue;
+        }
+        var path = [..._folders(d), d.newName].join('/');
+        var n = 2;
+        while (!used.add(path)) {
+          final dot = d.newName.lastIndexOf('.');
+          final stem = dot > 0 ? d.newName.substring(0, dot) : d.newName;
+          final ext = dot > 0 ? d.newName.substring(dot) : '';
+          path = [..._folders(d), '${stem}_$n$ext'].join('/');
+          n++;
+        }
+        archive.addFile(ArchiveFile(path, bytes.length, bytes));
+      }
+      final zip = ZipEncoder().encode(archive);
+      final today = _clock();
+      bridge.download(
+        'RAR-SmartDocs-${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}.zip',
+        Uint8List.fromList(zip),
+        'application/zip',
+      );
+      return missing == 0
+          ? '${filed.length}টা file folder অনুযায়ী সাজিয়ে ZIP download হয়েছে।'
+          : '${filed.length - missing}টা file ZIP-এ গেছে; $missingটা এই browser-এ আর নেই।';
+    } finally {
+      _setBusy(null);
+    }
+  }
+
+  @override
+  Future<String?> connectCloud() async {
+    if (bridge.driveClientId.isEmpty) {
+      return 'Google Drive যুক্ত করার setup এখনো বাকি। Client ID পেলে এটা চালু হবে।';
+    }
+    try {
+      _token = await bridge.driveSignIn();
+    } catch (e) {
+      return 'Google sign-in হয়নি ($e)।';
+    }
+    notifyListeners();
+    return syncToCloud();
+  }
+
+  @override
+  Future<String?> syncToCloud() async {
+    if (_token == null) return connectCloud();
+    final pending = _filed.where((d) => !d.cloudVerified).toList();
+    if (pending.isEmpty) return 'সব file Drive-এ আছে, যাচাইও হয়েছে।';
+    var ok = 0, failed = 0;
+    try {
+      for (var i = 0; i < pending.length; i++) {
+        _setBusy('Drive-এ রাখছি ${i + 1} of ${pending.length}: ${pending[i].newName}');
+        if (await _upload(pending[i], notify: false)) {
+          ok++;
+        } else {
+          failed++;
+        }
+      }
+    } finally {
+      _setBusy(null);
+    }
+    return failed == 0
+        ? '$okটা file Drive-এ রাখা আর md5 দিয়ে যাচাই হয়েছে।'
+        : '$okটা Drive-এ গেছে, $failedটা যায়নি। পরে আবার চেষ্টা করুন।';
+  }
+
+  Future<bool> _upload(LocalDoc d, {bool notify = true}) async {
+    final bytes = await bridge.loadOriginal(d.id);
+    if (bytes == null) {
+      d.cloudError = 'original not on this device';
+      _save();
+      return false;
+    }
+    try {
+      final r = await bridge.driveUpload(
+        token: _token!,
+        folders: _folders(d),
+        name: d.newName,
+        mime: d.mime,
+        bytes: bytes,
+      );
+      final local = md5.convert(bytes).toString();
+      d.cloudId = r.fileId;
+      d.cloudLink = r.link;
+      d.cloudVerified = r.md5 == local;
+      d.cloudError = d.cloudVerified ? null : 'checksum did not match';
+      d.log(
+        d.cloudVerified ? 'Verified in Google Drive' : 'Drive copy did not match',
+        'md5 ${local.substring(0, 4)}…${local.substring(local.length - 4)}',
+        _clock(),
+      );
+    } catch (e) {
+      d.cloudError = '$e';
+      if ('$e'.contains('401')) _token = null;
+    }
+    _save();
+    if (notify) notifyListeners();
+    return d.cloudVerified;
+  }
+}

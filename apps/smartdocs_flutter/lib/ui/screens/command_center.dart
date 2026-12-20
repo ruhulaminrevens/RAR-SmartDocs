@@ -29,31 +29,45 @@ class CommandCenterScreen extends StatelessWidget {
     required this.repository,
     required this.onOpenReview,
     required this.onOpenVault,
-    required this.onNotReady,
+    required this.run,
   });
 
   final DocumentRepository repository;
   final VoidCallback onOpenReview;
   final VoidCallback onOpenVault;
-  final NotReady onNotReady;
+  final RunAction run;
 
   @override
   Widget build(BuildContext context) {
+    final busy = repository.busyMessage != null;
     return PageFrame(children: [
       PageHeader(
-        kicker: 'COMMAND CENTER',
+        kicker: 'COMMAND CENTER · ${repository.workspace.name.toUpperCase()}',
         title: greeting(DateTime.now()),
         actions: [
           if (repository.isSample) const SampleBanner(),
-          SecondaryButton(label: 'Scan a device', icon: Icons.document_scanner_outlined, onPressed: () => onNotReady('Device scan')),
-          PrimaryButton(label: 'Add documents', icon: Icons.upload_rounded, onPressed: () => onNotReady('Upload')),
+          SecondaryButton(
+            label: 'Scan a folder',
+            icon: Icons.document_scanner_outlined,
+            onPressed: busy ? null : () => run(() => repository.addFiles(folder: true)),
+          ),
+          PrimaryButton(
+            label: 'Add documents',
+            icon: Icons.upload_rounded,
+            onPressed: busy ? null : () => run(() => repository.addFiles()),
+          ),
         ],
       ),
+      if (repository.isEmpty) _StartCard(repository: repository, run: run),
       _Pipeline(stages: repository.pipeline(), onOpenReview: onOpenReview),
-      _KpiGrid(kpis: repository.kpis()),
-      LayoutBuilder(builder: (context, c) {
+      if (!repository.isEmpty) _KpiGrid(kpis: repository.kpis()),
+      if (!repository.isEmpty) LayoutBuilder(builder: (context, c) {
         final intake = _IntakeTable(items: repository.intake(), onOpenReview: onOpenReview, onOpenVault: onOpenVault);
-        final aside = _Aside(health: repository.vaultHealthPercent(), renewals: repository.renewals());
+        final aside = _Aside(
+          health: repository.vaultHealthPercent(),
+          healthNote: repository.vaultHealthNote(),
+          renewals: repository.renewals(),
+        );
         if (c.maxWidth >= 1080) {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -239,6 +253,7 @@ IconData sourceIcon(IntakeSource s) => switch (s) {
       IntakeSource.whatsapp => Icons.chat_outlined,
       IntakeSource.pc => Icons.computer_outlined,
       IntakeSource.phoneCamera => Icons.photo_camera_outlined,
+      IntakeSource.upload => Icons.upload_file_outlined,
     };
 
 class _IntakeTable extends StatelessWidget {
@@ -369,9 +384,10 @@ class _IntakeTable extends StatelessWidget {
 }
 
 class _Aside extends StatelessWidget {
-  const _Aside({required this.health, required this.renewals});
+  const _Aside({required this.health, required this.healthNote, required this.renewals});
 
   final int health;
+  final String healthNote;
   final List<Renewal> renewals;
 
   @override
@@ -390,7 +406,7 @@ class _Aside extends StatelessWidget {
                   children: [
                     Text('Vault health', style: t.titleLarge),
                     const SizedBox(height: 4),
-                    Text('1,248 of 1,273 files have a verified copy and checksum in Drive.', style: t.bodySmall),
+                    Text(healthNote, style: t.bodySmall),
                   ],
                 ),
               ),
@@ -409,6 +425,11 @@ class _Aside extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 6),
+              if (renewals.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text('আগামী ৬০ দিনে কোনো মেয়াদ শেষ হচ্ছে না, অথবা document-এ মেয়াদের তারিখ পাওয়া যায়নি।', style: t.bodySmall),
+                ),
               for (final r in renewals)
                 Container(
                   padding: const EdgeInsets.symmetric(vertical: 12),
@@ -428,7 +449,7 @@ class _Aside extends StatelessWidget {
                       ),
                       StatusChip(
                         tone: r.daysLeft <= 15 ? Tone.error : Tone.review,
-                        label: '${r.daysLeft} days',
+                        label: r.daysLeft < 0 ? 'Expired' : '${r.daysLeft} days',
                       ),
                     ],
                   ),
@@ -437,6 +458,79 @@ class _Aside extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// First-run card: the three ways in, and what happens to the files.
+class _StartCard extends StatelessWidget {
+  const _StartCard({required this.repository, required this.run});
+
+  final DocumentRepository repository;
+  final RunAction run;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    Widget way(IconData icon, String title, String body, {VoidCallback? onTap, String? action}) => Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.wash,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.line),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              IconTile(icon: icon, size: 38, color: AppColors.cyan),
+              const SizedBox(height: 12),
+              Text(title, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 6),
+              Text(body, style: t.bodySmall),
+              if (action != null) ...[
+                const SizedBox(height: 12),
+                SecondaryButton(label: action, onPressed: onTap),
+              ],
+            ],
+          ),
+        );
+    return GlassCard(
+      highlight: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('শুরু করুন: আপনার document যোগ করুন', style: t.titleLarge),
+          const SizedBox(height: 6),
+          Text(
+            'ছবি আর PDF এই browser-এই পড়া হয়, বাংলা আর English দুটোই। App নিজে বুঝে ঠিক folder-এ রাখে; '
+            'নিশ্চিত না হলে Review-এ আপনাকে জিজ্ঞেস করে। আপনার computer-এর আসল file যেমন আছে তেমনই থাকে।',
+            style: t.bodySmall,
+          ),
+          const SizedBox(height: 16),
+          LayoutBuilder(builder: (context, c) {
+            final cols = c.maxWidth >= 860 ? 3 : (c.maxWidth >= 520 ? 2 : 1);
+            const gap = 12.0;
+            final w = (c.maxWidth - gap * (cols - 1)) / cols - 0.5;
+            return Wrap(spacing: gap, runSpacing: gap, children: [
+              SizedBox(
+                width: w,
+                child: way(Icons.upload_file_outlined, 'File বেছে নিন', 'এক বা একাধিক ছবি/PDF। এই window-এ টেনে এনে ছাড়লেও হবে।',
+                    action: 'Add documents', onTap: () => run(() => repository.addFiles())),
+              ),
+              SizedBox(
+                width: w,
+                child: way(Icons.folder_open_outlined, 'পুরো folder scan', 'Downloads বা অফিসের document folder বাছুন; ভেতরের সব ছবি আর PDF নেওয়া হবে।',
+                    action: 'Scan a folder', onTap: () => run(() => repository.addFiles(folder: true))),
+              ),
+              SizedBox(
+                width: w,
+                child: way(Icons.chat_outlined, 'WhatsApp-এর file',
+                    'WhatsApp Desktop-এ file save করুন, তারপর সেই folder scan করুন। WhatsApp-এর নাম (IMG-…-WA…) দেখে app চিনে নেয়।'),
+              ),
+            ]);
+          }),
+        ],
+      ),
     );
   }
 }

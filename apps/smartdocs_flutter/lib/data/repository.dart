@@ -1,28 +1,122 @@
+
+import 'package:flutter/foundation.dart';
+
+import '../domain/categories.dart';
 import 'models.dart';
 
-/// What the screens need. A Supabase-backed implementation replaces
-/// [SampleRepository] once the owner picks the Supabase project.
-abstract interface class DocumentRepository {
+/// What the screens read and do. [LiveRepository] (local_vault.dart) works
+/// on the user's real files; [SampleRepository] is the demo. Every action
+/// returns a short message for the user, or null when nothing needs saying.
+abstract class DocumentRepository extends ChangeNotifier {
   bool get isSample;
   Workspace get workspace;
+  List<DocCategory> get categories;
+
+  /// No documents yet: the screens show how to start instead of zeros.
+  bool get isEmpty;
+
+  /// Shown while files are being read, classified or uploaded.
+  String? get busyMessage;
+
   List<PipelineStage> pipeline();
   List<Kpi> kpis();
   List<IntakeItem> intake();
   List<Renewal> renewals();
   int vaultHealthPercent();
+  String vaultHealthNote();
+
+  /// Items waiting for a person, plus the ones decided in this session so
+  /// the screen can show what happened to them.
   List<ReviewItem> reviewQueue();
+  int get waitingCount;
   List<VaultFolder> folders();
-  String selectedFolderPath();
   List<VaultDocument> documents();
+  StorageStatus storage();
+  Future<Uint8List?> preview(String id);
+
+  Future<String?> addFiles({bool folder = false});
+  Future<String?> approve(String id, {String? categoryCode, String? year});
+  Future<String?> reject(String id);
+  Future<String?> downloadOriginal(String id);
+  Future<String?> openInCloud(String id);
+  Future<String?> removeFromVault(String id);
+  Future<String?> exportZip();
+  Future<String?> connectCloud();
+  Future<String?> syncToCloud();
+
+  /// Messages from work the user did not start with a button (a drop).
+  final notice = ValueNotifier<String?>(null);
 }
+
+const _demoNote = 'Demo-তে এটা কাজ করে না। উপরে "My vault"-এ গিয়ে নিজের file দিয়ে চেষ্টা করুন।';
 
 /// Synthetic data for the design preview. Names are illustrative only and
 /// no real document, path or account identifier is stored in this repository.
-class SampleRepository implements DocumentRepository {
-  const SampleRepository();
+class SampleRepository extends DocumentRepository {
+  SampleRepository();
+
+  final _decided = <String, Decision>{};
 
   @override
   bool get isSample => true;
+
+  @override
+  List<DocCategory> get categories => companyCategories;
+
+  @override
+  bool get isEmpty => false;
+
+  @override
+  String? get busyMessage => null;
+
+  @override
+  String vaultHealthNote() => '1,248 of 1,273 files have a verified copy and checksum in Drive.';
+
+  @override
+  int get waitingCount => reviewQueue().where((r) => r.decision == Decision.waiting).length;
+
+  @override
+  StorageStatus storage() => const StorageStatus(
+        provider: 'Google Drive',
+        configured: true,
+        connected: true,
+        filesInVault: 1273,
+        bytesInVault: 5700 * 1024 * 1024,
+        waitingForCloud: 0,
+        inCloud: 1248,
+      );
+
+  @override
+  Future<Uint8List?> preview(String id) async => null;
+
+  @override
+  Future<String?> approve(String id, {String? categoryCode, String? year}) async {
+    _decided[id] = Decision.filed;
+    notifyListeners();
+    return null;
+  }
+
+  @override
+  Future<String?> reject(String id) async {
+    _decided[id] = Decision.rejected;
+    notifyListeners();
+    return null;
+  }
+
+  @override
+  Future<String?> addFiles({bool folder = false}) async => _demoNote;
+  @override
+  Future<String?> downloadOriginal(String id) async => _demoNote;
+  @override
+  Future<String?> openInCloud(String id) async => _demoNote;
+  @override
+  Future<String?> removeFromVault(String id) async => _demoNote;
+  @override
+  Future<String?> exportZip() async => _demoNote;
+  @override
+  Future<String?> connectCloud() async => _demoNote;
+  @override
+  Future<String?> syncToCloud() async => _demoNote;
 
   @override
   Workspace get workspace => const Workspace(
@@ -70,7 +164,24 @@ class SampleRepository implements DocumentRepository {
   int vaultHealthPercent() => 98;
 
   @override
-  List<ReviewItem> reviewQueue() => const [
+  List<ReviewItem> reviewQueue() => [
+        for (final r in _sampleQueue)
+          ReviewItem(
+            id: r.id,
+            fileName: r.fileName,
+            sourceLabel: r.sourceLabel,
+            suggestion: r.suggestion,
+            confidence: r.confidence,
+            fields: r.fields,
+            destination: r.destination,
+            newName: r.newName,
+            restricted: r.restricted,
+            categoryCode: r.categoryCode,
+            decision: _decided[r.id] ?? Decision.waiting,
+          ),
+      ];
+
+  static const _sampleQueue = <ReviewItem>[
         ReviewItem(
           id: 'r1',
           fileName: 'IMG-20261220-WA0012.jpg',
@@ -84,7 +195,8 @@ class SampleRepository implements DocumentRepository {
             ExtractedField(label: 'Issued by', value: 'Dhaka North City Corporation', confidence: 90),
             ExtractedField(label: 'Expiry date', value: '30 Jun 2027', confidence: 74),
           ],
-          destination: ['Google Drive', 'Document Group', 'TRADE LIC', '2026'],
+          destination: ['Google Drive', 'SmartDocs', 'Example Trading Ltd.', 'Trade License', '2026'],
+          categoryCode: 'trade-license',
           newName: 'Example_Trading_Trade_License_2026.jpg',
         ),
         ReviewItem(
@@ -97,7 +209,7 @@ class SampleRepository implements DocumentRepository {
             ExtractedField(label: 'Company', value: '', confidence: 30),
             ExtractedField(label: 'Document type', value: 'Other', confidence: 41),
           ],
-          destination: ['Google Drive', 'Document Group', 'Other Documents'],
+          destination: ['Google Drive', 'SmartDocs', 'Example Trading Ltd.', 'Other Documents'],
           newName: 'photo_2026-11-03.jpg',
         ),
         ReviewItem(
@@ -110,7 +222,8 @@ class SampleRepository implements DocumentRepository {
           fields: [
             ExtractedField(label: 'Document type', value: 'National ID (back)', confidence: 88),
           ],
-          destination: ['Google Drive', 'Document Group', 'NID'],
+          destination: ['Google Drive', 'SmartDocs', 'Example Trading Ltd.', 'NID'],
+          categoryCode: 'nid',
           newName: 'NID_back.jpg',
         ),
         ReviewItem(
@@ -122,37 +235,36 @@ class SampleRepository implements DocumentRepository {
           fields: [
             ExtractedField(label: 'Document type', value: 'Agreement', confidence: 62),
           ],
-          destination: ['Google Drive', 'Document Group', 'Other Documents'],
+          destination: ['Google Drive', 'SmartDocs', 'Example Trading Ltd.', 'Other Documents'],
           newName: 'Agreement_draft_v3.pdf',
         ),
       ];
 
   @override
   List<VaultFolder> folders() => const [
-        VaultFolder(name: 'Document Group', depth: 0),
-        VaultFolder(name: 'BIDA', depth: 1),
-        VaultFolder(name: 'RJSC', depth: 1),
-        VaultFolder(name: 'TIN', depth: 1),
-        VaultFolder(name: 'BIN', depth: 1),
-        VaultFolder(name: 'TRADE LIC', depth: 1),
-        VaultFolder(name: '2025', depth: 2),
-        VaultFolder(name: '2026', depth: 2),
-        VaultFolder(name: 'FIRE LIC', depth: 1),
-        VaultFolder(name: 'FACTORY LIC', depth: 1),
-        VaultFolder(name: 'BSTI', depth: 1),
-        VaultFolder(name: 'IMPORT LIC', depth: 1),
-        VaultFolder(name: 'IRC', depth: 1),
-        VaultFolder(name: 'TRADEMARK', depth: 1),
-        VaultFolder(name: 'NID', depth: 1, restricted: true),
-        VaultFolder(name: 'Other Documents', depth: 1),
+        VaultFolder(name: 'Example Trading Ltd.', depth: 0, count: 4),
+        VaultFolder(name: 'BIDA', depth: 1, key: 'bida'),
+        VaultFolder(name: 'RJSC', depth: 1, key: 'rjsc'),
+        VaultFolder(name: 'TIN', depth: 1, key: 'tin'),
+        VaultFolder(name: 'BIN (VAT)', depth: 1, key: 'bin'),
+        VaultFolder(name: 'Trade License', depth: 1, key: 'trade-license', count: 3),
+        VaultFolder(name: '2025', depth: 2, key: 'trade-license/2025'),
+        VaultFolder(name: '2026', depth: 2, key: 'trade-license/2026', count: 3),
+        VaultFolder(name: 'Fire License', depth: 1, key: 'fire-license'),
+        VaultFolder(name: 'Factory License', depth: 1, key: 'factory-license'),
+        VaultFolder(name: 'BSTI', depth: 1, key: 'bsti'),
+        VaultFolder(name: 'Import License', depth: 1, key: 'import-license'),
+        VaultFolder(name: 'IRC', depth: 1, key: 'irc'),
+        VaultFolder(name: 'Trademark', depth: 1, key: 'trademark'),
+        VaultFolder(name: 'NID', depth: 1, restricted: true, key: 'nid'),
+        VaultFolder(name: 'Other Documents', depth: 1, key: 'other-documents', count: 1),
       ];
-
-  @override
-  String selectedFolderPath() => 'Document Group › TRADE LIC › 2026';
 
   @override
   List<VaultDocument> documents() => const [
         VaultDocument(
+          id: 'd1',
+          folderKey: 'trade-license/2026',
           fileName: 'Example_Trading_Trade_License_2026.jpg',
           entity: 'Example Trading Ltd.',
           docType: 'Trade License',
@@ -167,12 +279,14 @@ class SampleRepository implements DocumentRepository {
           ],
         ),
         VaultDocument(
-          fileName: 'NZ_Corporation_Trade_License_2026.pdf',
+          id: 'd2',
+          folderKey: 'trade-license/2026',
+          fileName: 'Example_Holdings_Trade_License_2026.pdf',
           entity: 'Example Holdings',
           docType: 'Trade License',
           expires: '30 Jun 2027',
           status: DocStatus.verified,
-          originalName: 'TL_NZ_2026.pdf',
+          originalName: 'TL_EH_2026.pdf',
           size: '640 KB',
           history: [
             HistoryEvent(title: 'Verified in Google Drive', detail: 'sha256 9b12…07ad matches', when: '3 Feb, 11:02 AM'),
@@ -180,6 +294,8 @@ class SampleRepository implements DocumentRepository {
           ],
         ),
         VaultDocument(
+          id: 'd3',
+          folderKey: 'trade-license/2026',
           fileName: 'Example_Retail_Trade_License_2026.pdf',
           entity: 'Example Retail',
           docType: 'Trade License',
@@ -192,6 +308,8 @@ class SampleRepository implements DocumentRepository {
           ],
         ),
         VaultDocument(
+          id: 'd4',
+          folderKey: 'other-documents',
           fileName: 'Trade_License_2026_fee_receipt.pdf',
           entity: 'Example Trading Ltd.',
           docType: 'Receipt',

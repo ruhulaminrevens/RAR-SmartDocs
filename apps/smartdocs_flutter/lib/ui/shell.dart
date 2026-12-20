@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
 
+import '../data/local_vault.dart';
+import '../data/models.dart';
 import '../data/repository.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
 import 'screens/command_center.dart';
 import 'screens/review.dart';
+import 'screens/setup.dart';
 import 'screens/vault.dart';
 import 'widgets/common.dart';
 
-enum AppSection { commandCenter, review, vault }
+enum AppSection { commandCenter, review, vault, setup }
 
 class _NavEntry {
   const _NavEntry(this.section, this.label, this.icon);
@@ -25,18 +28,17 @@ const _primaryNav = [
 ];
 
 const _manageNav = [
-  _NavEntry(null, 'Devices & scanner', Icons.devices_outlined),
-  _NavEntry(null, 'Storage', Icons.cloud_outlined),
-  _NavEntry(null, 'Renewals', Icons.schedule_outlined),
+  _NavEntry(AppSection.setup, 'Sources & storage', Icons.devices_outlined),
   _NavEntry(null, 'Members', Icons.group_outlined),
   _NavEntry(null, 'Audit log', Icons.verified_user_outlined),
-  _NavEntry(null, 'Settings', Icons.settings_outlined),
 ];
 
 class AppShell extends StatefulWidget {
-  const AppShell({super.key, required this.repository});
+  const AppShell({super.key, required this.live, required this.demo, this.startInDemo = false});
 
-  final DocumentRepository repository;
+  final DocumentRepository live;
+  final DocumentRepository demo;
+  final bool startInDemo;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -44,8 +46,48 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   AppSection _section = AppSection.commandCenter;
-  final Set<String> _approved = <String>{};
+  late bool _demoMode = widget.startInDemo;
   final _scaffoldKey = GlobalKey<ScaffoldState>();
+
+  DocumentRepository get _repo => _demoMode ? widget.demo : widget.live;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.live.notice.addListener(_onNotice);
+  }
+
+  @override
+  void dispose() {
+    widget.live.notice.removeListener(_onNotice);
+    super.dispose();
+  }
+
+  void _onNotice() {
+    final m = widget.live.notice.value;
+    if (m != null) _toast(m);
+  }
+
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: AppColors.panelRaised,
+        duration: const Duration(seconds: 6),
+      ));
+  }
+
+  Future<void> _run(Future<String?> Function() action) async {
+    try {
+      final m = await action();
+      if (m != null) _toast(m);
+    } catch (e) {
+      _toast('কাজটা হয়নি: $e');
+    }
+  }
 
   void _go(AppSection section) {
     setState(() => _section = section);
@@ -66,32 +108,38 @@ class _AppShellState extends State<AppShell> {
   }
 
   Widget _content() {
-    final repo = widget.repository;
+    final repo = _repo;
+    final key = ValueKey('$_demoMode-$_section');
     return switch (_section) {
       AppSection.commandCenter => CommandCenterScreen(
+          key: key,
           repository: repo,
           onOpenReview: () => _go(AppSection.review),
           onOpenVault: () => _go(AppSection.vault),
-          onNotReady: _comingSoon,
+          run: _run,
         ),
-      AppSection.review => ReviewScreen(
-          repository: repo,
-          approvedIds: _approved,
-          onApprove: (id) => setState(() => _approved.add(id)),
-          onNotReady: _comingSoon,
-        ),
-      AppSection.vault => VaultScreen(repository: repo, onNotReady: _comingSoon),
+      AppSection.review => ReviewScreen(key: key, repository: repo, run: _run),
+      AppSection.vault => VaultScreen(key: key, repository: repo, run: _run),
+      AppSection.setup => SetupScreen(key: key, repository: repo, run: _run),
     };
   }
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([widget.live, widget.demo]),
+      builder: (context, _) => _build(context),
+    );
+  }
+
+  Widget _build(BuildContext context) {
     return LayoutBuilder(builder: (context, constraints) {
       final wide = constraints.maxWidth >= 1024;
-      final pendingReview = widget.repository.reviewQueue().length - _approved.length;
+      final repo = _repo;
       final sidebar = _Sidebar(
         current: _section,
-        reviewCount: pendingReview,
+        reviewCount: repo.waitingCount,
+        storage: repo.storage(),
         onSelect: _go,
         onNotReady: _comingSoon,
       );
@@ -104,12 +152,16 @@ class _AppShellState extends State<AppShell> {
             child: Column(
               children: [
                 _TopBar(
-                  repository: widget.repository,
+                  repository: repo,
+                  demo: _demoMode,
+                  onDemo: (v) => setState(() => _demoMode = v),
                   compact: constraints.maxWidth < 760,
                   full: constraints.maxWidth >= 1280,
                   onMenu: wide ? null : () => _scaffoldKey.currentState?.openDrawer(),
+                  onWorkspace: () => _go(AppSection.setup),
                   onNotReady: _comingSoon,
                 ),
+                if (repo.busyMessage != null) _BusyBar(message: repo.busyMessage!),
                 Expanded(
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -131,16 +183,22 @@ class _AppShellState extends State<AppShell> {
 class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.repository,
+    required this.demo,
+    required this.onDemo,
     required this.compact,
     required this.full,
     required this.onMenu,
+    required this.onWorkspace,
     required this.onNotReady,
   });
 
   final DocumentRepository repository;
+  final bool demo;
+  final void Function(bool) onDemo;
   final bool compact;
   final bool full;
   final VoidCallback? onMenu;
+  final VoidCallback onWorkspace;
   final void Function(String) onNotReady;
 
   @override
@@ -165,32 +223,88 @@ class _TopBar extends StatelessWidget {
           _Brand(compact: compact),
           SizedBox(width: compact ? 8 : 20),
           if (full) ...[
-            _WorkspaceButton(name: ws.name, detail: 'Company · ${ws.activeSeats} / ${ws.seatLimit} seats', onTap: () => onNotReady('Workspace switch')),
+            _WorkspaceButton(
+              name: ws.name,
+              detail: '${ws.kind == 'personal' ? 'Personal' : 'Company'} · ${ws.activeSeats} / ${ws.seatLimit} seats',
+              onTap: onWorkspace,
+            ),
             const SizedBox(width: 14),
           ],
-          Expanded(child: _SearchField(compact: compact)),
+          Expanded(child: compact ? const SizedBox.shrink() : _SearchField(compact: compact)),
+          const SizedBox(width: 10),
+          _ModeSwitch(demo: demo, onChanged: onDemo, compact: compact),
           if (full) ...[
-            const SizedBox(width: 14),
-            const _SyncPill(),
+            const SizedBox(width: 10),
+            _SyncPill(storage: repository.storage(), sample: repository.isSample),
           ],
-          const SizedBox(width: 10),
-          IconButton(
-            tooltip: 'Notifications',
-            onPressed: () => onNotReady('Notifications'),
-            style: IconButton.styleFrom(
-              minimumSize: const Size(44, 44),
-              side: const BorderSide(color: AppColors.line),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-            icon: const Badge(
-              smallSize: 8,
-              backgroundColor: AppColors.amber,
-              child: Icon(Icons.notifications_none_rounded, color: AppColors.text),
-            ),
-          ),
-          const SizedBox(width: 10),
-          const _Avatar(initials: 'DO', label: 'Demo Owner'),
+          if (!compact) ...[
+            const SizedBox(width: 10),
+            _Avatar(initials: _initials(ws.name), label: ws.name),
+          ],
         ],
+      ),
+    );
+  }
+}
+
+String _initials(String name) {
+  final words = name.split(RegExp(r'\s+')).where((w) => w.isNotEmpty && RegExp(r'[A-Za-z\u0980-\u09FF]').hasMatch(w[0])).toList();
+  if (words.isEmpty) return 'SD';
+  final first = String.fromCharCode(words.first.runes.first);
+  final second = words.length > 1 ? String.fromCharCode(words[1].runes.first) : '';
+  return (first + second).toUpperCase();
+}
+
+class _ModeSwitch extends StatelessWidget {
+  const _ModeSwitch({required this.demo, required this.onChanged, required this.compact});
+
+  final bool demo;
+  final void Function(bool) onChanged;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    return SegmentedButton<bool>(
+      showSelectedIcon: false,
+      style: SegmentedButton.styleFrom(
+        backgroundColor: AppColors.wash,
+        selectedBackgroundColor: const Color(0x386D35FF),
+        foregroundColor: AppColors.muted,
+        selectedForegroundColor: AppColors.text,
+        side: const BorderSide(color: AppColors.line),
+        minimumSize: const Size(44, 44),
+        textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+      ),
+      segments: [
+        ButtonSegment(value: false, label: Text(compact ? 'Mine' : 'My vault')),
+        const ButtonSegment(value: true, label: Text('Demo')),
+      ],
+      selected: {demo},
+      onSelectionChanged: (s) => onChanged(s.first),
+    );
+  }
+}
+
+class _BusyBar extends StatelessWidget {
+  const _BusyBar({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        color: const Color(0x1A5DD8FF),
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(message, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: Color(0xFFCFF4FF))),
+            const SizedBox(height: 6),
+            const LinearProgressIndicator(minHeight: 2, color: AppColors.cyan, backgroundColor: Colors.transparent),
+          ],
+        ),
       ),
     );
   }
@@ -264,7 +378,7 @@ class _WorkspaceButton extends StatelessWidget {
                 height: 32,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(color: const Color(0x2E8B6CFF), borderRadius: BorderRadius.circular(8)),
-                child: const Text('E', style: TextStyle(fontFamily: AppFonts.display, fontWeight: FontWeight.w700, color: Color(0xFFC9BCFF))),
+                child: Text(_initials(name).substring(0, 1), style: const TextStyle(fontFamily: AppFonts.display, fontWeight: FontWeight.w700, color: Color(0xFFC9BCFF))),
               ),
               const SizedBox(width: 10),
               Column(
@@ -329,10 +443,19 @@ class _SearchField extends StatelessWidget {
 }
 
 class _SyncPill extends StatelessWidget {
-  const _SyncPill();
+  const _SyncPill({required this.storage, required this.sample});
+
+  final StorageStatus storage;
+  final bool sample;
 
   @override
   Widget build(BuildContext context) {
+    final text = sample
+        ? 'Drive synced · 2 min ago'
+        : storage.connected
+            ? (storage.waitingForCloud == 0 ? 'Drive · all verified' : 'Drive · ${storage.waitingForCloud} waiting')
+            : (storage.configured ? 'Drive not connected' : 'Saved in this browser');
+    final good = sample || (storage.connected && storage.waitingForCloud == 0);
     return Container(
       height: 44,
       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -341,12 +464,12 @@ class _SyncPill extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: const Color(0x403DDC97)),
       ),
-      child: const Row(
+      child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          LiveDot(),
-          SizedBox(width: 8),
-          Text('Drive synced · 2 min ago', style: TextStyle(color: Color(0xFFBFF5DC), fontSize: 13)),
+          if (good) const LiveDot() else const Icon(Icons.cloud_queue_outlined, size: 16, color: AppColors.muted),
+          const SizedBox(width: 8),
+          Text(text, style: TextStyle(color: good ? const Color(0xFFBFF5DC) : AppColors.muted, fontSize: 13)),
         ],
       ),
     );
@@ -385,12 +508,14 @@ class _Sidebar extends StatelessWidget {
   const _Sidebar({
     required this.current,
     required this.reviewCount,
+    required this.storage,
     required this.onSelect,
     required this.onNotReady,
   });
 
   final AppSection current;
   final int reviewCount;
+  final StorageStatus storage;
   final void Function(AppSection) onSelect;
   final void Function(String) onNotReady;
 
@@ -414,9 +539,14 @@ class _Sidebar extends StatelessWidget {
               onTap: () => onSelect(e.section!),
             ),
           Padding(padding: const EdgeInsets.fromLTRB(12, 18, 12, 8), child: Text('MANAGE', style: t.labelSmall)),
-          for (final e in _manageNav) _NavTile(entry: e, selected: false, onTap: () => onNotReady(e.label)),
+          for (final e in _manageNav)
+            _NavTile(
+              entry: e,
+              selected: e.section != null && e.section == current,
+              onTap: () => e.section == null ? onNotReady(e.label) : onSelect(e.section!),
+            ),
           const SizedBox(height: 18),
-          const _StorageMeter(),
+          _StorageMeter(storage: storage),
         ],
       ),
     );
@@ -483,7 +613,11 @@ class _NavTile extends StatelessWidget {
 }
 
 class _StorageMeter extends StatelessWidget {
-  const _StorageMeter();
+  const _StorageMeter({required this.storage});
+
+  final StorageStatus storage;
+
+  int get pct => storage.filesInVault == 0 ? 0 : (storage.inCloud * 100 / storage.filesInVault).round();
 
   @override
   Widget build(BuildContext context) {
@@ -501,32 +635,37 @@ class _StorageMeter extends StatelessWidget {
             children: [
               const Icon(Icons.cloud_outlined, size: 16, color: AppColors.cyan),
               const SizedBox(width: 8),
-              const Expanded(child: Text('Google Drive', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
-              Text('38%', style: monoStyle.copyWith(fontSize: 11)),
+              Expanded(child: Text(storage.provider, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
+              Text('$pct%', style: monoStyle.copyWith(fontSize: 11)),
             ],
           ),
           const SizedBox(height: 10),
           ClipRRect(
             borderRadius: BorderRadius.circular(99),
-            child: const SizedBox(
+            child: SizedBox(
               height: 6,
               child: Row(
                 children: [
                   Expanded(
-                    flex: 38,
+                    flex: pct.clamp(1, 99),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(colors: [AppColors.violetDeep, AppColors.cyan]),
                       ),
                     ),
                   ),
-                  Expanded(flex: 62, child: ColoredBox(color: Color(0x1F94A3FF))),
+                  Expanded(flex: (100 - pct).clamp(1, 99), child: const ColoredBox(color: Color(0x1F94A3FF))),
                 ],
               ),
             ),
           ),
           const SizedBox(height: 10),
-          const Text('ফাইল থাকে আপনার নিজের Drive-এ · 5.7 of 15 GB', style: TextStyle(color: AppColors.muted, fontSize: 12)),
+          Text(
+            storage.connected || storage.filesInVault > 1000
+                ? '${storage.inCloud} of ${storage.filesInVault} files আপনার নিজের Drive-এ যাচাই করা'
+                : '${storage.filesInVault} files · ${formatSize(storage.bytesInVault)} · Drive এখনো যুক্ত হয়নি',
+            style: const TextStyle(color: AppColors.muted, fontSize: 12),
+          ),
         ],
       ),
     );

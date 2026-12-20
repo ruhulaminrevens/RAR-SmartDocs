@@ -58,6 +58,7 @@ Color toneColor(Tone tone) => switch (tone) {
 
 Tone toneForStatus(DocStatus status) => switch (status) {
       DocStatus.verified => Tone.ok,
+      DocStatus.filed => Tone.accent,
       DocStatus.review => Tone.review,
       DocStatus.uploading => Tone.info,
       DocStatus.failed => Tone.error,
@@ -65,9 +66,10 @@ Tone toneForStatus(DocStatus status) => switch (status) {
 
 String labelForStatus(DocStatus status) => switch (status) {
       DocStatus.verified => 'Verified',
+      DocStatus.filed => 'Filed',
       DocStatus.review => 'Review',
-      DocStatus.uploading => 'Uploading',
-      DocStatus.failed => 'Failed',
+      DocStatus.uploading => 'Waiting for Drive',
+      DocStatus.failed => 'Drive failed',
     };
 
 Color confidenceColor(int pct) {
@@ -518,4 +520,7 @@ class PageFrame extends StatelessWidget {
 }
 
 typedef NotReady = void Function(String what);
+
+/// Runs a repository action and shows its message, if any.
+typedef RunAction = void Function(Future<String?> Function() action);
 

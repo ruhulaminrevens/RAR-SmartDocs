@@ -7,8 +7,11 @@ environment:
   sdk: ">=3.5.0 <4.0.0"
 
 dependencies:
+  archive: ^4.7.1
+  crypto: ^3.0.8
   flutter:
     sdk: flutter
+  web: ^1.1.2
 
 dev_dependencies:
   flutter_test:

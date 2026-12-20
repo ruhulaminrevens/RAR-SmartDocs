@@ -2,9 +2,13 @@
 /// supabase/migrations; these types only describe what the screens show.
 library;
 
-enum DocStatus { verified, review, uploading, failed }
+import 'dart:typed_data';
 
-enum IntakeSource { whatsapp, pc, phoneCamera }
+enum DocStatus { verified, filed, review, uploading, failed }
+
+enum IntakeSource { whatsapp, pc, phoneCamera, upload }
+
+enum Decision { waiting, filed, rejected }
 
 class Workspace {
   const Workspace({
@@ -95,6 +99,11 @@ class ReviewItem {
     required this.destination,
     required this.newName,
     this.restricted = false,
+    this.categoryCode = 'other-documents',
+    this.mime = '',
+    this.textSnippet = '',
+    this.decision = Decision.waiting,
+    this.duplicateOf,
   });
 
   final String id;
@@ -106,6 +115,16 @@ class ReviewItem {
   final List<String> destination;
   final String newName;
   final bool restricted;
+  final String categoryCode;
+  final String mime;
+
+  /// First part of the text read from the file (empty for the demo).
+  final String textSnippet;
+  final Decision decision;
+  final String? duplicateOf;
+
+  bool get isPdf => mime == 'application/pdf';
+  bool get isImage => mime.startsWith('image/');
 
   /// Fields the reviewer should double-check before approving.
   List<ExtractedField> get weakFields =>
@@ -113,11 +132,15 @@ class ReviewItem {
 }
 
 class VaultFolder {
-  const VaultFolder({required this.name, required this.depth, this.restricted = false});
+  const VaultFolder({required this.name, required this.depth, this.restricted = false, this.key = '', this.count = 0});
 
   final String name;
   final int depth;
   final bool restricted;
+
+  /// Category code, or "code/year" for a year sub-folder. Empty for the root.
+  final String key;
+  final int count;
 }
 
 class HistoryEvent {
@@ -138,8 +161,20 @@ class VaultDocument {
     required this.originalName,
     required this.size,
     required this.history,
+    this.id = '',
+    this.folderKey = '',
+    this.mime = '',
+    this.driveLink,
+    this.hasOriginal = false,
   });
 
+  final String id;
+  final String folderKey;
+  final String mime;
+  final String? driveLink;
+
+  /// The original bytes are kept in this browser and can be downloaded.
+  final bool hasOriginal;
   final String fileName;
   final String entity;
   final String docType;
@@ -149,3 +184,30 @@ class VaultDocument {
   final String size;
   final List<HistoryEvent> history;
 }
+
+class StorageStatus {
+  const StorageStatus({
+    required this.provider,
+    required this.configured,
+    required this.connected,
+    required this.filesInVault,
+    required this.bytesInVault,
+    required this.waitingForCloud,
+    required this.inCloud,
+  });
+
+  final String provider;
+
+  /// The build has a Google OAuth Client ID.
+  final bool configured;
+
+  /// Signed in during this session.
+  final bool connected;
+  final int filesInVault;
+  final int bytesInVault;
+  final int waitingForCloud;
+  final int inCloud;
+}
+
+/// Bytes for a preview, or null when the original is not on this device.
+typedef PreviewLoader = Future<Uint8List?> Function(String id);

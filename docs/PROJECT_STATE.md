@@ -20,11 +20,14 @@ Date: 2026-12-20. This is the initial documentation checkpoint, not a software r
 | Toolchain / scaffold | Minimal monorepo + CI | package.json, pnpm-workspace.yaml, .github/workflows/ci.yml |
 | Workspaces, seats, roles, invitations (S300/S310 part) | Implemented, tested on PostgreSQL 16 | supabase/migrations, docs/qa/phase-01-evidence.md |
 | Windows scanner | NOT_STARTED | S100 series |
-| OCR/classification | NOT_STARTED | S200 series |
+| OCR/classification | Browser version done (see web vault row); desktop/Android adapters not started | S200 series |
 | Entities/categories/grants, documents, API | NOT_STARTED | S300 continuation, S320, S330 |
-| Cloud storage | NOT_STARTED | S400 series |
+| Cloud storage | Drive adapter written (browser); OneDrive not started | S400 series |
 | Android/WhatsApp | NOT_STARTED | S500 series |
-| Web app shell (Flutter) | Command center, Review, Vault on sample data; CI analyze/test/build | apps/smartdocs_flutter, docs/adr/0004-web-app-shell.md |
+| Web app shell (Flutter) | Command center, Review, Vault, Sources & storage; demo data kept as a "Demo" switch | apps/smartdocs_flutter, docs/adr/0004-web-app-shell.md |
+| Web vault, local-first (S200–S220 web part) | Real intake (files, folder, drag-drop), SHA-256 dedupe, pdf.js text, tesseract.js OCR (ben+eng), rule classifier, auto-file ≥ 85 %, Review approve/change/reject, ZIP export; unit + widget tests | docs/adr/0005-local-first-web-vault.md |
+| Google Drive (S410–S420 web part) | Code + tests with a mock; live use waits for owner's OAuth Client ID | lib/platform/bridge_web.dart, web/smartdocs_bridge.js |
+| Preview hosting | GitHub Pages at files.freebangla.com (owner DNS CNAME) | .github/workflows/pages.yml |
 | Pilot/release/production | NOT_STARTED | S700 series |
 
 Phase 01 (2026-12-20, branch feat/phase-01-foundation): first SQL migration and shared contracts exist and pass local tests. No migration has been applied to a real Supabase project. No native scan, cloud upload, live API, installer, APK or deployment has been performed. Diagrams and schema are conceptual pending implementation review; do not report as runtime PASS.

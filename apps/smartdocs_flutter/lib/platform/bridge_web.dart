@@ -1,0 +1,122 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:js_interop';
+import 'dart:typed_data';
+
+import 'package:web/web.dart' as web;
+
+import 'bridge.dart';
+
+PlatformBridge createPlatformBridge() => WebBridge();
+
+@JS('smartdocsPick')
+external JSPromise<JSArray<_Record>> _pick(JSBoolean folder);
+
+@JS('smartdocsOnDrop')
+external void _onDrop(JSFunction callback);
+
+@JS('smartdocsPdfText')
+external JSPromise<JSString> _pdfText(JSUint8Array bytes);
+
+@JS('smartdocsOcr')
+external JSPromise<JSString> _ocr(JSUint8Array bytes, JSString type);
+
+@JS('smartdocsIdbPut')
+external JSPromise<JSAny?> _idbPut(JSString id, JSUint8Array bytes);
+
+@JS('smartdocsIdbGet')
+external JSPromise<JSUint8Array?> _idbGet(JSString id);
+
+@JS('smartdocsIdbDelete')
+external JSPromise<JSAny?> _idbDelete(JSString id);
+
+@JS('smartdocsDownload')
+external void _download(JSString name, JSUint8Array bytes, JSString type);
+
+@JS('smartdocsDriveToken')
+external JSPromise<JSString> _driveToken(JSString clientId);
+
+@JS('smartdocsDriveUpload')
+external JSPromise<JSString> _driveUpload(JSString token, JSString folders, JSString name, JSString type, JSUint8Array bytes);
+
+extension type _Record(JSObject _) implements JSObject {
+  external JSString get name;
+  external JSString get path;
+  external JSString get type;
+  external JSUint8Array get bytes;
+}
+
+PickedFile _toPicked(_Record r) =>
+    PickedFile(name: r.name.toDart, path: r.path.toDart, mime: r.type.toDart, bytes: r.bytes.toDart);
+
+class WebBridge implements PlatformBridge {
+  WebBridge() {
+    _onDrop(((JSArray<_Record> records) {
+      _drops.add(records.toDart.map(_toPicked).toList());
+    }).toJS);
+  }
+
+  final _drops = StreamController<List<PickedFile>>.broadcast();
+
+  static const _clientId = String.fromEnvironment('DRIVE_CLIENT_ID');
+
+  @override
+  Future<List<PickedFile>> pickFiles({bool folder = false}) async {
+    final records = await _pick(folder.toJS).toDart;
+    return records.toDart.map(_toPicked).toList();
+  }
+
+  @override
+  Stream<List<PickedFile>> get drops => _drops.stream;
+
+  @override
+  Future<String> extractText(PickedFile file) async {
+    if (file.mime == 'application/pdf') {
+      return (await _pdfText(file.bytes.toJS).toDart).toDart;
+    }
+    if (file.mime.startsWith('image/') && !file.mime.contains('hei')) {
+      return (await _ocr(file.bytes.toJS, file.mime.toJS).toDart).toDart;
+    }
+    return '';
+  }
+
+  @override
+  String? readSetting(String key) => web.window.localStorage.getItem('smartdocs.$key');
+
+  @override
+  void writeSetting(String key, String value) => web.window.localStorage.setItem('smartdocs.$key', value);
+
+  @override
+  Future<void> saveOriginal(String id, Uint8List bytes) async => _idbPut(id.toJS, bytes.toJS).toDart;
+
+  @override
+  Future<Uint8List?> loadOriginal(String id) async => (await _idbGet(id.toJS).toDart)?.toDart;
+
+  @override
+  Future<void> deleteOriginal(String id) async => _idbDelete(id.toJS).toDart;
+
+  @override
+  void download(String fileName, Uint8List bytes, String mime) => _download(fileName.toJS, bytes.toJS, mime.toJS);
+
+  @override
+  void openLink(String url) => web.window.open(url, '_blank', 'noopener');
+
+  @override
+  String get driveClientId => _clientId;
+
+  @override
+  Future<String> driveSignIn() async => (await _driveToken(_clientId.toJS).toDart).toDart;
+
+  @override
+  Future<DriveUpload> driveUpload({
+    required String token,
+    required List<String> folders,
+    required String name,
+    required String mime,
+    required Uint8List bytes,
+  }) async {
+    final raw = (await _driveUpload(token.toJS, jsonEncode(folders).toJS, name.toJS, mime.toJS, bytes.toJS).toDart).toDart;
+    final m = jsonDecode(raw) as Map<String, dynamic>;
+    return DriveUpload(fileId: m['id'] as String, md5: (m['md5'] as String?) ?? '', link: (m['link'] as String?) ?? '');
+  }
+}

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../../data/models.dart';
@@ -10,29 +12,57 @@ class ReviewScreen extends StatefulWidget {
   const ReviewScreen({
     super.key,
     required this.repository,
-    required this.approvedIds,
-    required this.onApprove,
-    required this.onNotReady,
+    required this.run,
   });
 
   final DocumentRepository repository;
-  final Set<String> approvedIds;
-  final void Function(String id) onApprove;
-  final NotReady onNotReady;
+  final RunAction run;
 
   @override
   State<ReviewScreen> createState() => _ReviewScreenState();
 }
 
 class _ReviewScreenState extends State<ReviewScreen> {
-  late final List<ReviewItem> _queue = widget.repository.reviewQueue();
   int _selected = 0;
+
+  Future<void> _change(ReviewItem item) async {
+    final result = await showDialog<(String, String)>(
+      context: context,
+      builder: (_) => _ChangeDialog(item: item, repository: widget.repository),
+    );
+    if (result == null) return;
+    widget.run(() => widget.repository.approve(item.id, categoryCode: result.$1, year: result.$2));
+  }
 
   @override
   Widget build(BuildContext context) {
-    final item = _queue[_selected];
-    final approved = widget.approvedIds.contains(item.id);
-    final waiting = _queue.where((q) => !widget.approvedIds.contains(q.id)).length;
+    final queue = widget.repository.reviewQueue();
+    final waiting = widget.repository.waitingCount;
+    if (queue.isEmpty) {
+      return PageFrame(children: [
+        PageHeader(kicker: 'REVIEW QUEUE · 0 WAITING', title: 'Check before it is filed', actions: [
+          if (widget.repository.isSample) const SampleBanner(),
+        ]),
+        const GlassCard(
+          child: Row(
+            children: [
+              IconTile(icon: Icons.task_alt_rounded, size: 40, color: AppColors.green),
+              SizedBox(width: 14),
+              Expanded(
+                child: Text(
+                  'এখন কিছুই আপনার জন্য অপেক্ষা করছে না। App যেগুলো নিয়ে নিশ্চিত না, সেগুলো এখানে আসবে।',
+                  style: TextStyle(color: AppColors.muted),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ]);
+    }
+    if (_selected >= queue.length) _selected = queue.length - 1;
+    final item = queue[_selected];
+    final approved = item.decision != Decision.waiting;
+    final approvedIds = {for (final q in queue) if (q.decision != Decision.waiting) q.id};
     return PageFrame(children: [
       PageHeader(
         kicker: 'REVIEW QUEUE · $waiting WAITING',
@@ -49,26 +79,29 @@ class _ReviewScreenState extends State<ReviewScreen> {
         ],
       ),
       LayoutBuilder(builder: (context, c) {
-        final queue = _QueueList(
-          items: _queue,
+        final list = _QueueList(
+          items: queue,
           selected: _selected,
-          approvedIds: widget.approvedIds,
+          approvedIds: approvedIds,
           horizontal: c.maxWidth < 1180,
           onSelect: (i) => setState(() => _selected = i),
         );
-        final viewer = _Viewer(item: item);
+        final viewer = _Viewer(item: item, repository: widget.repository);
         final panel = _AnalysisPanel(
-          key: ValueKey(item.id),
+          key: ValueKey('${item.id}-${item.decision}'),
           item: item,
           approved: approved,
-          onApprove: () => widget.onApprove(item.id),
-          onNotReady: widget.onNotReady,
+          storage: widget.repository.storage(),
+          sample: widget.repository.isSample,
+          onApprove: () => widget.run(() => widget.repository.approve(item.id)),
+          onChange: () => _change(item),
+          onReject: () => widget.run(() => widget.repository.reject(item.id)),
         );
         if (c.maxWidth >= 1180) {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(width: 280, child: queue),
+              SizedBox(width: 280, child: list),
               const SizedBox(width: 18),
               Expanded(child: viewer),
               const SizedBox(width: 18),
@@ -78,7 +111,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
         }
         if (c.maxWidth >= 760) {
           return Column(children: [
-            queue,
+            list,
             const SizedBox(height: 18),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -90,7 +123,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
             ),
           ]);
         }
-        return Column(children: [queue, const SizedBox(height: 18), viewer, const SizedBox(height: 18), panel]);
+        return Column(children: [list, const SizedBox(height: 18), viewer, const SizedBox(height: 18), panel]);
       }),
     ]);
   }
@@ -150,7 +183,9 @@ class _QueueTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = approved ? AppColors.green : confidenceColor(item.confidence);
+    final c = approved
+        ? (item.decision == Decision.rejected ? AppColors.muted : AppColors.green)
+        : confidenceColor(item.confidence);
     return Semantics(
       selected: selected,
       button: true,
@@ -181,7 +216,9 @@ class _QueueTile extends StatelessWidget {
                       Text('${item.sourceLabel} · ${item.suggestion}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.dim, fontSize: 12)),
                       const SizedBox(height: 2),
                       Text(
-                        approved ? 'Filed' : '${item.confidence}% confident',
+                        approved
+                            ? (item.decision == Decision.rejected ? 'Not kept' : 'Filed')
+                            : '${item.confidence}% confident',
                         style: monoStyle.copyWith(color: c, fontSize: 11),
                       ),
                     ],
@@ -222,9 +259,10 @@ class _Thumb extends StatelessWidget {
 }
 
 class _Viewer extends StatelessWidget {
-  const _Viewer({required this.item});
+  const _Viewer({required this.item, required this.repository});
 
   final ReviewItem item;
+  final DocumentRepository repository;
 
   @override
   Widget build(BuildContext context) {
@@ -239,8 +277,12 @@ class _Viewer extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(child: Text(item.fileName, style: monoStyle, overflow: TextOverflow.ellipsis)),
-                IconButton(tooltip: 'Zoom', onPressed: () {}, icon: const Icon(Icons.zoom_in_rounded)),
-                IconButton(tooltip: 'Rotate', onPressed: () {}, icon: const Icon(Icons.rotate_right_rounded)),
+                if (!repository.isSample)
+                  IconButton(
+                    tooltip: 'Download original',
+                    onPressed: () => repository.downloadOriginal(item.id),
+                    icon: const Icon(Icons.download_rounded),
+                  ),
               ],
             ),
           ),
@@ -252,20 +294,25 @@ class _Viewer extends StatelessWidget {
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 420),
-                child: AspectRatio(aspectRatio: 3 / 4, child: _DocumentMock(item: item)),
+                child: repository.isSample
+                    ? AspectRatio(aspectRatio: 3 / 4, child: _DocumentMock(item: item))
+                    : _RealPreview(item: item, repository: repository),
               ),
             ),
           ),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.line))),
-            child: const Wrap(
+            child: Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
-                StatusChip(tone: Tone.muted, label: 'Original kept unchanged'),
-                StatusChip(tone: Tone.info, label: 'OCR: বাংলা + English'),
-                StatusChip(tone: Tone.ok, label: 'No duplicate found'),
+                const StatusChip(tone: Tone.muted, label: 'Original kept unchanged'),
+                StatusChip(
+                  tone: repository.isSample || item.textSnippet.trim().isNotEmpty ? Tone.info : Tone.review,
+                  label: repository.isSample || item.textSnippet.trim().isNotEmpty ? 'Text read: বাংলা + English' : 'No text could be read',
+                ),
+                const StatusChip(tone: Tone.ok, label: 'No duplicate found'),
               ],
             ),
           ),
@@ -361,7 +408,7 @@ class _DocumentMockState extends State<_DocumentMock> with SingleTickerProviderS
                       const SizedBox(height: 10),
                       Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
                         const Text('প্রতিষ্ঠানের নাম: ', style: ink),
-                        marked('নাবিয়াদ ডিস্ট্রিবিউশন লিঃ', AppColors.green, bold: true),
+                        marked('উদাহরণ ট্রেডিং লিঃ', AppColors.green, bold: true),
                       ]),
                       const Text('ব্যবসার ধরন: পাইকারি বিক্রয়', style: ink),
                       const Text('লাইসেন্স নং: TRAD/DNCC/••••••/2026', style: ink),
@@ -421,14 +468,20 @@ class _AnalysisPanel extends StatefulWidget {
     super.key,
     required this.item,
     required this.approved,
+    required this.storage,
+    required this.sample,
     required this.onApprove,
-    required this.onNotReady,
+    required this.onChange,
+    required this.onReject,
   });
 
   final ReviewItem item;
   final bool approved;
+  final StorageStatus storage;
+  final bool sample;
   final VoidCallback onApprove;
-  final NotReady onNotReady;
+  final VoidCallback onChange;
+  final VoidCallback onReject;
 
   @override
   State<_AnalysisPanel> createState() => _AnalysisPanelState();
@@ -534,7 +587,21 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
             child: Text(item.newName, style: monoStyle.copyWith(color: AppColors.text)),
           ),
           const SizedBox(height: 16),
-          if (widget.approved)
+          if (widget.approved && item.decision == Decision.rejected)
+            Semantics(
+              liveRegion: true,
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.wash,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.lineStrong),
+                ),
+                child: const Text('Vault-এ রাখা হয়নি। আসল file আপনার computer-এ যেমন ছিল তেমনই আছে।',
+                    style: TextStyle(color: AppColors.muted)),
+              ),
+            )
+          else if (widget.approved)
             Semantics(
               liveRegion: true,
               child: Container(
@@ -547,18 +614,25 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Row(
+                    Row(
                       children: [
-                        Icon(Icons.check_circle_outline_rounded, color: AppColors.green, size: 18),
-                        SizedBox(width: 8),
+                        const Icon(Icons.check_circle_outline_rounded, color: AppColors.green, size: 18),
+                        const SizedBox(width: 8),
                         Expanded(
-                          child: Text('Filed and verified in Google Drive',
-                              style: TextStyle(color: Color(0xFFC6F7E1), fontWeight: FontWeight.w600)),
+                          child: Text(
+                              widget.sample
+                                  ? 'Filed and verified in Google Drive'
+                                  : (widget.storage.connected ? 'Filed · Google Drive-এ copy যাচাই হচ্ছে' : 'Filed in your vault'),
+                              style: const TextStyle(color: Color(0xFFC6F7E1), fontWeight: FontWeight.w600)),
                         ),
                       ],
                     ),
                     const SizedBox(height: 4),
-                    Text('sha256 match · original kept where it was', style: monoStyle.copyWith(color: const Color(0xFF8FDDBB), fontSize: 11)),
+                    Text(
+                        widget.sample || widget.storage.connected
+                            ? 'checksum match · original kept where it was'
+                            : 'Google Drive যুক্ত হলে এখান থেকে copy যাবে',
+                        style: monoStyle.copyWith(color: const Color(0xFF8FDDBB), fontSize: 11)),
                   ],
                 ),
               ),
@@ -569,8 +643,8 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
               runSpacing: 10,
               children: [
                 PrimaryButton(label: 'Approve & file', icon: Icons.check_rounded, onPressed: widget.onApprove),
-                SecondaryButton(label: 'Change', onPressed: () => widget.onNotReady('Change category')),
-                SecondaryButton(label: 'Reject', color: AppColors.red, onPressed: () => widget.onNotReady('Reject')),
+                SecondaryButton(label: 'Change', onPressed: widget.onChange),
+                SecondaryButton(label: 'Reject', color: AppColors.red, onPressed: widget.onReject),
               ],
             ),
         ],
@@ -595,6 +669,142 @@ class _Crumb extends StatelessWidget {
         border: Border.all(color: last ? const Color(0x665DD8FF) : AppColors.line),
       ),
       child: Text(text, style: TextStyle(fontSize: 12, color: last ? const Color(0xFFBDEFFF) : AppColors.text)),
+    );
+  }
+}
+
+/// The user's own file: the image itself, or the PDF's text.
+class _RealPreview extends StatelessWidget {
+  const _RealPreview({required this.item, required this.repository});
+
+  final ReviewItem item;
+  final DocumentRepository repository;
+
+  @override
+  Widget build(BuildContext context) {
+    if (item.isImage) {
+      return FutureBuilder<Uint8List?>(
+        future: repository.preview(item.id),
+        builder: (context, snap) {
+          final bytes = snap.data;
+          if (bytes == null) {
+            return const SizedBox(height: 320, child: Center(child: CircularProgressIndicator()));
+          }
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Image.memory(
+              bytes,
+              fit: BoxFit.contain,
+              height: 460,
+              semanticLabel: item.fileName,
+              errorBuilder: (_, __, ___) => const _NoPreview(text: 'এই ছবির ধরন browser দেখাতে পারছে না (যেমন HEIC)।'),
+            ),
+          );
+        },
+      );
+    }
+    final text = item.textSnippet.trim();
+    return Container(
+      constraints: const BoxConstraints(minHeight: 320),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(8),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [AppColors.paper, AppColors.paperShade],
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            const Icon(Icons.picture_as_pdf_outlined, color: Color(0xFF9A3B3B)),
+            const SizedBox(width: 8),
+            Expanded(child: Text(item.fileName, style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600))),
+          ]),
+          const SizedBox(height: 12),
+          Text(
+            text.isEmpty ? 'এই PDF-এ পড়ার মতো text নেই (হয়তো scan করা ছবি)। নাম দেখে category ধরা হয়েছে।' : text,
+            style: const TextStyle(color: AppColors.ink, fontFamily: AppFonts.bangla, fontSize: 13, height: 1.6),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NoPreview extends StatelessWidget {
+  const _NoPreview({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) =>
+      SizedBox(height: 240, child: Center(child: Text(text, style: const TextStyle(color: AppColors.muted))));
+}
+
+class _ChangeDialog extends StatefulWidget {
+  const _ChangeDialog({required this.item, required this.repository});
+
+  final ReviewItem item;
+  final DocumentRepository repository;
+
+  @override
+  State<_ChangeDialog> createState() => _ChangeDialogState();
+}
+
+class _ChangeDialogState extends State<_ChangeDialog> {
+  late String _code = widget.item.categoryCode;
+  late final _year = TextEditingController(
+    text: widget.item.fields.where((f) => f.label == 'Year').map((f) => f.value).firstOrNull ?? '',
+  );
+
+  @override
+  void dispose() {
+    _year.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cats = widget.repository.categories;
+    return AlertDialog(
+      backgroundColor: AppColors.panelRaised,
+      title: const Text('কোথায় রাখবেন?'),
+      content: SizedBox(
+        width: 380,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DropdownButtonFormField<String>(
+              initialValue: cats.any((c) => c.code == _code) ? _code : cats.last.code,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Category'),
+              items: [
+                for (final c in cats)
+                  DropdownMenuItem(value: c.code, child: Text('${c.en} · ${c.bn}', overflow: TextOverflow.ellipsis)),
+              ],
+              onChanged: (v) => setState(() => _code = v ?? _code),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _year,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Year (যেমন 2026)', hintText: 'না জানলে খালি রাখুন'),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        PrimaryButton(
+          label: 'Save & file',
+          icon: Icons.check_rounded,
+          onPressed: () => Navigator.pop(context, (_code, _year.text)),
+        ),
+      ],
     );
   }
 }
