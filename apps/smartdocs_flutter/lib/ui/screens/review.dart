@@ -53,15 +53,15 @@ class _ReviewScreenState extends State<ReviewScreen> {
         PageHeader(kicker: 'REVIEW QUEUE · 0 WAITING', title: 'Check before it is filed', actions: [
           if (widget.repository.isSample) const SampleBanner(),
         ]),
-        const GlassCard(
+        GlassCard(
           child: Row(
             children: [
-              IconTile(icon: Icons.task_alt_rounded, size: 40, color: AppColors.green),
+              IconTile(icon: Icons.task_alt_rounded, size: 40, color: Palette.of(context).green),
               SizedBox(width: 14),
               Expanded(
                 child: Text(
                   'এখন কিছুই আপনার জন্য অপেক্ষা করছে না। App যেগুলো নিয়ে নিশ্চিত না, সেগুলো এখানে আসবে।',
-                  style: TextStyle(color: AppColors.muted),
+                  style: TextStyle(color: Palette.of(context).muted),
                 ),
               ),
             ],
@@ -93,7 +93,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
             constraints: BoxConstraints(maxWidth: 360),
             child: Text(
               'ফাইলের তথ্য মিলিয়ে দেখুন। পরিবর্তনের জন্য Edit details চাপুন।',
-              style: TextStyle(color: AppColors.muted, fontSize: 13),
+              style: TextStyle(color: Palette.of(context).muted, fontSize: 13),
             ),
           ),
         ],
@@ -214,8 +214,8 @@ class _QueueTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = approved
-        ? (item.decision == Decision.rejected ? AppColors.muted : AppColors.green)
-        : confidenceColor(item.confidence);
+        ? (item.decision == Decision.rejected ? Palette.of(context).muted : Palette.of(context).green)
+        : confidenceColor(context, item.confidence);
     return Semantics(
       selected: selected,
       button: true,
@@ -243,13 +243,13 @@ class _QueueTile extends StatelessWidget {
                     children: [
                       Text(item.fileName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
                       const SizedBox(height: 2),
-                      Text('${item.sourceLabel} · ${item.suggestion}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.dim, fontSize: 12)),
+                      Text('${item.sourceLabel} · ${item.suggestion}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Palette.of(context).dim, fontSize: 12)),
                       const SizedBox(height: 2),
                       Text(
                         approved
                             ? (item.decision == Decision.rejected ? 'Not kept' : 'Filed')
                             : '${item.confidence}% confident',
-                        style: monoStyle.copyWith(color: c, fontSize: 11),
+                        style: monoStyle(context).copyWith(color: c, fontSize: 11),
                       ),
                     ],
                   ),
@@ -303,10 +303,10 @@ class _Viewer extends StatelessWidget {
         children: [
           Container(
             padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
-            decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.line))),
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Palette.of(context).line))),
             child: Row(
               children: [
-                Expanded(child: Text(item.fileName, style: monoStyle, overflow: TextOverflow.ellipsis)),
+                Expanded(child: Text(item.fileName, style: monoStyle(context), overflow: TextOverflow.ellipsis)),
                 if (!repository.isSample)
                   IconButton(
                     tooltip: 'Download original',
@@ -332,7 +332,7 @@ class _Viewer extends StatelessWidget {
           ),
           Container(
             padding: const EdgeInsets.all(12),
-            decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.line))),
+            decoration: BoxDecoration(border: Border(top: BorderSide(color: Palette.of(context).line))),
             child: Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -438,13 +438,13 @@ class _DocumentMockState extends State<_DocumentMock> with SingleTickerProviderS
                       const SizedBox(height: 10),
                       Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
                         const Text('প্রতিষ্ঠানের নাম: ', style: ink),
-                        marked('উদাহরণ ট্রেডিং লিঃ', AppColors.green, bold: true),
+                        marked('উদাহরণ ট্রেডিং লিঃ', Palette.of(context).green, bold: true),
                       ]),
                       const Text('ব্যবসার ধরন: পাইকারি বিক্রয়', style: ink),
                       const Text('লাইসেন্স নং: TRAD/DNCC/••••••/2026', style: ink),
                       Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
                         const Text('মেয়াদ: ', style: ink),
-                        marked('৩০ জুন ২০২৭', AppColors.amber),
+                        marked('৩০ জুন ২০২৭', Palette.of(context).amber),
                       ]),
                       const Spacer(),
                       for (final f in const [1.0, 0.78, 0.56])
@@ -477,8 +477,8 @@ class _DocumentMockState extends State<_DocumentMock> with SingleTickerProviderS
                     alignment: Alignment(0, -1 + 2 * _scan.value),
                     child: Container(
                       height: 2,
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(colors: [Color(0x005DD8FF), AppColors.cyan, Color(0x005DD8FF)]),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(colors: [Color(0x005DD8FF), Palette.of(context).cyan, Color(0x005DD8FF)]),
                         boxShadow: [BoxShadow(color: Color(0xAA5DD8FF), blurRadius: 18)],
                       ),
                     ),
@@ -541,13 +541,13 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
         children: [
           Row(
             children: [
-              ConfidenceRing(percent: item.confidence, color: AppColors.violet, label: 'Overall confidence'),
+              ConfidenceRing(percent: item.confidence, color: Palette.of(context).violet, label: 'Overall confidence'),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('SUGGESTED FILING', style: t.labelSmall?.copyWith(color: AppColors.violetText)),
+                    Text('SUGGESTED FILING', style: t.labelSmall?.copyWith(color: Palette.of(context).violetText)),
                     const SizedBox(height: 2),
                     Text(item.suggestion, style: t.headlineSmall?.copyWith(fontSize: 20)),
                   ],
@@ -560,7 +560,7 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
             Row(
               children: [
                 Expanded(child: Text(item.fields[i].label, style: t.labelMedium)),
-                Text('${item.fields[i].confidence}%', style: monoStyle.copyWith(color: confidenceColor(item.fields[i].confidence), fontSize: 11)),
+                Text('${item.fields[i].confidence}%', style: monoStyle(context).copyWith(color: confidenceColor(context, item.fields[i].confidence), fontSize: 11)),
               ],
             ),
             const SizedBox(height: 6),
@@ -571,7 +571,7 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
                   borderSide: BorderSide(
-                    color: item.fields[i].confidence < 80 ? const Color(0x99F5B849) : AppColors.lineStrong,
+                    color: item.fields[i].confidence < 80 ? const Color(0x99F5B849) : Palette.of(context).lineStrong,
                   ),
                 ),
               ),
@@ -588,7 +588,7 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
               ),
               child: Text(
                 '${weak.map((f) => f.label).join(', ')}-এ তথ্য অসম্পূর্ণ হতে পারে। Approve করার আগে মিলিয়ে নিন।',
-                style: const TextStyle(color: Color(0xFFFBE3B4), fontSize: 13),
+                style: TextStyle(color: Palette.of(context).amber, fontSize: 13),
               ),
             ),
             const SizedBox(height: 14),
@@ -602,7 +602,7 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
             children: [
               for (var i = 0; i < item.destination.length; i++) ...[
                 _Crumb(text: item.destination[i], last: i == item.destination.length - 1),
-                if (i < item.destination.length - 1) const Text('/', style: TextStyle(color: AppColors.dim)),
+                if (i < item.destination.length - 1) Text('/', style: TextStyle(color: Palette.of(context).dim)),
               ],
             ],
           ),
@@ -610,11 +610,11 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: const Color(0x99060A14),
+              color: Palette.of(context).background,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.line),
+              border: Border.all(color: Palette.of(context).line),
             ),
-            child: Text(item.newName, style: monoStyle.copyWith(color: AppColors.text)),
+            child: Text(item.newName, style: monoStyle(context).copyWith(color: Palette.of(context).text)),
           ),
           const SizedBox(height: 16),
           if (widget.approved && item.decision == Decision.rejected)
@@ -623,12 +623,12 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
               child: Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: AppColors.wash,
+                  color: Palette.of(context).wash,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.lineStrong),
+                  border: Border.all(color: Palette.of(context).lineStrong),
                 ),
-                child: const Text('Vault-এ রাখা হয়নি। আসল file আপনার computer-এ যেমন ছিল তেমনই আছে।',
-                    style: TextStyle(color: AppColors.muted)),
+                child: Text('Vault-এ রাখা হয়নি। আসল file আপনার computer-এ যেমন ছিল তেমনই আছে।',
+                    style: TextStyle(color: Palette.of(context).muted)),
               ),
             )
           else if (widget.approved)
@@ -646,7 +646,7 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.check_circle_outline_rounded, color: AppColors.green, size: 18),
+                        Icon(Icons.check_circle_outline_rounded, color: Palette.of(context).green, size: 18),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -655,7 +655,7 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
                                   : item.filingStatus == DocStatus.failed
                                       ? 'Saved locally · Drive verification failed'
                                       : 'Filed in your vault',
-                              style: const TextStyle(color: Color(0xFFC6F7E1), fontWeight: FontWeight.w600)),
+                              style: TextStyle(color: Palette.of(context).green, fontWeight: FontWeight.w600)),
                         ),
                       ],
                     ),
@@ -664,7 +664,7 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
                         widget.sample || item.filingStatus == DocStatus.verified
                             ? 'Checksum verified · original unchanged'
                             : 'Drive copy not verified',
-                        style: monoStyle.copyWith(color: const Color(0xFF8FDDBB), fontSize: 11)),
+                        style: monoStyle(context).copyWith(color: Palette.of(context).green, fontSize: 11)),
                   ],
                 ),
               ),
@@ -676,7 +676,7 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
               children: [
                 PrimaryButton(label: 'Approve & file', icon: Icons.check_rounded, onPressed: widget.onApprove),
                 SecondaryButton(label: 'Edit details', onPressed: widget.onChange),
-                SecondaryButton(label: 'Reject', color: AppColors.red, onPressed: widget.onReject),
+                SecondaryButton(label: 'Reject', color: Palette.of(context).red, onPressed: widget.onReject),
               ],
             ),
         ],
@@ -698,9 +698,9 @@ class _Crumb extends StatelessWidget {
       decoration: BoxDecoration(
         color: last ? const Color(0x1F5DD8FF) : const Color(0x1494A3FF),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: last ? const Color(0x665DD8FF) : AppColors.line),
+        border: Border.all(color: last ? const Color(0x665DD8FF) : Palette.of(context).line),
       ),
-      child: Text(text, style: TextStyle(fontSize: 12, color: last ? const Color(0xFFBDEFFF) : AppColors.text)),
+      child: Text(text, style: TextStyle(fontSize: 12, color: last ? Palette.of(context).cyan : Palette.of(context).text)),
     );
   }
 }
@@ -777,7 +777,7 @@ class _NoPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      SizedBox(height: 240, child: Center(child: Text(text, style: const TextStyle(color: AppColors.muted))));
+      SizedBox(height: 240, child: Center(child: Text(text, style: TextStyle(color: Palette.of(context).muted))));
 }
 
 class _ChangeDialog extends StatefulWidget {
@@ -808,7 +808,7 @@ class _ChangeDialogState extends State<_ChangeDialog> {
   Widget build(BuildContext context) {
     final cats = widget.repository.categories;
     return AlertDialog(
-      backgroundColor: AppColors.panelRaised,
+      backgroundColor: Palette.of(context).panelRaised,
       title: const Text('Edit filing details'),
       scrollable: true,
       content: SizedBox(

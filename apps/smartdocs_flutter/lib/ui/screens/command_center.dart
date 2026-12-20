@@ -13,8 +13,8 @@ const _stageIcons = <IconData>[
   Icons.fact_check_outlined,
   Icons.verified_user_outlined,
 ];
-const _stageColors = <Color>[AppColors.cyan, AppColors.cyan, AppColors.violet, AppColors.amber, AppColors.green];
-const _kpiColors = <Color>[AppColors.green, AppColors.amber, AppColors.cyan, AppColors.violetText];
+List<Color> _stageColors(BuildContext context) => <Color>[Palette.of(context).cyan, Palette.of(context).cyan, Palette.of(context).violet, Palette.of(context).amber, Palette.of(context).green];
+List<Color> _kpiColors(BuildContext context) => <Color>[Palette.of(context).green, Palette.of(context).amber, Palette.of(context).cyan, Palette.of(context).violetText];
 
 String greeting(DateTime now) {
   final h = now.hour;
@@ -65,14 +65,14 @@ class CommandCenterScreen extends StatelessWidget {
         ),
         if (repository.waitingCount > 0)
           Material(
-            color: const Color(0xFF25233D),
+            color: Palette.of(context).wash,
             borderRadius: BorderRadius.circular(14),
             child: ListTile(
               onTap: onOpenReview,
-              leading: const Icon(Icons.fact_check_outlined, color: AppColors.amber),
+              leading: Icon(Icons.fact_check_outlined, color: Palette.of(context).amber),
               title: Text('${repository.waitingCount} awaiting review'),
               subtitle: const Text('ফাইলের ধরন ও মেয়াদ মিলিয়ে নিন'),
-              trailing: const Icon(Icons.arrow_forward_rounded, color: AppColors.cyan),
+              trailing: Icon(Icons.arrow_forward_rounded, color: Palette.of(context).cyan),
             ),
           ),
         _KpiGrid(kpis: repository.kpis()),
@@ -140,7 +140,7 @@ class _Pipeline extends StatelessWidget {
                     child: _StageTile(
                       stage: stages[i],
                       icon: _stageIcons[i % _stageIcons.length],
-                      color: _stageColors[i % _stageColors.length],
+                      color: _stageColors(context)[i % _stageColors(context).length],
                       step: i + 1,
                       onTap: stages[i].needsUser ? onOpenReview : null,
                     ),
@@ -171,7 +171,7 @@ class _StageTile extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(14),
         color: hi ? const Color(0x12F5B849) : const Color(0x0894A3FF),
-        border: Border.all(color: hi ? const Color(0x73F5B849) : AppColors.line),
+        border: Border.all(color: hi ? const Color(0x73F5B849) : Palette.of(context).line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -180,8 +180,8 @@ class _StageTile extends StatelessWidget {
             children: [
               IconTile(icon: icon, color: color),
               const SizedBox(width: 10),
-              Expanded(child: Text(stage.label, style: const TextStyle(color: AppColors.muted, fontSize: 13))),
-              Text('0$step', style: monoStyle.copyWith(color: AppColors.dim, fontSize: 11)),
+              Expanded(child: Text(stage.label, style: TextStyle(color: Palette.of(context).muted, fontSize: 13))),
+              Text('0$step', style: monoStyle(context).copyWith(color: Palette.of(context).dim, fontSize: 11)),
             ],
           ),
           const SizedBox(height: 10),
@@ -229,7 +229,7 @@ class _KpiGrid extends StatelessWidget {
         runSpacing: gap,
         children: [
           for (var i = 0; i < kpis.length; i++)
-            SizedBox(width: w, child: HoverLift(child: _KpiCard(kpi: kpis[i], color: _kpiColors[i % _kpiColors.length]))),
+            SizedBox(width: w, child: HoverLift(child: _KpiCard(kpi: kpis[i], color: _kpiColors(context)[i % _kpiColors(context).length]))),
         ],
       );
     });
@@ -248,7 +248,7 @@ class _KpiCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(kpi.label, style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+          Text(kpi.label, style: TextStyle(color: Palette.of(context).muted, fontSize: 13)),
           const SizedBox(height: 12),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -306,7 +306,7 @@ class _IntakeTable extends StatelessWidget {
                 for (final item in items)
                   ListTile(
                     onTap: () => onDocument(item.id, item.status == DocStatus.review),
-                    leading: Icon(sourceIcon(item.source), color: AppColors.cyan),
+                    leading: Icon(sourceIcon(item.source), color: Palette.of(context).cyan),
                     title: Text(item.fileName, maxLines: 1, overflow: TextOverflow.ellipsis),
                     subtitle: Text(item.filedAs, maxLines: 1, overflow: TextOverflow.ellipsis),
                     trailing: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 100),
@@ -343,11 +343,11 @@ class _IntakeTable extends StatelessWidget {
 
   Widget _row(List<Widget> cells, {bool header = false}) {
     final style = header
-        ? const TextStyle(fontSize: 11, letterSpacing: 1.2, color: AppColors.dim, fontWeight: FontWeight.w600)
-        : const TextStyle(fontSize: 14, color: AppColors.text);
+        ? TextStyle(fontSize: 11, letterSpacing: 1.2, color: Palette.of(context).dim, fontWeight: FontWeight.w600)
+        : TextStyle(fontSize: 14, color: Palette.of(context).text);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: header ? null : const BoxDecoration(border: Border(top: BorderSide(color: AppColors.line))),
+      decoration: header ? null : BoxDecoration(border: Border(top: BorderSide(color: Palette.of(context).line))),
       child: DefaultTextStyle.merge(
         style: style,
         child: Row(
@@ -374,7 +374,7 @@ class _IntakeTable extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(item.fileName, style: const TextStyle(fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis),
-                Text(item.sourceLabel, style: const TextStyle(color: AppColors.dim, fontSize: 12)),
+                Text(item.sourceLabel, style: TextStyle(color: Palette.of(context).dim, fontSize: 12)),
               ],
             ),
           ),
@@ -382,7 +382,7 @@ class _IntakeTable extends StatelessWidget {
       ),
       Padding(
         padding: const EdgeInsets.only(right: 12),
-        child: Text(item.filedAs, style: const TextStyle(color: AppColors.muted), overflow: TextOverflow.ellipsis),
+        child: Text(item.filedAs, style: TextStyle(color: Palette.of(context).muted), overflow: TextOverflow.ellipsis),
       ),
       Row(
         children: [
@@ -394,14 +394,14 @@ class _IntakeTable extends StatelessWidget {
                 value: item.confidence / 100,
                 minHeight: 5,
                 backgroundColor: const Color(0x1F94A3FF),
-                color: confidenceColor(item.confidence),
+                color: confidenceColor(context, item.confidence),
                 semanticsLabel: 'AI confidence',
                 semanticsValue: '${item.confidence}%',
               ),
             ),
           ),
           const SizedBox(width: 8),
-          Text('${item.confidence}%', style: monoStyle),
+          Text('${item.confidence}%', style: monoStyle(context)),
         ],
       ),
       StatusChip(tone: toneForStatus(item.status), label: labelForStatus(item.status)),
@@ -429,7 +429,7 @@ class _Aside extends StatelessWidget {
         GlassCard(
           child: Row(
             children: [
-              ConfidenceRing(percent: health, size: 84, color: AppColors.green, label: 'Vault health'),
+              ConfidenceRing(percent: health, size: 84, color: Palette.of(context).green, label: 'Vault health'),
               const SizedBox(width: 16),
               Expanded(
                 child: Column(
@@ -464,7 +464,7 @@ class _Aside extends StatelessWidget {
               for (final r in renewals)
                 Container(
                   padding: const EdgeInsets.symmetric(vertical: 12),
-                  decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.line))),
+                  decoration: BoxDecoration(border: Border(top: BorderSide(color: Palette.of(context).line))),
                   child: Row(
                     children: [
                       const IconTile(icon: Icons.schedule_outlined, size: 36),
@@ -474,7 +474,7 @@ class _Aside extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(r.title, style: const TextStyle(fontWeight: FontWeight.w600)),
-                            Text(r.entity, style: const TextStyle(color: AppColors.dim, fontSize: 12)),
+                            Text(r.entity, style: TextStyle(color: Palette.of(context).dim, fontSize: 12)),
                           ],
                         ),
                       ),
@@ -511,9 +511,11 @@ class _Welcome extends StatelessWidget {
       Container(
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
-          gradient: const LinearGradient(colors: [Color(0xFF151F37), Color(0xFF22214D), Color(0xFF123856)]),
+          gradient: Palette.of(context).light
+            ? const LinearGradient(colors:[Color(0xFFE2E9FF), Color(0xFFF1EDFF), Color(0xFFD3F6FF)])
+            : const LinearGradient(colors: [Color(0xFF151F37), Color(0xFF22214D), Color(0xFF123856)]),
           borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: AppColors.lineStrong),
+          border: Border.all(color: Palette.of(context).lineStrong),
         ),
         child: LayoutBuilder(builder: (_, c) {
           final wide = c.maxWidth >= 720;
@@ -522,13 +524,13 @@ class _Welcome extends StatelessWidget {
               child: RepaintBoundary(child: SizedBox(width: 290, child: CustomPaint(painter: _FolderArt())))),
             Padding(padding: EdgeInsets.fromLTRB(wide ? 36 : 20, 38, wide ? 290 : 20, 38),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Icon(Icons.drive_folder_upload_outlined, color: AppColors.cyan, size: 34),
+                Icon(Icons.drive_folder_upload_outlined, color: Palette.of(context).cyan, size: 34),
                 const SizedBox(height: 20),
                 Text('শুরু করুন: আপনার document যোগ করুন',
                   style: t.headlineSmall?.copyWith(fontSize: wide ? 26 : 21, height: 1.4)),
                 const SizedBox(height: 10),
                 Text('Drop PDFs or images here. SmartDocs reads বাংলা and English, groups files by category and flags uncertain matches.',
-                  style: t.bodyMedium?.copyWith(color: const Color(0xFFCBD6F0))),
+                  style: t.bodyMedium?.copyWith(color: Palette.of(context).muted)),
                 const SizedBox(height: 24),
                 Wrap(spacing: 12, runSpacing: 10, children: [
                   PrimaryButton(label: 'Add documents', icon: Icons.add_rounded,
@@ -550,7 +552,7 @@ class _Welcome extends StatelessWidget {
           (Icons.cloud_outlined, 'Back up your vault', 'Use Export ZIP for a local backup. Check Drive availability under Sources & storage.'),
         ])
           Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Row(children: [
-            IconTile(icon: tip.$1, color: AppColors.cyan, size: 38), const SizedBox(width: 14),
+            IconTile(icon: tip.$1, color: Palette.of(context).cyan, size: 38), const SizedBox(width: 14),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(tip.$2, style: t.titleMedium), const SizedBox(height: 3), Text(tip.$3, style: t.bodySmall),
             ])),

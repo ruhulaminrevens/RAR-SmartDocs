@@ -1,4 +1,4 @@
-import 'dart:ui' show Size;
+import 'dart:ui' show Size, Offset;
 
 import 'dart:convert';
 import 'dart:typed_data';
@@ -138,6 +138,8 @@ void main() {
   testWidgets('switching between my vault and demo', (tester) async {
     await pumpAt(tester, const Size(1440, 1000), demo: false);
     expect(find.textContaining('sample data'), findsNothing);
+    await tester.tap(find.byTooltip('Account & workspaces'));
+    await tester.pump(const Duration(milliseconds:400));
     await tester.tap(find.text('Demo'));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.textContaining('sample data'), findsOneWidget);
@@ -181,11 +183,19 @@ void main() {
       ..on('POST /rest/v1/rpc/get_mail_settings', []);
     final bridge = MemoryBridge()..pageUrl = 'https://files.example.test/#access_token=AT&expires_in=3600&refresh_token=RT';
     await tester.pumpWidget(SmartDocsApp(
-      bridge: bridge,
+      bridge: bridge, startInDemo: true,
       cloudConfig: const CloudConfig(url: 'https://proj.supabase.test', key: 'sb_publishable_test'),
       cloudTransport: cloud,
     ));
     await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('sample data'),findsNothing);
+    expect(find.text('Demo'),findsNothing);
+    await tester.tap(find.byTooltip('Account & workspaces'));
+    await tester.pump(const Duration(milliseconds:400));
+    expect(find.text('Demo'),findsNothing);
+    expect(find.text('Sign out'),findsOneWidget);
+    await tester.tapAt(const Offset(20,200));
+    await tester.pump(const Duration(milliseconds:400));
     await tester.tap(find.text('Sources & storage'));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.text('Email'));

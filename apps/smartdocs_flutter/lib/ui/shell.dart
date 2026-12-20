@@ -15,7 +15,7 @@ import 'screens/setup.dart';
 import 'screens/vault.dart';
 import 'widgets/common.dart';
 
-enum AppSection { commandCenter, review, vault, setup, members, audit }
+enum AppSection { commandCenter, review, vault, setup, members, audit, settings }
 
 class _NavEntry {
   const _NavEntry(this.section, this.label, this.icon);
@@ -32,15 +32,18 @@ const _primaryNav = [
 ];
 
 const _manageNav = [
-  _NavEntry(AppSection.setup, 'Sources & storage', Icons.devices_outlined),
+  _NavEntry(AppSection.setup, 'Sources & storage', Icons.cloud_outlined),
   _NavEntry(AppSection.members, 'Members', Icons.group_outlined),
   _NavEntry(AppSection.audit, 'Audit log', Icons.verified_user_outlined),
+  _NavEntry(AppSection.settings, 'Settings', Icons.settings_outlined),
 ];
 
 class AppShell extends StatefulWidget {
-  const AppShell({super.key, required this.live, required this.demo, required this.cloud, this.startInDemo = false});
+  const AppShell({super.key, required this.live, required this.mode, required this.onTheme, required this.demo, required this.cloud, this.startInDemo = false});
 
-  final DocumentRepository live;
+  final ThemeMode mode;
+  final ValueChanged<ThemeMode> onTheme;
+  final LiveRepository live;
   final DocumentRepository demo;
   final CloudAccount cloud;
   final bool startInDemo;
@@ -51,7 +54,41 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   AppSection _section = AppSection.commandCenter;
-  late bool _demoMode = widget.startInDemo;
+  bool get _signedIn => widget.cloud.state == CloudState.signedIn;
+  late bool _demoMode = widget.startInDemo && !_signedIn;
+  String? _actor;
+  String _settingsTab = 'Profile';
+
+  void _accountChanged() {
+    if (!mounted || widget.live.busyMessage != null) return;
+    final next = _signedIn ? widget.cloud.userId : null;
+    if (next == _actor && !(_signedIn && _demoMode)) return;
+    _actor = next;
+    widget.live.activateAccount(next);
+    _setDemo(false);
+    Navigator.of(context).popUntil((route) => route.isFirst);
+  }
+
+  void _settings(String tab) {
+    _settingsTab = tab;
+    _go(AppSection.settings);
+  }
+
+  void _accountMenu(String action) {
+    if (action.startsWith('space/')) {
+      widget.live.switchSpace(action.substring(6));
+      _go(AppSection.commandCenter);
+    } else if (action == 'Members') {
+      _go(AppSection.members);
+    } else if (action == 'Sign out') {
+      _run(widget.cloud.signOut);
+    } else if (action == 'Demo') {
+      _setDemo(true);
+    } else {
+      _settings(action);
+    }
+  }
+
   final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   String? _target;
@@ -59,8 +96,8 @@ class _AppShellState extends State<AppShell> {
   bool _searchOpen = false;
 
   void _setDemo(bool value) {
-    final live = widget.live;
-    if (live is LiveRepository) live.allowDrops = !value;
+    if (value && (_signedIn || widget.live.busyMessage != null)) return;
+    widget.live.allowDrops = !value;
     setState(() {
       _demoMode = value;
       _target = null;
@@ -89,8 +126,11 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
-    final live = widget.live;
-    if (live is LiveRepository) live.allowDrops = !_demoMode;
+    _actor = _signedIn ? widget.cloud.userId : null;
+    widget.live.activateAccount(_actor);
+    widget.live.allowDrops = !_demoMode;
+    widget.cloud.addListener(_accountChanged);
+    widget.live.addListener(_accountChanged);
     widget.live.notice.addListener(_onNotice);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final m = await widget.cloud.start();
@@ -102,6 +142,8 @@ class _AppShellState extends State<AppShell> {
 
   @override
   void dispose() {
+    widget.cloud.removeListener(_accountChanged);
+    widget.live.removeListener(_accountChanged);
     widget.live.notice.removeListener(_onNotice);
     super.dispose();
   }
@@ -118,7 +160,7 @@ class _AppShellState extends State<AppShell> {
       ..showSnackBar(SnackBar(
         content: Text(message),
         behavior: SnackBarBehavior.floating,
-        backgroundColor: AppColors.panelRaised,
+        backgroundColor: Palette.of(context).panelRaised,
         duration: const Duration(seconds: 6),
       ));
   }
@@ -133,7 +175,7 @@ class _AppShellState extends State<AppShell> {
   }
 
   void _go(AppSection section, {String? target}) {
-    if (_demoMode && (section == AppSection.members || section == AppSection.audit)) {
+    if (_demoMode && _manageNav.any((e) => e.section == section)) {
       _setDemo(false);
     }
     setState(() {
@@ -149,7 +191,7 @@ class _AppShellState extends State<AppShell> {
 
   Widget _content() {
     final repo = _repo;
-    final key = ValueKey('$_demoMode-$_section-$_navigation');
+    final key = ValueKey('$_actor-${widget.live.activeId}-$_demoMode-$_section-$_navigation');
     return switch (_section) {
       AppSection.commandCenter => CommandCenterScreen(
           key: key,
@@ -157,12 +199,15 @@ class _AppShellState extends State<AppShell> {
           onOpenReview: () => _go(AppSection.review),
           onOpenVault: () => _go(AppSection.vault),
           onDocument: _open,
-          onSetup: () => _go(AppSection.setup),
+          onSetup: () => _settings('Workspace'),
           run: _run,
         ),
       AppSection.review => ReviewScreen(key: key, target: _target, repository: repo, run: _run),
       AppSection.vault => VaultScreen(key: key, target: _target, repository: repo, run: _run),
-      AppSection.setup => SetupScreen(
+      AppSection.setup || AppSection.settings => SetupScreen(
+          preferences: _section == AppSection.settings,
+          initialTab: _section == AppSection.settings ? _settingsTab : 'Storage',
+          mode: widget.mode, onTheme: widget.onTheme,
           key: key,
           repository: repo,
           run: _run,
@@ -182,7 +227,7 @@ class _AppShellState extends State<AppShell> {
         const SingleActivator(LogicalKeyboardKey.keyK, meta: true): _search,
       },
       child: Focus(autofocus: true, child: ListenableBuilder(
-      listenable: Listenable.merge([widget.live, widget.demo]),
+      listenable: Listenable.merge([widget.live, widget.demo, widget.cloud]),
       builder: (context, _) => _build(context),
       )),
     );
@@ -200,8 +245,8 @@ class _AppShellState extends State<AppShell> {
       );
       return Scaffold(
         key: _scaffoldKey,
-        backgroundColor: AppColors.background,
-        drawer: wide ? null : Drawer(backgroundColor: AppColors.panel, child: SafeArea(child: sidebar)),
+        backgroundColor: Palette.of(context).background,
+        drawer: wide ? null : Drawer(backgroundColor: Palette.of(context).panel, child: SafeArea(child: sidebar)),
         body: AppBackground(
           child: SafeArea(
             child: Column(
@@ -213,7 +258,10 @@ class _AppShellState extends State<AppShell> {
                   compact: constraints.maxWidth < 760,
                   full: constraints.maxWidth >= 1280,
                   onMenu: wide ? null : () => _scaffoldKey.currentState?.openDrawer(),
-                  onWorkspace: () => _go(AppSection.setup),
+                  live: widget.live,
+                  cloud: widget.cloud,
+                  onAction: _accountMenu,
+                  onWorkspace: () => _settings('Workspace'),
                   onSearch: _search,
                 ),
                 if (repo.busyMessage != null) _BusyBar(message: repo.busyMessage!),
@@ -244,6 +292,7 @@ class _TopBar extends StatelessWidget {
     required this.full,
     required this.onMenu,
     required this.onWorkspace,
+    required this.live, required this.cloud, required this.onAction,
     required this.onSearch,
   });
 
@@ -254,16 +303,28 @@ class _TopBar extends StatelessWidget {
   final bool full;
   final VoidCallback? onMenu;
   final VoidCallback onWorkspace;
+  final LiveRepository live;
+  final CloudAccount cloud;
+  final ValueChanged<String> onAction;
   final VoidCallback onSearch;
 
   @override
   Widget build(BuildContext context) {
     final ws = repository.workspace;
+    final signed = cloud.state == CloudState.signedIn;
+    final name = live.displayName.isNotEmpty ? live.displayName : cloud.email?.split('@').first ?? 'My profile';
+    final busy = live.busyMessage != null || cloud.busy;
+    PopupMenuItem<String> action(IconData icon, String label, String value) => PopupMenuItem(
+      value: value, child: Row(children: [
+        Icon(icon,size:19),const SizedBox(width:12),
+        Expanded(child: Text(label,maxLines:2,overflow:TextOverflow.ellipsis)),
+      ]),
+    );
     return Container(
       padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 24, vertical: 12),
-      decoration: const BoxDecoration(
-        color: Color(0xB8060A14),
-        border: Border(bottom: BorderSide(color: AppColors.line)),
+      decoration: BoxDecoration(
+        color: Palette.of(context).panel,
+        border: Border(bottom: BorderSide(color: Palette.of(context).line)),
       ),
       child: Row(
         children: [
@@ -271,34 +332,54 @@ class _TopBar extends StatelessWidget {
             IconButton(
               tooltip: 'Open menu',
               onPressed: onMenu,
-              icon: const Icon(Icons.menu_rounded, color: AppColors.text),
+              icon: Icon(Icons.menu_rounded, color: Palette.of(context).text),
             ),
             const SizedBox(width: 4),
           ],
           _Brand(compact: compact),
           SizedBox(width: compact ? 8 : 20),
-          if (full) ...[
-            _WorkspaceButton(
-              name: ws.name,
-              detail: '${ws.kind == 'personal' ? 'Personal' : 'Company'} · ${demo ? 'Demo' : 'Local vault'}',
-              onTap: onWorkspace,
-            ),
-            const SizedBox(width: 14),
-          ],
           Expanded(child: compact ? Align(alignment: Alignment.centerRight,
             child: IconButton(tooltip: 'Search documents', icon: const Icon(Icons.search_rounded), onPressed: onSearch))
               : _SearchField(onTap: onSearch)),
           const SizedBox(width: 10),
-          _ModeSwitch(demo: demo, onChanged: onDemo, compact: compact),
-          if (full) ...[
-            const SizedBox(width: 10),
-            _SyncPill(storage: repository.storage(), sample: repository.isSample),
+          if (demo)
+            TextButton.icon(onPressed: () => onDemo(false), icon: const Icon(Icons.close_rounded), label: const Text('My vault'))
+          else ...[
+            if (!signed && !busy)
+              TextButton(onPressed: () => onAction('Members'), child: const Text('Sign in')),
+            if (full) ...[
+              const SizedBox(width: 12),
+              _WorkspaceButton(name: ws.name,
+                detail: ws.kind == 'personal' ? 'Personal · Free' : 'Business',
+                onTap: onWorkspace),
+            ],
           ],
-          if (!compact) ...[
-            const SizedBox(width: 10),
-            IconButton(tooltip: 'Workspace settings', onPressed: onWorkspace,
-              icon: _Avatar(initials: _initials(ws.name), label: ws.name)),
-          ],
+          const SizedBox(width: 6),
+          PopupMenuButton<String>(
+            enabled: !busy,
+            tooltip: 'Account & workspaces',
+            position: PopupMenuPosition.under,
+            constraints: const BoxConstraints(minWidth: 240,maxWidth: 300),
+            onSelected: onAction,
+            itemBuilder: (context) => [
+              action(Icons.person_outline, signed ? '$name · ${cloud.email}' : name, 'Profile'),
+              if (!demo) ...[
+                const PopupMenuDivider(),
+                for (final space in live.spaces)
+                  action(space.id == live.activeId ? Icons.check_circle_outline : Icons.folder_outlined,
+                    '${space.name} · ${space.label}', 'space/${space.id}'),
+                action(Icons.add_business_outlined, 'Add business', 'Workspace'),
+                const PopupMenuDivider(),
+                action(Icons.group_outlined, signed ? 'Members & teams' : 'Sign in & members', 'Members'),
+                action(Icons.backup_outlined, 'Backup & restore', 'Backup'),
+                action(Icons.contrast, 'Appearance', 'Appearance'),
+                action(Icons.install_desktop, 'Install & version', 'App'),
+                if (!signed) action(Icons.visibility_outlined, 'Demo', 'Demo'),
+                if (signed) action(Icons.logout, 'Sign out', 'Sign out'),
+              ],
+            ],
+            icon: _Avatar(initials: _initials(demo ? 'Demo' : name), label: demo ? 'Demo' : name),
+          ),
         ],
       ),
     );
@@ -311,36 +392,6 @@ String _initials(String name) {
   final first = String.fromCharCode(words.first.runes.first);
   final second = words.length > 1 ? String.fromCharCode(words[1].runes.first) : '';
   return (first + second).toUpperCase();
-}
-
-class _ModeSwitch extends StatelessWidget {
-  const _ModeSwitch({required this.demo, required this.onChanged, required this.compact});
-
-  final bool demo;
-  final void Function(bool) onChanged;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    return SegmentedButton<bool>(
-      showSelectedIcon: false,
-      style: SegmentedButton.styleFrom(
-        backgroundColor: AppColors.wash,
-        selectedBackgroundColor: const Color(0x386D35FF),
-        foregroundColor: AppColors.muted,
-        selectedForegroundColor: AppColors.text,
-        side: const BorderSide(color: AppColors.line),
-        minimumSize: const Size(44, 44),
-        textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-      ),
-      segments: [
-        ButtonSegment(value: false, label: Text(compact ? 'Mine' : 'My vault')),
-        const ButtonSegment(value: true, label: Text('Demo')),
-      ],
-      selected: {demo},
-      onSelectionChanged: (s) => onChanged(s.first),
-    );
-  }
 }
 
 class _BusyBar extends StatelessWidget {
@@ -358,9 +409,9 @@ class _BusyBar extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(message, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: Color(0xFFCFF4FF))),
+            Text(message, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: Palette.of(context).cyan)),
             const SizedBox(height: 6),
-            const LinearProgressIndicator(minHeight: 2, color: AppColors.cyan, backgroundColor: Colors.transparent),
+            LinearProgressIndicator(minHeight: 2, color: Palette.of(context).cyan, backgroundColor: Colors.transparent),
           ],
         ),
       ),
@@ -380,10 +431,10 @@ class _Brand extends StatelessWidget {
       height: 36,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(10),
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [AppColors.violetDeep, AppColors.cyan],
+          colors: [AppColors.violetDeep, Palette.of(context).cyan],
         ),
         boxShadow: const [BoxShadow(color: Color(0x736D35FF), blurRadius: 24)],
       ),
@@ -418,10 +469,10 @@ class _WorkspaceButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: AppColors.wash,
+      color: Palette.of(context).wash,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: AppColors.line),
+        side: BorderSide(color: Palette.of(context).line),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
@@ -436,7 +487,7 @@ class _WorkspaceButton extends StatelessWidget {
                 height: 32,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(color: const Color(0x2E8B6CFF), borderRadius: BorderRadius.circular(8)),
-                child: Text(_initials(name).substring(0, 1), style: const TextStyle(fontFamily: AppFonts.display, fontWeight: FontWeight.w700, color: Color(0xFFC9BCFF))),
+                child: Text(_initials(name).substring(0, 1), style: TextStyle(fontFamily: AppFonts.display, fontWeight: FontWeight.w700, color: Palette.of(context).violetText)),
               ),
               const SizedBox(width: 10),
               Column(
@@ -444,7 +495,7 @@ class _WorkspaceButton extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   SizedBox(width: 150, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
-                  Text(detail, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                  Text(detail, style: TextStyle(color: Palette.of(context).muted, fontSize: 12)),
                 ],
               ),
               const SizedBox(width: 6),
@@ -464,7 +515,7 @@ class _SearchField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: AppColors.wash,
+      color: Palette.of(context).wash,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         onTap: onTap,
@@ -472,47 +523,13 @@ class _SearchField extends StatelessWidget {
         child: Container(
           height: 44, padding: const EdgeInsets.symmetric(horizontal: 14),
           child: Row(children: [
-            const Icon(Icons.search_rounded, color: AppColors.cyan),
+            Icon(Icons.search_rounded, color: Palette.of(context).cyan),
             const SizedBox(width: 10),
-            const Expanded(child: Text('Search documents', overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: AppColors.muted))),
-            Text('Ctrl K', style: monoStyle),
+            Expanded(child: Text('Search documents', overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: Palette.of(context).muted))),
+            if (MediaQuery.sizeOf(context).width > 1100) Text('Ctrl K', style: monoStyle(context)),
           ]),
         ),
-      ),
-    );
-  }
-}
-
-class _SyncPill extends StatelessWidget {
-  const _SyncPill({required this.storage, required this.sample});
-
-  final StorageStatus storage;
-  final bool sample;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = sample
-        ? 'Sample workspace'
-        : storage.connected
-            ? (storage.waitingForCloud == 0 ? 'Drive · all verified' : 'Drive · ${storage.waitingForCloud} waiting')
-            : (storage.configured ? 'Drive not connected' : 'Saved in this browser');
-    final good = sample || (storage.connected && storage.waitingForCloud == 0);
-    return Container(
-      height: 44,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: const Color(0x0F3DDC97),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0x403DDC97)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (good) const LiveDot() else const Icon(Icons.cloud_queue_outlined, size: 16, color: AppColors.muted),
-          const SizedBox(width: 8),
-          Text(text, style: TextStyle(color: good ? const Color(0xFFBFF5DC) : AppColors.muted, fontSize: 13)),
-        ],
       ),
     );
   }
@@ -532,13 +549,13 @@ class _Avatar extends StatelessWidget {
         width: 42,
         height: 42,
         padding: const EdgeInsets.all(2),
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           shape: BoxShape.circle,
-          gradient: LinearGradient(colors: [AppColors.violetDeep, AppColors.cyan]),
+          gradient: LinearGradient(colors: [AppColors.violetDeep, Palette.of(context).cyan]),
         ),
         child: Container(
           alignment: Alignment.center,
-          decoration: const BoxDecoration(color: AppColors.panel, shape: BoxShape.circle),
+          decoration: BoxDecoration(color: Palette.of(context).panel, shape: BoxShape.circle),
           child: Text(initials, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
         ),
       ),
@@ -565,12 +582,13 @@ class _Sidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     return Container(
-      decoration: const BoxDecoration(
-        color: Color(0x8C060A14),
-        border: Border(right: BorderSide(color: AppColors.line)),
+      decoration: BoxDecoration(
+        color: Palette.of(context).panel,
+        border: Border(right: BorderSide(color: Palette.of(context).line)),
       ),
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(14, 20, 14, 20),
+      child: Column(children: [
+        Expanded(child: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 20, 14, 12),
         children: [
           Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 8), child: Text('DOCUMENTS', style: t.labelSmall)),
           for (final e in _primaryNav)
@@ -580,17 +598,22 @@ class _Sidebar extends StatelessWidget {
               badge: e.section == AppSection.review && reviewCount > 0 ? '$reviewCount' : null,
               onTap: () => onSelect(e.section),
             ),
-          Padding(padding: const EdgeInsets.fromLTRB(12, 18, 12, 8), child: Text('ADMINISTRATION', style: t.labelSmall)),
+          Padding(padding: const EdgeInsets.fromLTRB(12, 18, 12, 8), child: Text('WORKSPACE', style: t.labelSmall)),
           for (final e in _manageNav)
             _NavTile(
               entry: e,
               selected: e.section == current,
               onTap: () => onSelect(e.section),
             ),
-          const SizedBox(height: 18),
-          _StorageMeter(storage: storage),
         ],
-      ),
+        )),
+        if (MediaQuery.sizeOf(context).height > 370)
+          Padding(padding: const EdgeInsets.all(14), child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => onSelect(AppSection.setup),
+            child: _StorageMeter(storage: storage),
+          )),
+      ]),
     );
   }
 }
@@ -627,13 +650,13 @@ class _NavTile extends StatelessWidget {
                   : null,
               child: Row(
                 children: [
-                  Icon(entry.icon, size: 19, color: selected ? AppColors.cyan : AppColors.muted),
+                  Icon(entry.icon, size: 19, color: selected ? Palette.of(context).cyan : Palette.of(context).muted),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
                       entry.label,
                       style: TextStyle(
-                        color: selected ? AppColors.text : AppColors.muted,
+                        color: selected ? Palette.of(context).text : Palette.of(context).muted,
                         fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                       ),
                     ),
@@ -642,7 +665,7 @@ class _NavTile extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
                       decoration: BoxDecoration(color: const Color(0x26F5B849), borderRadius: BorderRadius.circular(99)),
-                      child: Text(badge!, style: monoStyle.copyWith(color: AppColors.amber, fontSize: 11)),
+                      child: Text(badge!, style: monoStyle(context).copyWith(color: Palette.of(context).amber, fontSize: 11)),
                     ),
                 ],
               ),
@@ -666,27 +689,27 @@ class _StorageMeter extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.wash,
+        color: Palette.of(context).wash,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.line),
+        border: Border.all(color: Palette.of(context).line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.cloud_outlined, size: 16, color: AppColors.cyan),
+              Icon(Icons.cloud_outlined, size: 16, color: Palette.of(context).cyan),
               const SizedBox(width: 8),
               Expanded(child: Text(storage.provider, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
-              Text('$pct%', style: monoStyle.copyWith(fontSize: 11)),
+              Text('$pct%', style: monoStyle(context).copyWith(fontSize: 11)),
             ],
           ),
           const SizedBox(height: 10),
           ClipRRect(
             borderRadius: BorderRadius.circular(99),
             child: LinearProgressIndicator(
-              value: pct / 100, minHeight: 6, color: AppColors.cyan,
-              backgroundColor: AppColors.line,
+              value: pct / 100, minHeight: 6, color: Palette.of(context).cyan,
+              backgroundColor: Palette.of(context).line,
             ),
           ),
           const SizedBox(height: 10),
@@ -694,7 +717,7 @@ class _StorageMeter extends StatelessWidget {
             storage.connected || storage.inCloud > 0
                 ? '${storage.inCloud} of ${storage.filesInVault} files আপনার নিজের Drive-এ যাচাই করা'
                 : '${storage.filesInVault} files · ${formatSize(storage.bytesInVault)} · Drive এখনো যুক্ত হয়নি',
-            style: const TextStyle(color: AppColors.muted, fontSize: 12),
+            style: TextStyle(color: Palette.of(context).muted, fontSize: 12),
           ),
         ],
       ),

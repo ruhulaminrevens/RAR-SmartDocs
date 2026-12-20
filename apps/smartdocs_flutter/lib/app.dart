@@ -26,13 +26,21 @@ class _SmartDocsAppState extends State<SmartDocsApp> {
   late final CloudAccount _cloud = CloudAccount(_bridge, config: widget.cloudConfig, transport: widget.cloudTransport);
   final DocumentRepository _demo = SampleRepository();
 
+  late ThemeMode _mode = ThemeMode.values.where((v) => v.name == _bridge.readSetting('theme')).firstOrNull ?? ThemeMode.system;
+  void _theme(ThemeMode value) {
+    _bridge.writeSetting('theme', value.name);
+    setState(() => _mode = value);
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'RAR SmartDocs',
       debugShowCheckedModeBanner: false,
-      theme: buildAppTheme(),
-      home: AppShell(live: _live, demo: _demo, cloud: _cloud, startInDemo: widget.startInDemo),
+      theme: buildAppTheme(light: true),
+      darkTheme: buildAppTheme(),
+      themeMode: _mode,
+      home: AppShell(mode: _mode, onTheme: _theme, live: _live, demo: _demo, cloud: _cloud, startInDemo: widget.startInDemo),
     );
   }
 }

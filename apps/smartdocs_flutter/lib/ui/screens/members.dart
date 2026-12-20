@@ -25,6 +25,7 @@ class _MembersScreenState extends State<MembersScreen> {
   final _inviteEmail = TextEditingController();
   late final _wsName = TextEditingController(text: widget.repository.isSample ? '' : widget.repository.workspace.name);
   late String _wsKind = widget.repository.isSample ? 'company' : widget.repository.workspace.kind;
+  bool _adding = false;
   String _inviteRole = 'uploader';
 
   @override
@@ -63,14 +64,17 @@ class _MembersScreenState extends State<MembersScreen> {
               ],
             ],
           ),
-          const Text('Members manage team access. Files in My vault stay in this browser, even after sign-out. Use a private browser profile on shared devices.',
-              style: TextStyle(color: AppColors.muted)),
-          if (cloud.busy) const LinearProgressIndicator(minHeight: 2, color: AppColors.cyan, backgroundColor: Colors.transparent),
+          Text('Teams manage membership separately from your local vaults. Adding members does not share private documents. Use a private browser profile on shared devices.',
+              style: TextStyle(color: Palette.of(context).muted)),
+          if (cloud.busy) LinearProgressIndicator(minHeight: 2, color: Palette.of(context).cyan, backgroundColor: Colors.transparent),
           ...switch (cloud.state) {
             CloudState.unavailable => [_unavailable()],
             CloudState.signedOut => [_signIn()],
             CloudState.linkSent => [_linkSent()],
-            CloudState.signedIn => ws == null ? [_createWorkspace()] : _workspace(ws),
+            CloudState.signedIn => ws == null || _adding ? [
+              _createWorkspace(),
+              if (ws != null) TextButton(onPressed: () => setState(() => _adding = false), child: const Text('Cancel')),
+            ] : _workspace(ws),
           },
         ]);
       },
@@ -83,7 +87,7 @@ class _MembersScreenState extends State<MembersScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(kicker, style: t.labelSmall?.copyWith(color: AppColors.cyan)),
+          Text(kicker, style: t.labelSmall?.copyWith(color: Palette.of(context).cyan)),
           const SizedBox(height: 4),
           Text(title, style: t.titleLarge),
           const SizedBox(height: 14),
@@ -123,7 +127,7 @@ class _MembersScreenState extends State<MembersScreen> {
       const SizedBox(height: 12),
       PrimaryButton(label: 'Sign-in link পাঠান', icon: Icons.send_rounded, onPressed: cloud.busy ? null : _send),
       const SizedBox(height: 14),
-      Text('Sign in ছাড়াও এই browser-এ file রাখা, সাজানো আর ZIP আগের মতোই চলবে।', style: monoStyle.copyWith(fontSize: 12)),
+      Text('Sign in ছাড়াও এই browser-এ file রাখা, সাজানো আর ZIP আগের মতোই চলবে।', style: monoStyle(context).copyWith(fontSize: 12)),
     ]);
   }
 
@@ -158,12 +162,12 @@ class _MembersScreenState extends State<MembersScreen> {
         const SizedBox(height: 12),
         Wrap(spacing: 10, runSpacing: 10, children: [
           ChoiceChip(
-            label: const Text('Company · ১০ জন পর্যন্ত'),
+            label: const Text('Business · ১০ জন পর্যন্ত'),
             selected: _wsKind == 'company',
             onSelected: (_) => setState(() => _wsKind = 'company'),
           ),
           ChoiceChip(
-            label: const Text('Personal · ৩ জন পর্যন্ত'),
+            label: const Text('Personal · ১০ জন পর্যন্ত'),
             selected: _wsKind == 'personal',
             onSelected: (_) => setState(() => _wsKind = 'personal'),
           ),
@@ -175,10 +179,10 @@ class _MembersScreenState extends State<MembersScreen> {
           onPressed: cloud.busy
               ? null
               : () => widget.run(() async {
-                    final repo = widget.repository;
+                    final before = cloud.workspace?.id;
                     final m = await cloud.createWorkspace(_wsKind, _wsName.text);
-                    if (repo is LiveRepository && repo.isEmpty && cloud.workspace != null) {
-                      repo.setWorkspace(name: cloud.workspace!.name, kind: cloud.workspace!.kind);
+                    if (mounted && cloud.workspace != null && cloud.workspace?.id != before) {
+                      setState(() => _adding = false);
                     }
                     return m;
                   }),
@@ -189,6 +193,7 @@ class _MembersScreenState extends State<MembersScreen> {
     final t = Theme.of(context).textTheme;
     final me = cloud.myRole;
     return [
+      Align(alignment: Alignment.centerLeft,child: SecondaryButton(label: 'Add team',icon: Icons.group_add_outlined,onPressed: () => setState(() => _adding = true))),
       if (cloud.workspaces.length > 1)
         Wrap(spacing: 10, runSpacing: 10, children: [
           for (final w in cloud.workspaces)
@@ -210,7 +215,7 @@ class _MembersScreenState extends State<MembersScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Row(children: [
-                const IconTile(icon: Icons.schedule_send_outlined, size: 34, color: AppColors.amber),
+                IconTile(icon: Icons.schedule_send_outlined, size: 34, color: Palette.of(context).amber),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -220,7 +225,7 @@ class _MembersScreenState extends State<MembersScreen> {
                 ),
                 SecondaryButton(
                   label: 'বাতিল',
-                  color: AppColors.red,
+                  color: Palette.of(context).red,
                   onPressed: cloud.busy ? null : () => widget.run(() => cloud.revokeInvite(i.id)),
                 ),
               ]),
@@ -252,7 +257,7 @@ class _MembersScreenState extends State<MembersScreen> {
           alignment: Alignment.center,
           decoration: BoxDecoration(color: const Color(0x2E8B6CFF), borderRadius: BorderRadius.circular(10)),
           child: Text(m.email.isEmpty ? '?' : m.email[0].toUpperCase(),
-              style: const TextStyle(fontFamily: AppFonts.display, fontWeight: FontWeight.w700, color: Color(0xFFC9BCFF))),
+              style: TextStyle(fontFamily: AppFonts.display, fontWeight: FontWeight.w700, color: Palette.of(context).violetText)),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -266,7 +271,7 @@ class _MembersScreenState extends State<MembersScreen> {
           DropdownButton<String>(
             value: m.role,
             underline: const SizedBox.shrink(),
-            dropdownColor: AppColors.panelRaised,
+            dropdownColor: Palette.of(context).panelRaised,
             items: [
               for (final r in {...cloud.assignableRoles, m.role})
                 DropdownMenuItem(value: r, child: Text(roleLabel(r))),
@@ -283,7 +288,7 @@ class _MembersScreenState extends State<MembersScreen> {
           const SizedBox(width: 8),
           IconButton(
             tooltip: mine ? 'Workspace ছেড়ে দিন' : 'বাদ দিন',
-            icon: Icon(mine ? Icons.logout_rounded : Icons.person_remove_outlined, color: AppColors.red),
+            icon: Icon(mine ? Icons.logout_rounded : Icons.person_remove_outlined, color: Palette.of(context).red),
             onPressed: cloud.busy ? null : () => _confirmRemove(m, mine),
           ),
         ],
@@ -295,7 +300,7 @@ class _MembersScreenState extends State<MembersScreen> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: AppColors.panelRaised,
+        backgroundColor: Palette.of(context).panelRaised,
         title: Text(mine ? 'Workspace ছেড়ে দেবেন?' : '${m.email}-কে বাদ দেবেন?'),
         content: Text(mine
             ? 'আবার যোগ দিতে নতুন invite লাগবে।'
@@ -358,11 +363,11 @@ class _MembersScreenState extends State<MembersScreen> {
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: AppColors.wash,
+            color: Palette.of(context).wash,
             borderRadius: BorderRadius.circular(AppRadii.control),
-            border: Border.all(color: AppColors.lineStrong),
+            border: Border.all(color: Palette.of(context).lineStrong),
           ),
-          child: SelectableText(link, style: monoStyle.copyWith(fontSize: 12)),
+          child: SelectableText(link, style: monoStyle(context).copyWith(fontSize: 12)),
         ),
         const SizedBox(height: 10),
         Wrap(spacing: 10, runSpacing: 10, children: [
@@ -449,7 +454,7 @@ class AuditScreen extends StatelessWidget {
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 8),
                             child: Row(children: [
-                              IconTile(icon: actionIcon(e.action), size: 34, color: AppColors.cyan),
+                              IconTile(icon: actionIcon(e.action), size: 34, color: Palette.of(context).cyan),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -457,7 +462,7 @@ class AuditScreen extends StatelessWidget {
                                   Text([e.actor, if (e.detail.isNotEmpty) e.detail].join(' · '), style: t.bodySmall),
                                 ]),
                               ),
-                              Text(formatWhen(e.at), style: monoStyle.copyWith(fontSize: 12)),
+                              Text(formatWhen(e.at), style: monoStyle(context).copyWith(fontSize: 12)),
                             ]),
                           ),
                       ]),
@@ -484,9 +489,9 @@ class _Note extends StatelessWidget {
         border: Border.all(color: const Color(0x405DD8FF)),
       ),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(icon, size: 18, color: AppColors.cyan),
+        Icon(icon, size: 18, color: Palette.of(context).cyan),
         const SizedBox(width: 10),
-        Expanded(child: Text(text, style: const TextStyle(fontSize: 13, color: Color(0xFFCFF4FF)))),
+        Expanded(child: Text(text, style: TextStyle(fontSize: 13, color: Palette.of(context).cyan))),
       ]),
     );
   }
@@ -504,12 +509,12 @@ class _Pill extends StatelessWidget {
       height: 44,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: AppColors.wash,
+        color: Palette.of(context).wash,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.line),
+        border: Border.all(color: Palette.of(context).line),
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(icon, size: 16, color: AppColors.muted),
+        Icon(icon, size: 16, color: Palette.of(context).muted),
         const SizedBox(width: 8),
         Text(text, style: const TextStyle(fontSize: 13)),
       ]),
