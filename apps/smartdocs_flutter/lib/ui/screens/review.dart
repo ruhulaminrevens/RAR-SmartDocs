@@ -39,7 +39,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
         title: 'Check before it is filed',
         actions: [
           if (widget.repository.isSample) const SampleBanner(),
-          const ConstrainedBox(
+          ConstrainedBox(
             constraints: BoxConstraints(maxWidth: 360),
             child: Text(
               'AI যেগুলো নিয়ে নিশ্চিত না সেগুলো এখানে। Approve না করা পর্যন্ত কিছুই Drive-এ যায় না।',
