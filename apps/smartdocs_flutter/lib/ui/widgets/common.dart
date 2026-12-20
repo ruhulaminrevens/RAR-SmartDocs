@@ -27,14 +27,14 @@ class GlassCard extends StatelessWidget {
     return Container(
       padding: padding,
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xEB111A2E), Color(0xEB0C1222)],
+          colors: [Palette.of(context).panelRaised, Palette.of(context).panel],
         ),
         borderRadius: BorderRadius.circular(AppRadii.card),
         border: Border.all(
-          color: highlight ? const Color(0x8C5DD8FF) : AppColors.line,
+          color: highlight ? const Color(0x8C5DD8FF) : Palette.of(context).line,
         ),
         boxShadow: const [
           BoxShadow(color: Color(0x19000000), blurRadius: 14, offset: Offset(0, 5)),
@@ -47,13 +47,13 @@ class GlassCard extends StatelessWidget {
 
 enum Tone { ok, review, error, info, accent, muted }
 
-Color toneColor(Tone tone) => switch (tone) {
-      Tone.ok => AppColors.green,
-      Tone.review => AppColors.amber,
-      Tone.error => AppColors.red,
-      Tone.info => AppColors.cyan,
-      Tone.accent => AppColors.violetText,
-      Tone.muted => AppColors.muted,
+Color toneColor(BuildContext context, Tone tone) => switch (tone) {
+      Tone.ok => Palette.of(context).green,
+      Tone.review => Palette.of(context).amber,
+      Tone.error => Palette.of(context).red,
+      Tone.info => Palette.of(context).cyan,
+      Tone.accent => Palette.of(context).violetText,
+      Tone.muted => Palette.of(context).muted,
     };
 
 Tone toneForStatus(DocStatus status) => switch (status) {
@@ -72,10 +72,10 @@ String labelForStatus(DocStatus status) => switch (status) {
       DocStatus.failed => 'Drive failed',
     };
 
-Color confidenceColor(int pct) {
-  if (pct >= 95) return AppColors.green;
-  if (pct < 70) return AppColors.amber;
-  return AppColors.cyan;
+Color confidenceColor(BuildContext context, int pct) {
+  if (pct >= 95) return Palette.of(context).green;
+  if (pct < 70) return Palette.of(context).amber;
+  return Palette.of(context).cyan;
 }
 
 /// Status pill: always a dot plus words, never colour alone.
@@ -87,7 +87,7 @@ class StatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = toneColor(tone);
+    final c = toneColor(context, tone);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
       decoration: BoxDecoration(
@@ -119,17 +119,18 @@ class ConfidenceRing extends StatelessWidget {
     super.key,
     required this.percent,
     this.size = 64,
-    this.color = AppColors.cyan,
+    this.color,
     this.label = 'Confidence',
   });
 
   final int percent;
   final double size;
-  final Color color;
+  final Color? color;
   final String label;
 
   @override
   Widget build(BuildContext context) {
+    final color = this.color ?? Palette.of(context).cyan;
     return Semantics(
       label: '$label $percent percent',
       child: ExcludeSemantics(
@@ -141,8 +142,8 @@ class ConfidenceRing extends StatelessWidget {
             child: Center(
               child: Text(
                 '$percent%',
-                style: monoStyle.copyWith(
-                  color: AppColors.text,
+                style: monoStyle(context).copyWith(
+                  color: Palette.of(context).text,
                   fontSize: math.max(12.0, size / 4.4),
                   fontWeight: FontWeight.w600,
                 ),
@@ -220,22 +221,23 @@ class SecondaryButton extends StatelessWidget {
     required this.label,
     required this.onPressed,
     this.icon,
-    this.color = AppColors.text,
+    this.color,
   });
 
   final String label;
   final VoidCallback? onPressed;
   final IconData? icon;
-  final Color color;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
+    final color = this.color ?? Palette.of(context).text;
     final style = OutlinedButton.styleFrom(
       foregroundColor: color,
-      backgroundColor: AppColors.wash,
+      backgroundColor: Palette.of(context).wash,
       minimumSize: const Size(44, 44),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      side: BorderSide(color: color == AppColors.text ? AppColors.lineStrong : color.withAlpha(102)),
+      side: BorderSide(color: color == Palette.of(context).text ? Palette.of(context).lineStrong : color.withAlpha(102)),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.control)),
       textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
     );
@@ -282,7 +284,7 @@ class _HoverLiftState extends State<HoverLift> {
 
 /// Pulsing "live" dot. Static when reduced motion is on.
 class LiveDot extends StatefulWidget {
-  const LiveDot({super.key, this.color = AppColors.green});
+  const LiveDot({super.key, this.color = const Color(0xFF19AD79)});
 
   final Color color;
 
@@ -372,14 +374,15 @@ class TrendBars extends StatelessWidget {
 }
 
 class IconTile extends StatelessWidget {
-  const IconTile({super.key, required this.icon, this.color = AppColors.muted, this.size = 34});
+  const IconTile({super.key, required this.icon, this.color, this.size = 34});
 
   final IconData icon;
-  final Color color;
+  final Color? color;
   final double size;
 
   @override
   Widget build(BuildContext context) {
+    final color = this.color ?? Palette.of(context).muted;
     return Container(
       width: size,
       height: size,
@@ -412,7 +415,7 @@ class PageHeader extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(kicker, style: t.labelSmall?.copyWith(color: AppColors.cyan)),
+            Text(kicker, style: t.labelSmall?.copyWith(color: Palette.of(context).cyan)),
             const SizedBox(height: 6),
             Text(title, style: t.displaySmall),
           ],
@@ -432,17 +435,19 @@ class AppBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return CustomPaint(
-      painter: _BackgroundPainter(),
+      painter: _BackgroundPainter(Palette.of(context).background),
       child: child,
     );
   }
 }
 
 class _BackgroundPainter extends CustomPainter {
+  _BackgroundPainter(this.background);
+  final Color background;
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
-    canvas.drawRect(rect, Paint()..color = AppColors.background);
+    canvas.drawRect(rect, Paint()..color = background);
     final glowA = Paint()
       ..shader = const RadialGradient(
         colors: [Color(0x386D35FF), Color(0x006D35FF)],
@@ -465,7 +470,7 @@ class _BackgroundPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_BackgroundPainter oldDelegate) => false;
+  bool shouldRepaint(_BackgroundPainter oldDelegate) => background != oldDelegate.background;
 }
 
 /// A sample-data notice, so preview numbers are never mistaken for real ones.
@@ -481,9 +486,9 @@ class SampleBanner extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: const Color(0x59F5B849)),
       ),
-      child: const Text(
+      child: Text(
         'Preview · sample data',
-        style: TextStyle(color: Color(0xFFFBE3B4), fontSize: 12, fontWeight: FontWeight.w600),
+        style: TextStyle(color: Palette.of(context).amber, fontSize: 12, fontWeight: FontWeight.w600),
       ),
     );
   }

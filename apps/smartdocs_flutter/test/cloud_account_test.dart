@@ -216,11 +216,11 @@ void main() {
 
     cloud.on('POST /rest/v1/rpc/create_workspace', wsId);
     cloud.on('GET /rest/v1/workspaces', [
-      {'id': wsId, 'kind': 'personal', 'name': 'Family', 'seat_limit': 3},
+      {'id': wsId, 'kind': 'personal', 'name': 'Family', 'seat_limit': 10},
     ]);
     expect(await account.createWorkspace('personal', '  Family '), contains('Family'));
     expect(cloud.bodies['POST /rest/v1/rpc/create_workspace'], {'p_kind': 'personal', 'p_name': 'Family'});
-    expect(account.workspace!.seatLimit, 3);
+    expect(account.workspace!.seatLimit, 10);
   });
 
   group('own mail server', () {

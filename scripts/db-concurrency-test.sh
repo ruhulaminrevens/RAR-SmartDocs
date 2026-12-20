@@ -35,7 +35,11 @@ select pg_sleep($3);
 commit;
 SQL
 }
-accept 00000000-0000-0000-0000-000000000007 "$T7" 0 >/dev/null   # 2 of 3 seats used
+accept 00000000-0000-0000-0000-000000000007 "$T7" 0 >/dev/null   # 2 of 10 seats used
+for i in 01 02 03 04 05 10 11; do
+  token=$(invite "user$i@example.test")
+  [[ $(accept "00000000-0000-0000-0000-0000000000$i" "$token" 0) = "$WS" ]]
+done
 accept 00000000-0000-0000-0000-000000000008 "$T8" 2 > /tmp/race_a &
 sleep 0.5
 accept 00000000-0000-0000-0000-000000000009 "$T9" 0 > /tmp/race_b
@@ -43,5 +47,5 @@ wait
 A=$(cat /tmp/race_a); B=$(cat /tmp/race_b)
 ACTIVE=$(q "select count(*) from public.workspace_members where workspace_id='$WS' and status='active'")
 echo "session A: ${A:-error}"; echo "session B: ${B:-error}"; echo "active members: $ACTIVE"
-if [ "$ACTIVE" = "3" ] && [ "$B" = "seat_limit_reached" ] && [ "$A" = "$WS" ]; then
+if [ "$ACTIVE" = "10" ] && [ "$B" = "seat_limit_reached" ] && [ "$A" = "$WS" ]; then
   echo "PASS concurrent last-seat accept"; else echo "FAIL concurrent last-seat accept"; exit 1; fi

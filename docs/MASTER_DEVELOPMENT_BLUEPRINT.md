@@ -19,7 +19,7 @@ PC, phone, WhatsApp, camera ও cloud drive-এ ছড়িয়ে থাক�
 ### 1.1 Personas and workspace model
 | Mode | Owner-inclusive user limit | Example |
 |---|---:|---|
-| Personal | 1–3 active seats | Individual/family |
+| Personal | 1–10 active seats | Individual/family |
 | Company | 1–10 active seats | Small distribution/manufacturing/office teams |
 | Platform | One login can join multiple authorized workspaces | Separate personal and work vaults; no implicit cross-workspace access |
 
@@ -44,7 +44,7 @@ Owner-এর original request (20 Dec 2026) থেকে প্রতিটি �
 | R3 | PC/Laptop-এর সব drive scan করে images/PDF app-এ তোলা | §4.2, S110–S149, S150–S159 | Windows: user-approved roots, whole drive (C:/D:/E:) opt-in, system/AppData/temp/credential folders বাদ। macOS: user-approved folders/volumes (sandbox হলে security-scoped bookmark)। Browser নিজে disk scan করতে পারে না; Chromium-এ user একটি folder pick করে one-time import করতে পারবে, অন্য browser-এ file upload। |
 | R4 | নতুন file upload করলেই সঠিক জায়গায় চলে যাবে | §4.3, S200–S249, ADR-003 | Rules + OCR দিয়ে category/destination suggest হবে। High-confidence + per-category approved rule থাকলে **auto-file**; বাকিগুলো review queue-তে যাবে যাতে ভুল folder-এ upload না হয়। Auto-file default off থাকবে যতক্ষণ না owner-এর labeled sample দিয়ে precision মাপা হয় (target ≥95%)। |
 | R5 | Company ও personal দুই ধরনের document | §1.1, §3.2 templates | Company template (BD compliance, Finance, HR …) ও Personal template আলাদা; categories configurable। |
-| R6 | Company 1–10, personal 1–3 access user | §1.1, §5.3, S300–S310 | Owner সহ active seat count, DB transaction-এ enforce; Phase 01 migration-এ implemented ও tested। |
+| R6 | Company 1–10, personal 1–10 access user | §1.1, §5.3, S300–S310 | Owner সহ active seat count, DB transaction-এ enforce; Phase 01 migration-এ implemented ও tested। |
 | R7 | File থাকবে user-এর নিজের Google Drive / OneDrive / নিরাপদ alternative-এ | §3, §5.4, S400–S450 | BYOS: Google Drive primary, OneDrive/SharePoint next; optional Dropbox, S3-compatible (Cloudflare R2, Backblaze B2) বা নিজের NAS। App metadata আলাদা DB-তে; file bytes user-এর storage-এ। |
 | R8 | Android, Apple (iPhone/iPad), Windows PC/Laptop, Browser, MacBook — সব জায়গায় চলবে | §2, §3, ADR-011, ADR-012 | Flutter দিয়ে Android, iOS, Windows, macOS ও Web; প্রতিটি platform-এর file access সীমা R2/R3-এ। iOS distribution ও macOS notarization-এর জন্য Apple Developer Program লাগবে (owner decision, ADR-011)। |
 
@@ -386,8 +386,7 @@ create table public.workspaces (
   kind text not null check (kind in ('personal','company')),
   name text not null check (length(trim(name)) > 0),
   owner_id uuid not null references auth.users(id),
-  seat_limit smallint generated always as
-    (case when kind = 'personal' then 3 else 10 end) stored,
+  seat_limit smallint not null default 10 check (seat_limit = 10),
   created_at timestamptz not null default now()
 );
 
@@ -672,7 +671,7 @@ S459 marks first useful Windows/cloud milestone; S790 is not claimed complete fr
 | Classification | labeled diverse ben/eng docs, per-class confusion matrix & confidence calibration | establish baseline, aim >=95% precision for auto-file subset; otherwise disable auto |
 | Storage | interrupted chunks, expired token, failed finalize, quota, checksum mismatch | no READY unless verified, retries/recovery safe |
 | Auth/RLS | 2+ tenants, all roles, indirect grants, search and preview | all unauthorized requests denied, no existence leak |
-| Seats | concurrent invitation accepts at limit | never exceed 3/10 active including owner |
+| Seats | concurrent invitation accepts at limit | never exceed 10 active including owner |
 | UI | desktop 1280px/mobile 360px, keyboard, contrast, dark/light, large text | no unexpected overflow, clear focus, correct status |
 | Perf | synthetic 10k candidates, 10 active users, representative devices | report scan throughput, p50/p95 latency, CPU/RAM/IO; initial target p95 search <=1s warm fixture under stated conditions; tune or document |
 | Offline | restart agent, device sleep, network loss, cloud disconnect | queue preserved, no silent loss, correct user state |
@@ -700,7 +699,7 @@ Definition of Done per task: requirements mapped, code review, no secrets, tests
 | ADR-002 | File bytes user-owned cloud; metadata DB; local-first processing and no paid AI required | proposed |
 | ADR-003 | Copy-first + manual review; auto-file disabled until calibrated rule | proposed safe default |
 | ADR-004 | Google Drive primary; OneDrive next; optional other providers | proposed |
-| ADR-005 | Company 10 / personal 3 active incl owner; explicit scope | proposed |
+| ADR-005 | Company 10 / personal 10 active incl owner; explicit scope | proposed |
 | ADR-006 | Private pilot config, no real data in public repo | mandatory security boundary |
 | ADR-007 | Encryption mode/preview/search trade-off and backup recovery keys | deferred for design review before sensitive pilot |
 | ADR-008 | Windows background user agent before service; Android limited permissions before broad access | proposed |

@@ -89,7 +89,14 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as tmp:
             driver = subprocess.Popen(["chromedriver", "--port=9515"], cwd=tmp)
             try:
-                time.sleep(1)
+                # ChromeDriver can take a few seconds to listen on a busy runner.
+                def driver_ready():
+                    try:
+                        with urllib.request.urlopen("http://127.0.0.1:9515/status", timeout=2) as r:
+                            return json.load(r)["value"].get("ready", False)
+                    except OSError:
+                        return False
+                wait_for(driver_ready, timeout=30)
                 for w in [360, 1440]:
                     check(w)
             finally:

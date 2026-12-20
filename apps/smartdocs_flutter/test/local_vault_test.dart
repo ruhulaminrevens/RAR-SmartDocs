@@ -23,6 +23,7 @@ void main() {
   setUp(() {
     bridge = MemoryBridge();
     repo = LiveRepository(bridge, clock: () => now);
+    repo.setWorkspace(name: 'My Company', kind: 'company');
   });
 
   test('starts empty', () {
@@ -209,5 +210,63 @@ void main() {
     expect(repo.storage().connected, isFalse);
     expect(repo.storage().inCloud, 1);
     expect(repo.storage().waitingForCloud, 1);
+  });
+
+  test('new personal vault routes only business records and keeps account bytes isolated', () async {
+    final device = MemoryBridge();
+    final r = LiveRepository(device);
+    expect(r.workspace.kind, 'personal');
+    expect(r.workspace.seatLimit, 10);
+    device.texts['Trade_License_2026.pdf'] = 'Company Name: Example Co';
+    await r.addPicked([file('Trade_License_2026.pdf','x'), file('NID.pdf','y'),file('TIN.pdf','t')]);
+    expect(r.workspace.kind, 'personal');
+    expect(r.waitingCount, 1);
+    expect(r.documents().single.docType,'TIN');
+    expect(r.spaces.last.name, 'Example Co');
+    r.switchSpace(r.spaces.last.id);
+    expect(r.documents().single.docType, 'Trade License');
+    await r.addPicked([file('TIN.pdf','t')]);
+    expect(device.originals.length,4);
+    final id = r.documents().first.id;
+    r.activateAccount('other');
+    expect(r.isEmpty,isTrue);
+    expect(await r.preview(id),isNull);
+    r.activateAccount(null);
+    expect(r.documents(),hasLength(2));
+    expect(r.spaces,hasLength(2));
+  });
+
+  test('backup merges checked bytes, restores pending and never trusts cloud verification', () async {
+    await repo.addPicked([file('TIN.pdf','a'),file('photo.jpg','b')]);
+    bridge.driveClientId='test';
+    await repo.connectCloud();
+    await repo.backup();
+    final target = MemoryBridge()..backupInput = bridge.lastDownload!;
+    final r = LiveRepository(target)..setWorkspace(name:'Restored',kind:'company');
+    await r.restore((_,n) async => false);
+    expect(r.isEmpty,isTrue);
+    await r.restore((_,n) async => n==2);
+    expect(r.waitingCount,1);
+    expect(r.documents().single.status,DocStatus.filed);
+    expect(target.originals.length,2);
+    await r.restore((_,n) async => true);
+    expect(r.documents(),hasLength(1));
+    target.backupInput!.last ^= 1;
+    expect(await r.restore((_,n) async => true),contains('damaged'));
+    expect(r.waitingCount,1);
+  });
+
+  test('BIN opens a reusable business space without converting Personal', () async {
+    final r = LiveRepository(MemoryBridge());
+    final source = file('BIN_certificate.pdf','bin');
+    await r.addPicked([source]);
+    expect(r.workspace.kind,'company');
+    expect(r.documents().single.docType,'BIN (VAT)');
+    r.switchSpace('home');
+    expect(r.workspace.kind,'personal');
+    expect(r.documents(),isEmpty);
+    await r.addPicked([source]);
+    expect(r.spaces.length,2);
+    expect(r.documents(),hasLength(1));
   });
 }

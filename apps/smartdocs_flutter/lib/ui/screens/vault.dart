@@ -54,7 +54,7 @@ class _VaultScreenState extends State<VaultScreen> {
         child: Container(
           constraints: const BoxConstraints(minHeight: 44),
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(color: AppColors.wash, borderRadius: BorderRadius.circular(10)),
+          decoration: BoxDecoration(color: Palette.of(context).wash, borderRadius: BorderRadius.circular(10)),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Text(current), const SizedBox(width: 6), const Icon(Icons.expand_more, size: 16),
           ]),
@@ -69,7 +69,7 @@ class _VaultScreenState extends State<VaultScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        backgroundColor: AppColors.panelRaised,
+        backgroundColor: Palette.of(context).panelRaised,
         title: const Text('Vault থেকে সরাবেন?'),
         content: Text(
           doc.driveLink == null
@@ -78,7 +78,7 @@ class _VaultScreenState extends State<VaultScreen> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          SecondaryButton(label: 'Remove', color: AppColors.red, onPressed: () => Navigator.pop(context, true)),
+          SecondaryButton(label: 'Remove', color: Palette.of(context).red, onPressed: () => Navigator.pop(context, true)),
         ],
       ),
     );
@@ -174,7 +174,7 @@ class _VaultScreenState extends State<VaultScreen> {
               repo.isEmpty
                   ? 'Vault এখনো খালি। "Add documents" চাপুন বা file এই window-এ টেনে আনুন।'
                   : 'No matches · Filter বদলান অথবা অন্য folder দেখুন।',
-              style: const TextStyle(color: AppColors.muted),
+              style: TextStyle(color: Palette.of(context).muted),
             ),
           );
           if (c.maxWidth >= 760) {
@@ -254,7 +254,7 @@ class _ViewToggle extends StatelessWidget {
             backgroundColor: on ? const Color(0x245DD8FF) : Colors.transparent,
             shape: const RoundedRectangleBorder(),
           ),
-          icon: Icon(icon, size: 18, color: on ? AppColors.cyan : AppColors.muted),
+          icon: Icon(icon, size: 18, color: on ? Palette.of(context).cyan : Palette.of(context).muted),
         ),
       );
     }
@@ -263,7 +263,7 @@ class _ViewToggle extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(AppRadii.control),
-        border: Border.all(color: AppColors.lineStrong),
+        border: Border.all(color: Palette.of(context).lineStrong),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -291,13 +291,13 @@ class _FolderTree extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Padding(
+          Padding(
             padding: EdgeInsets.fromLTRB(8, 4, 8, 8),
             child: Row(
               children: [
-                Icon(Icons.cloud_outlined, size: 15, color: AppColors.cyan),
+                Icon(Icons.cloud_outlined, size: 15, color: Palette.of(context).cyan),
                 SizedBox(width: 8),
-                Text('Folders', style: TextStyle(color: AppColors.muted, fontSize: 12, fontWeight: FontWeight.w600)),
+                Text('Folders', style: TextStyle(color: Palette.of(context).muted, fontSize: 12, fontWeight: FontWeight.w600)),
               ],
             ),
           ),
@@ -315,7 +315,7 @@ class _FolderTree extends StatelessWidget {
                   : null,
               child: Row(
                 children: [
-                  Icon(Icons.folder_outlined, size: 15, color: f.key == selected ? AppColors.cyan : AppColors.dim),
+                  Icon(Icons.folder_outlined, size: 15, color: f.key == selected ? Palette.of(context).cyan : Palette.of(context).dim),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -323,7 +323,7 @@ class _FolderTree extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 13,
-                        color: f.key == selected ? const Color(0xFFCFF4FF) : AppColors.muted,
+                        color: f.key == selected ? Palette.of(context).cyan : Palette.of(context).muted,
                         fontWeight: f.key == selected ? FontWeight.w600 : FontWeight.w400,
                       ),
                     ),
@@ -331,7 +331,7 @@ class _FolderTree extends StatelessWidget {
                   if (f.restricted) const Icon(Icons.lock_outline_rounded, size: 13, semanticLabel: 'Restricted'),
                   if (f.count > 0) ...[
                     const SizedBox(width: 6),
-                    Text('${f.count}', style: monoStyle.copyWith(fontSize: 11)),
+                    Text('${f.count}', style: monoStyle(context).copyWith(fontSize: 11)),
                   ],
                 ],
               ),
@@ -372,12 +372,12 @@ class _DocumentList extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Row(
             children: [
-              Icon(storage.connected ? Icons.cloud_done_outlined : Icons.cloud_off_outlined, size: 18, color: AppColors.cyan),
+              Icon(storage.connected ? Icons.cloud_done_outlined : Icons.cloud_off_outlined, size: 18, color: Palette.of(context).cyan),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   sample ? 'Sample documents' : storage.connected ? 'Drive connected · See file status' : 'Stored in this browser · Export a backup',
-                  style: const TextStyle(color: AppColors.muted, fontSize: 13),
+                  style: TextStyle(color: Palette.of(context).muted, fontSize: 13),
                 ),
               ),
               const SizedBox(width: 10),
@@ -446,8 +446,8 @@ class _DocCard extends StatelessWidget {
               children: [
                 Container(
                   height: 132,
-                  decoration: const BoxDecoration(
-                    color: Color(0x99060A14),
+                  decoration: BoxDecoration(
+                    color: Palette.of(context).background,
                     gradient: RadialGradient(
                       center: Alignment.bottomCenter,
                       radius: 0.9,
@@ -471,14 +471,14 @@ class _DocCard extends StatelessWidget {
                     children: [
                       Text(doc.fileName, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
                       const SizedBox(height: 4),
-                      Text(doc.entity, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                      Text(doc.entity, style: TextStyle(color: Palette.of(context).muted, fontSize: 12)),
                       const SizedBox(height: 10),
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Text('Expires ${doc.expires}', style: const TextStyle(color: AppColors.dim, fontSize: 12)),
+                          Text('Expires ${doc.expires}', style: TextStyle(color: Palette.of(context).dim, fontSize: 12)),
                           StatusChip(tone: toneForStatus(doc.status), label: doc.status == DocStatus.review ? 'Check expiry' : labelForStatus(doc.status)),
                         ],
                       ),
@@ -561,7 +561,7 @@ class _DocRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(doc.fileName, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                      Text('${doc.entity} · Expires ${doc.expires}', overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.dim, fontSize: 12)),
+                      Text('${doc.entity} · Expires ${doc.expires}', overflow: TextOverflow.ellipsis, style: TextStyle(color: Palette.of(context).dim, fontSize: 12)),
                     ],
                   ),
                 ),
@@ -599,8 +599,8 @@ class _DetailPanel extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(width: 82, child: Text(k, style: const TextStyle(color: AppColors.dim, fontSize: 13))),
-              Expanded(child: Text(v, style: mono ? monoStyle.copyWith(color: AppColors.text) : const TextStyle(fontSize: 13))),
+              SizedBox(width: 82, child: Text(k, style: TextStyle(color: Palette.of(context).dim, fontSize: 13))),
+              Expanded(child: Text(v, style: mono ? monoStyle(context).copyWith(color: Palette.of(context).text) : const TextStyle(fontSize: 13))),
             ],
           ),
         );
@@ -608,7 +608,7 @@ class _DetailPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('SELECTED', style: t.labelSmall?.copyWith(color: AppColors.cyan)),
+          Text('SELECTED', style: t.labelSmall?.copyWith(color: Palette.of(context).cyan)),
           const SizedBox(height: 6),
           Text(doc.fileName, style: t.titleLarge),
           const SizedBox(height: 14),
@@ -625,7 +625,7 @@ class _DetailPanel extends StatelessWidget {
               SecondaryButton(label: 'Download', icon: Icons.download_rounded, onPressed: onDownload),
               if (doc.status == DocStatus.verified && doc.driveLink != null)
                 SecondaryButton(label: 'Open in Drive', icon: Icons.open_in_new_rounded, onPressed: onOpen),
-              if (!sample) SecondaryButton(label: 'Remove', icon: Icons.delete_outline_rounded, color: AppColors.red, onPressed: onRemove),
+              if (!sample) SecondaryButton(label: 'Remove', icon: Icons.delete_outline_rounded, color: Palette.of(context).red, onPressed: onRemove),
             ],
           ),
           const SizedBox(height: 16),
@@ -639,15 +639,15 @@ class _DetailPanel extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const IconTile(icon: Icons.history_rounded, size: 30, color: AppColors.cyan),
+                  IconTile(icon: Icons.history_rounded, size: 30, color: Palette.of(context).cyan),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(h.title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                        Text(h.detail, style: (h.detail.startsWith('sha256') ? monoStyle : const TextStyle(fontSize: 12, color: AppColors.dim))),
-                        Text(h.when, style: const TextStyle(fontSize: 11, color: AppColors.dim)),
+                        Text(h.detail, style: (h.detail.startsWith('sha256') ? monoStyle(context) : TextStyle(fontSize: 12, color: Palette.of(context).dim))),
+                        Text(h.when, style: TextStyle(fontSize: 11, color: Palette.of(context).dim)),
                       ],
                     ),
                   ),

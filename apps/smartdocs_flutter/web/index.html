@@ -7,6 +7,8 @@
   <meta name="description" content="RAR SmartDocs — company and personal document vault">
   <meta name="theme-color" content="#060A14">
   <title>RAR SmartDocs</title>
+  <link rel="icon" href="smartdocs-192.png">
+  <link rel="apple-touch-icon" href="smartdocs-192.png">
   <link rel="manifest" href="manifest.json">
   <style>
     html, body { margin: 0; height: 100%; background: #060A14; }
@@ -28,6 +30,11 @@
     .sd-files label:hover { background:#1a2746; }
     .sd-files input { accent-color:#5dd8ff; width:18px; height:18px; flex:none; }
     .sd-summary { display:block; font-size:13px; }
+    .sd-import.light { background:#fff; color:#15213b; border-color:#d8dfed; }
+    .sd-import.light p,.sd-import.light .sd-summary { color:#465775; }
+    .sd-import.light input[type=search] { background:#f2f5fb; color:#15213b; border-color:#abb9d0; }
+    .sd-import.light .sd-files label:hover { background:#ebf0fb; }
+    .sd-import.light button:not([data-import]) { color:#243654; background:#e4ebfa; }
   </style>
 </head>
 <body>

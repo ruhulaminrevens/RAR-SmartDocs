@@ -9,6 +9,12 @@ import 'bridge.dart';
 
 PlatformBridge createPlatformBridge() => WebBridge();
 
+@JS('smartdocsBackup')
+external JSPromise<JSUint8Array?> _backup();
+
+@JS('smartdocsInstall')
+external JSPromise<JSString> _install();
+
 @JS('smartdocsPick')
 external JSPromise<JSArray<_Record>> _pick(JSBoolean folder);
 
@@ -56,11 +62,26 @@ PickedFile _toPicked(_Record r) =>
     PickedFile(name: r.name.toDart, path: r.path.toDart, mime: r.type.toDart, bytes: r.bytes.toDart);
 
 class WebBridge implements PlatformBridge {
+  @override
+  Future<Uint8List?> pickBackup() async => (await _backup().toDart)?.toDart;
+
+  @override
+  Future<String> installApp() async => (await _install().toDart).toDart;
+
   WebBridge() {
+    web.window.addEventListener('storage', ((web.StorageEvent event) {
+      if (event.key == 'smartdocs.cloud.session.v1' || event.key == null) {
+        _sessionChanges.add(null);
+      }
+    }).toJS);
     _onDrop(((JSArray<_Record> records) {
       _drops.add(records.toDart.map(_toPicked).toList());
     }).toJS);
   }
+
+  final _sessionChanges = StreamController<void>.broadcast();
+  @override
+  Stream<void> get sessionChanges => _sessionChanges.stream;
 
   final _drops = StreamController<List<PickedFile>>.broadcast();
 

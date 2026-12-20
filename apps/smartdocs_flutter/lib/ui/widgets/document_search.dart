@@ -46,7 +46,7 @@ class _DocumentSearchState extends State<DocumentSearch> {
     final results = _index.where((hit) => words.every((w) => hit.index.contains(w))).toList();
     return Dialog(
       insetPadding: const EdgeInsets.all(16),
-      backgroundColor: AppColors.panelRaised,
+      backgroundColor: Palette.of(context).panelRaised,
       child: SizedBox(width: 640, height: 470, child: Column(children: [
         Padding(padding: const EdgeInsets.all(12), child: TextField(
           autofocus: true,
@@ -70,7 +70,7 @@ class _DocumentSearchState extends State<DocumentSearch> {
                 final hit = results[i];
                 return ListTile(
                   leading: Icon(hit.review ? Icons.fact_check_outlined : Icons.description_outlined,
-                      color: hit.review ? AppColors.amber : AppColors.cyan),
+                      color: hit.review ? Palette.of(context).amber : Palette.of(context).cyan),
                   title: Text(hit.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                   subtitle: Text(hit.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
                   trailing: Text(hit.review ? 'Review' : 'Vault'),

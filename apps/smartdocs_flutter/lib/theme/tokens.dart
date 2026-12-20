@@ -1,4 +1,4 @@
-import 'package:flutter/painting.dart';
+import 'package:flutter/material.dart';
 
 /// Colour tokens. Palette follows RAR AI Project OS DESIGN_GUIDE.md:
 /// P07 Deep Navy as the base, P02 Electric Purple / Signal Cyan as
@@ -52,4 +52,25 @@ abstract final class Space {
   static const lg = 16.0;
   static const xl = 20.0;
   static const xxl = 28.0;
+}
+
+class Palette {
+  const Palette(this.light);
+  final bool light;
+  static Palette of(BuildContext context) => Palette(Theme.of(context).brightness == Brightness.light);
+  Color get background => light ? const Color(0xFFF2F5FB) : AppColors.background;
+  Color get panel => light ? const Color(0xFFFFFFFF) : AppColors.panel;
+  Color get panelRaised => light ? const Color(0xFFF9FAFF) : AppColors.panelRaised;
+  Color get line => light ? const Color(0xFFD8DFED) : AppColors.line;
+  Color get lineStrong => light ? const Color(0xFFABB9D0) : AppColors.lineStrong;
+  Color get wash => light ? const Color(0xFFEBF0FB) : AppColors.wash;
+  Color get text => light ? const Color(0xFF15213B) : AppColors.text;
+  Color get muted => light ? const Color(0xFF465775) : AppColors.muted;
+  Color get dim => light ? const Color(0xFF536581) : AppColors.dim;
+  Color get cyan => light ? const Color(0xFF006892) : AppColors.cyan;
+  Color get violet => light ? const Color(0xFF6244C4) : AppColors.violet;
+  Color get violetText => light ? const Color(0xFF5735AF) : AppColors.violetText;
+  Color get green => light ? const Color(0xFF00764F) : AppColors.green;
+  Color get amber => light ? const Color(0xFF965305) : AppColors.amber;
+  Color get red => light ? const Color(0xFFBE2440) : AppColors.red;
 }

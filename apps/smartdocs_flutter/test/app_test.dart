@@ -1,4 +1,4 @@
-import 'dart:ui' show Size;
+import 'dart:ui' show Size, Offset;
 
 import 'dart:convert';
 import 'dart:typed_data';
@@ -77,9 +77,11 @@ void main() {
       for (final label in const ['Review queue', 'Vault', 'Sources & storage', 'Members', 'Audit log', 'Command center']) {
         if (narrow) {
           await tester.tap(find.byTooltip('Open menu'));
+          await tester.pump();
           await tester.pump(const Duration(milliseconds: 400));
         }
         await tester.tap(find.text(label).last);
+        await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         expect(tester.takeException(), isNull, reason: '$label at $size');
       }
@@ -105,7 +107,7 @@ void main() {
   });
 
   testWidgets('my vault: empty start, add files, review and file one', (tester) async {
-    final bridge = MemoryBridge();
+    final bridge = MemoryBridge()..writeSetting('workspace.v1', '{"kind":"company","name":"My Company"}');
     await pumpAt(tester, const Size(1440, 1000), demo: false, bridge: bridge);
     expect(find.text('শুরু করুন: আপনার document যোগ করুন'), findsOneWidget);
     expect(find.textContaining('sample data'), findsNothing);
@@ -138,7 +140,11 @@ void main() {
   testWidgets('switching between my vault and demo', (tester) async {
     await pumpAt(tester, const Size(1440, 1000), demo: false);
     expect(find.textContaining('sample data'), findsNothing);
+    await tester.tap(find.byTooltip('Account & workspaces'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds:400));
     await tester.tap(find.text('Demo'));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.textContaining('sample data'), findsOneWidget);
     await tester.tap(find.text('My vault'));
@@ -181,11 +187,21 @@ void main() {
       ..on('POST /rest/v1/rpc/get_mail_settings', []);
     final bridge = MemoryBridge()..pageUrl = 'https://files.example.test/#access_token=AT&expires_in=3600&refresh_token=RT';
     await tester.pumpWidget(SmartDocsApp(
-      bridge: bridge,
+      bridge: bridge, startInDemo: true,
       cloudConfig: const CloudConfig(url: 'https://proj.supabase.test', key: 'sb_publishable_test'),
       cloudTransport: cloud,
     ));
     await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('sample data'),findsNothing);
+    expect(find.text('Demo'),findsNothing);
+    await tester.tap(find.byTooltip('Account & workspaces'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds:400));
+    expect(find.text('Demo'),findsNothing);
+    expect(find.text('Sign out'),findsOneWidget);
+    await tester.tapAt(const Offset(20,200));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds:400));
     await tester.tap(find.text('Sources & storage'));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.text('Email'));
@@ -228,5 +244,63 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Add documents to start searching'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('personal profile, appearance, backup and app on phone', (tester) async {
+    final bridge = MemoryBridge();
+    await pumpAt(tester, const Size(360,820), demo:false,bridge:bridge);
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds:450));
+      expect(tester.takeException(),isNull);
+    }
+    await tap(find.byTooltip('Open menu'));
+    await tap(find.text('Settings'));
+    await tester.enterText(find.byType(TextField).first,'Test Owner');
+    await tap(find.text('Save profile'));
+    expect(bridge.settings.values, contains('Test Owner'));
+    await tap(find.text('Appearance'));
+    for (final label in ['Light','Dark','System default']) {
+      await tap(find.text(label));
+      expect(bridge.settings['theme'],label.split(' ').first.toLowerCase());
+    }
+    await tap(find.text('Backup'));
+    expect(find.text('Restore backup'),findsOneWidget);
+    await tap(find.text('App'));
+    expect(find.text('Install app'),findsOneWidget);
+    await tap(find.text('Workspace'));
+    expect(find.text('Add business'),findsOneWidget);
+  });
+
+  testWidgets('a sign-in link in another tab closes Demo and clears on logout', (tester) async {
+    tester.view.physicalSize = const Size(1440, 920);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final bridge = MemoryBridge();
+    final server = FakeCloud()
+      ..on('GET /rest/v1/workspaces', [])
+      ..on('POST /rest/v1/rpc/is_platform_admin', false);
+    await tester.pumpWidget(SmartDocsApp(bridge:bridge,startInDemo:true,cloudTransport:server,
+      cloudConfig: const CloudConfig(url:'https://proj.supabase.test',key:'test')));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('sample data'),findsOneWidget);
+    bridge.writeSetting('cloud.session.v1',jsonEncode({
+      'userId':'u2','email':'signed@example.test','access':'test','refresh':'test',
+      'expiresAt':DateTime.now().add(const Duration(hours:1)).toIso8601String(),
+    }));
+    bridge.sessionEvents.add(null);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds:400));
+    expect(find.textContaining('sample data'),findsNothing);
+    expect(find.text('Sign in'),findsNothing);
+    expect(find.text('Document workspace'),findsOneWidget);
+    bridge.writeSetting('cloud.session.v1','');
+    bridge.sessionEvents.add(null);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds:400));
+    expect(find.text('Sign in'),findsOneWidget);
+    expect(tester.takeException(),isNull);
   });
 }
