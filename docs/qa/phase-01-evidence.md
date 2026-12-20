@@ -9,6 +9,7 @@ Branch `feat/phase-01-foundation` (stacked on `docs/master-blueprint`). Environm
 | Seat limit, roles, invitations, RLS isolation, audit scope | same (`supabase/tests/foundation.test.sql`) | **PASS** 39/39 |
 | Two users accept the last seat at the same moment | `bash scripts/db-concurrency-test.sh` | **PASS** (second accept blocked on the workspace lock, then refused `seat_limit_reached`; 3 active) |
 | Tests catch a broken seat check | changed `>=` to `>` in the trigger temporarily | 6 tests **FAIL** as expected, change reverted |
+| Secret scan (RAR AI Project OS v3.2.0) | `rar.py --root . scan` | **REVIEWED**: 4 filename-only flags (`.env.example` placeholders, 3 SQL files that mention tokens/auth); no secret values |
 | GitHub Actions CI | `.github/workflows/ci.yml` | runs on the draft PR; see PR checks |
 | Apply on a real Supabase project | — | **NOT_RUN** (needs owner's project; shim used instead) |
 | Supabase Auth sign-in (email/Google/Microsoft) | — | **NOT_RUN** (configured with the first client shell) |
