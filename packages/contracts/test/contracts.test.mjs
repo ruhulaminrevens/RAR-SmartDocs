@@ -10,9 +10,8 @@ const sql = readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort()
 test('seat limits match the database migration', () => {
   assert.equal(seatLimit('personal'), 10);
   assert.equal(seatLimit('company'), 10);
-  const change = readFileSync(new URL('../../../scripts/ten_seats.sql', import.meta.url), 'utf8');
-  assert.match(change, /check \(seat_limit = 10\)/);
-  assert.match(change, /seat_limit set default 10/);
+  assert.match(sql, /check \(seat_limit = 10\)/);
+  assert.match(sql, /seat_limit set default 10/);
 });
 
 test('roles match the database check constraint', () => {

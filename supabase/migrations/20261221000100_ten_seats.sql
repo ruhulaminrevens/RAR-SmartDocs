@@ -1,5 +1,7 @@
--- PostgreSQL 15+ compatible. Preserve column identity, locks, grants and RLS.
--- Run in a transaction. A short lock timeout prevents queueing behind users.
+-- Every workspace, personal or company, holds up to ten active members,
+-- owner included. seat_limit was a generated column (personal 3, company 10);
+-- it becomes a plain column fixed at 10 so enforcement stays in one place.
+-- Short lock timeout: fail fast instead of queueing behind live sessions.
 set local lock_timeout = '4s';
 alter table public.workspaces alter column seat_limit drop expression;
 alter table public.workspaces alter column seat_limit set default 10;
