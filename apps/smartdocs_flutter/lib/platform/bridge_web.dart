@@ -9,6 +9,12 @@ import 'bridge.dart';
 
 PlatformBridge createPlatformBridge() => WebBridge();
 
+@JS('smartdocsBackup')
+external JSPromise<JSUint8Array?> _backup();
+
+@JS('smartdocsInstall')
+external JSPromise<JSString> _install();
+
 @JS('smartdocsPick')
 external JSPromise<JSArray<_Record>> _pick(JSBoolean folder);
 
@@ -56,6 +62,12 @@ PickedFile _toPicked(_Record r) =>
     PickedFile(name: r.name.toDart, path: r.path.toDart, mime: r.type.toDart, bytes: r.bytes.toDart);
 
 class WebBridge implements PlatformBridge {
+  @override
+  Future<Uint8List?> pickBackup() async => (await _backup().toDart)?.toDart;
+
+  @override
+  Future<String> installApp() async => (await _install().toDart).toDart;
+
   WebBridge() {
     _onDrop(((JSArray<_Record> records) {
       _drops.add(records.toDart.map(_toPicked).toList());

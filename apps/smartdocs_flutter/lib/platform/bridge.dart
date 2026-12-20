@@ -34,6 +34,9 @@ abstract class PlatformBridge {
   /// returns every image and PDF inside it, sub-folders included.
   Future<List<PickedFile>> pickFiles({bool folder = false});
 
+  Future<Uint8List?> pickBackup();
+  Future<String> installApp();
+
   /// Files dropped onto the window.
   Stream<List<PickedFile>> get drops;
 

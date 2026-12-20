@@ -234,6 +234,7 @@ class CloudAccount extends ChangeNotifier {
   bool get enabled => _config.enabled;
   bool get busy => _busy;
   String? get lastError => _lastError;
+  String? get userId => _session?.userId;
   String? get email => _session?.email;
   String? get linkSentTo => _linkSentTo;
   bool get hasPendingInvite => _pendingInvite != null;
@@ -842,7 +843,7 @@ class CloudAccount extends ChangeNotifier {
       message = ((reply.json as Map)['message'] as String?) ?? '';
     } catch (_) {}
     return switch (message) {
-      'seat_limit_reached' => 'Owner সহ সর্বোচ্চ ১০ জন যুক্ত করা যায়।',
+      'seat_limit_reached' => 'আর জায়গা নেই। Owner সহ সর্বোচ্চ ১০ জন যুক্ত করা যায়।',
       'forbidden' => 'এই কাজের অনুমতি আপনার role-এ নেই।',
       'invalid_role' => 'এই role দেওয়া যায় না।',
       'invitation_invalid' => 'Invite link আর কাজ করে না (বাতিল বা আগেই ব্যবহার হয়েছে)।',

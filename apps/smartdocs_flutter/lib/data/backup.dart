@@ -1,0 +1,108 @@
+part of 'local_vault.dart';
+
+const _limit = 128 * 1024 * 1024;
+const _metadataLimit = 8 * 1024 * 1024;
+
+/// Length-prefixed JSON followed by original bytes. No archive paths, executable
+/// links, session credentials or provider state are imported from backups.
+extension VaultBackup on LiveRepository {
+  Future<String?> backup() async {
+    if (_busy != null) return 'Please finish the current operation.';
+    final docs = _docs.where((d) => d.decision != Decision.rejected).toList();
+    if (docs.isEmpty) return 'No documents to back up.';
+    _setBusy('Preparing backup…');
+    try {
+      final header = utf8.encode(jsonEncode({
+        'format': 'SmartDocs/1', 'kind': _wsKind, 'name': _wsName,
+        'files': [for (final d in docs) d.toJson()
+          ..removeWhere((k, _) => k.startsWith('cloud') || k == 'history' || k == 'path')]
+      }));
+      final data = BytesBuilder(copy: false);
+      data.add((ByteData(4)..setUint32(0, header.length)).buffer.asUint8List());
+      data.add(header);
+      if (header.length > _metadataLimit || docs.length > 5000 ||
+          docs.fold<int>(data.length, (n, d) => n + d.size) > _limit) {
+        return 'Backup exceeds 128 MiB or the metadata limit. Export smaller ZIP selections.';
+      }
+      for (final d in docs) {
+        final bytes = await bridge.loadOriginal(_blob(d.id));
+        if (bytes == null || bytes.length != d.size || sha256.convert(bytes).toString() != d.id) {
+          return 'Missing or damaged original. No incomplete backup was saved.';
+        }
+        data.add(bytes);
+      }
+      bridge.download('SmartDocs-${_safeSegment(_wsName)}-${_clock().millisecondsSinceEpoch}.smartdocs',
+        data.takeBytes(), 'application/octet-stream');
+      return 'Backup prepared · ${docs.length} files. Keep this unencrypted file private.';
+    } finally {
+      _setBusy(null);
+    }
+  }
+
+  Future<String?> restore(Future<bool> Function(String, int) confirm) async {
+    if (_busy != null) return 'Please finish the current operation.';
+    _setBusy('Checking backup…');
+    try {
+      final data = await bridge.pickBackup();
+      if (data == null) return null;
+      if (data.length < 5 || data.length > _limit) throw const FormatException();
+      final length = ByteData.sublistView(data).getUint32(0);
+      if (length > _metadataLimit || length + 4 > data.length) throw const FormatException();
+      var offset = 4 + length;
+      final header = jsonDecode(utf8.decode(data.sublist(4, offset))) as Map;
+      if (header['format'] != 'SmartDocs/1') throw const FormatException();
+      if (header['kind'] != _wsKind) return 'Select a matching Personal or Business vault before restoring.';
+      final files = header['files'] as List;
+      if (files.isEmpty || files.length > 5000) throw const FormatException();
+      final pending = <LocalDoc, Uint8List>{};
+      final seen = _docs.map((d) => d.id).toSet();
+      for (final file in files) {
+        final d = LocalDoc.fromJson(file as Map<String, dynamic>);
+        if (d.size < 1 || d.size > 50 * 1024 * 1024 || offset + d.size > data.length ||
+            d.originalName.length > 512 || d.originalName.isEmpty ||
+            RegExp(r'[/\\\x00-\x1f]').hasMatch(d.originalName) ||
+            !RegExp(r'\.(pdf|png|jpe?g|webp|gif|bmp|tiff?|hei[cf]|vcf)$',caseSensitive:false).hasMatch(d.originalName) ||
+            !RegExp(r'^(application/(pdf|octet-stream)|image/(jpeg|png|webp|gif|bmp|tiff|heic|heif)|text/(x-)?vcard)$').hasMatch(d.mime) ||
+            !categories.any((c) => c.code == d.categoryCode) ||
+            (d.year != null && !RegExp(r'^[0-9]{4}$').hasMatch(d.year!)) ||
+            d.confidence < 0 || d.confidence > 100 || d.text.length > 4000 ||
+            d.decision == Decision.rejected) throw const FormatException();
+        final bytes = Uint8List.sublistView(data, offset, offset + d.size);
+        offset += d.size;
+        if (sha256.convert(bytes).toString() != d.id) throw const FormatException();
+        if (seen.add(d.id)) {
+          d.cloudId = d.cloudLink = d.cloudError = null;
+          d.cloudVerified = false;
+          d.history.clear();
+          d.log('Restored', 'Local copy · SHA-256 checked', _clock());
+          d.newName = _name(d, _cat(d));
+          pending[d] = bytes;
+        }
+      }
+      if (offset != data.length) throw const FormatException();
+      if (pending.isEmpty) return 'All files already present. No changes.';
+      if (!await confirm(header['name'] as String, pending.length)) return null;
+      final saved = <String>[];
+      try {
+        for (final e in pending.entries) {
+          await bridge.saveOriginal(_blob(e.key.id), e.value);
+          saved.add(e.key.id);
+        }
+        _docs.addAll(pending.keys);
+        _save();
+        _token = null;
+      } catch (_) {
+        _docs.removeWhere(pending.containsKey);
+        for (final id in saved) {
+          await bridge.deleteOriginal(_blob(id));
+        }
+        return 'Restore failed. Check browser storage.';
+      }
+      return 'Restored ${pending.length} · skipped ${files.length - pending.length}. Reconnect Drive after review.';
+    } catch (_) {
+      return 'Invalid or damaged backup. No documents imported.';
+    } finally {
+      _setBusy(null);
+    }
+  }
+}

@@ -6,12 +6,40 @@
 (function () {
   'use strict';
 
-  const ACCEPT = /^(image\/(jpeg|png|webp|gif|bmp|tiff|heic|heif)|application\/pdf)$/i;
+  let installEvent;
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    installEvent = event;
+  });
+  window.smartdocsInstall = async () => {
+    if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) return 'Running as installed app';
+    if (!installEvent) return 'Chrome or Edge menu → Install app. On iPhone use Share → Add to Home Screen.';
+    const prompt = installEvent;
+    installEvent = null;
+    await prompt.prompt();
+    return (await prompt.userChoice).outcome === 'accepted' ? 'Installation requested' : 'Install cancelled';
+  };
+  window.smartdocsBackup = () => new Promise((resolve, reject) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.smartdocs';
+    input.oncancel = () => resolve(null);
+    input.onchange = async () => {
+      const file = input.files[0];
+      if (!file) return resolve(null);
+      if (file.size > 128 * 1024 * 1024) return reject(new Error('Backup too large'));
+      try { resolve(new Uint8Array(await file.arrayBuffer())); } catch (error) { reject(error); }
+    };
+    input.click();
+  });
+
+  const ACCEPT = /^(image\/(jpeg|png|webp|gif|bmp|tiff|heic|heif)|application\/pdf|text\/vcard)$/i;
   const EXT = /\.(jpe?g|png|webp|gif|bmp|tiff?|heic|heif|pdf)$/i;
   const MAX_BYTES = 50 * 1024 * 1024;
   const base = (p) => new URL(p, document.baseURI).href;
 
   function mimeOf(file) {
+    if (/\.vcf$/i.test(file.name)) return 'text/vcard';
     if (file.type && file.type !== 'application/octet-stream') return file.type;
     const n = file.name.toLowerCase();
     if (n.endsWith('.pdf')) return 'application/pdf';
@@ -140,7 +168,7 @@
       if (folder) {
         input.webkitdirectory = true;
       } else {
-        input.accept = 'image/*,application/pdf,.pdf';
+        input.accept = 'image/*,application/pdf,.pdf,.vcf,text/vcard';
       }
       input.style.display = 'none';
       let done = false;

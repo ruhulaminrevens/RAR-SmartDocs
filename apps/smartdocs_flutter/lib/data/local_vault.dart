@@ -17,6 +17,9 @@ import '../platform/bridge.dart';
 import 'models.dart';
 import 'repository.dart';
 
+part 'spaces.dart';
+part 'backup.dart';
+
 class LocalDoc {
   LocalDoc({
     required this.id,
@@ -134,6 +137,7 @@ String formatSize(int bytes) {
 
 class LiveRepository extends DocumentRepository {
   LiveRepository(this.bridge, {DateTime Function()? clock}) : _clock = clock ?? DateTime.now {
+    _space = bridge.readSetting(_selectionKey) ?? 'home';
     _load();
     _drops = bridge.drops.listen((files) async {
       if (!allowDrops) {
@@ -149,26 +153,37 @@ class LiveRepository extends DocumentRepository {
     });
   }
 
+  LiveRepository._target(this.bridge, this._clock, this._actor, this._space) {
+    _load();
+  }
+
+  String _actor = 'guest';
+  String _space = 'home';
+  String _prefixFor(String id) => _actor == 'guest' && id == 'home' ? '' : 'v2.$_actor.$id.';
+  String get _prefix => _prefixFor(_space);
+  String _blob(String id) => '$_prefix$id';
+  void _changed() => notifyListeners();
+
   bool allowDrops = true;
-  late final StreamSubscription<List<PickedFile>> _drops;
+  StreamSubscription<List<PickedFile>>? _drops;
 
   @override
   void dispose() {
-    _drops.cancel();
+    _drops?.cancel();
     super.dispose();
   }
 
   final PlatformBridge bridge;
   final DateTime Function() _clock;
 
-  static const _docsKey = 'vault.v1';
-  static const _wsKey = 'workspace.v1';
-  static const _dupKey = 'duplicates.v1';
+  String get _docsKey => '${_prefix}vault.v1';
+  String get _wsKey => '${_prefix}workspace.v1';
+  String get _dupKey => '${_prefix}duplicates.v1';
 
   final List<LocalDoc> _docs = [];
   final Set<String> _decidedThisSession = {};
-  String _wsName = 'My Company';
-  String _wsKind = 'company';
+  late String _wsName;
+  late String _wsKind;
   int _duplicates = 0;
   int _duplicateBytes = 0;
   String? _busy;
@@ -177,12 +192,9 @@ class LiveRepository extends DocumentRepository {
   // ---- persistence --------------------------------------------------------
 
   void _load() {
-    final ws = bridge.readSetting(_wsKey);
-    if (ws != null) {
-      final m = jsonDecode(ws) as Map<String, dynamic>;
-      _wsName = (m['name'] as String?) ?? _wsName;
-      _wsKind = (m['kind'] as String?) ?? _wsKind;
-    }
+    final current = _readSpace(_space);
+    _wsKind = current.kind;
+    _wsName = current.name;
     final dup = bridge.readSetting(_dupKey);
     if (dup != null) {
       final m = jsonDecode(dup) as Map<String, dynamic>;
@@ -198,8 +210,11 @@ class LiveRepository extends DocumentRepository {
   }
 
   void _save() {
-    bridge.writeSetting(_docsKey, jsonEncode([for (final d in _docs) d.toJson()]));
+    if (bridge.readSetting(_wsKey) == null) {
+      bridge.writeSetting(_wsKey, jsonEncode({'name': _wsName, 'kind': _wsKind}));
+    }
     bridge.writeSetting(_dupKey, jsonEncode({'count': _duplicates, 'bytes': _duplicateBytes}));
+    bridge.writeSetting(_docsKey, jsonEncode([for (final d in _docs) d.toJson()]));
   }
 
   void setWorkspace({required String name, required String kind}) {
@@ -223,7 +238,7 @@ class LiveRepository extends DocumentRepository {
         name: _wsName,
         kind: _wsKind,
         activeSeats: 1,
-        seatLimit: _wsKind == 'personal' ? 3 : 10,
+        seatLimit: 10,
       );
 
   @override
@@ -489,7 +504,7 @@ class LiveRepository extends DocumentRepository {
   }
 
   @override
-  Future<Uint8List?> preview(String id) => bridge.loadOriginal(id);
+  Future<Uint8List?> preview(String id) async => _find(id) == null ? null : bridge.loadOriginal(_blob(id));
 
   // ---- actions ------------------------------------------------------------
 
@@ -500,13 +515,16 @@ class LiveRepository extends DocumentRepository {
 
   @override
   Future<String?> addFiles({bool folder = false}) async {
+    final scope = _prefix;
     final picked = await bridge.pickFiles(folder: folder);
+    if (scope != _prefix || !allowDrops) return 'Workspace changed. Pick the files again.';
     if (picked.isEmpty) return folder ? 'এই folder-এ কোনো ছবি বা PDF পাওয়া যায়নি।' : null;
     return addPicked(picked);
   }
 
   /// Reads, de-duplicates, classifies and files each picked file.
-  Future<String?> addPicked(List<PickedFile> files) async {
+  Future<String?> addPicked(List<PickedFile> files, {String? extracted}) async {
+    final routed = <String, String>{};
     if (_busy != null) return 'আগের file-গুলো এখনো process হচ্ছে, একটু পরে চেষ্টা করুন।';
     var added = 0, auto = 0, review = 0, dup = 0;
     final rejected = {for (final d in _docs) if (d.decision == Decision.rejected) d.id};
@@ -522,14 +540,26 @@ class LiveRepository extends DocumentRepository {
           _duplicateBytes += f.bytes.length;
           continue;
         }
-        await bridge.saveOriginal(id, f.bytes);
+
         var text = '';
         String? readError;
         try {
-          text = await bridge.extractText(f);
+          text = extracted ?? await bridge.extractText(f);
         } catch (e) {
           readError = '$e'.replaceFirst('Bad state: ', '');
         }
+        final destination = _businessRoute(f, text);
+        if (destination != null) {
+          final target = LiveRepository._target(bridge, _clock, _actor, destination.id);
+          try {
+            await target.addPicked([f], extracted: text);
+            routed[destination.id] = destination.name;
+          } finally {
+            target.dispose();
+          }
+          continue;
+        }
+        await bridge.saveOriginal(_blob(id), f.bytes);
         final now = _clock();
         final c = classify(fileName: f.name, text: text, categories: categories, now: now);
         final whatsapp = looksLikeWhatsApp(f.name, f.path);
@@ -569,7 +599,7 @@ class LiveRepository extends DocumentRepository {
           _save();
         } catch (_) {
           _docs.remove(doc);
-          await bridge.deleteOriginal(id);
+          await bridge.deleteOriginal(_blob(id));
           rethrow;
         }
         added++;
@@ -578,8 +608,10 @@ class LiveRepository extends DocumentRepository {
     } finally {
       _setBusy(null);
     }
+    if (routed.length == 1 && added == 0 && dup == 0) switchSpace(routed.keys.single);
     if (_token != null && auto > 0) await syncToCloud();
     final parts = <String>[
+      if (routed.isNotEmpty) 'Business → ${routed.values.join(", ")} · Open from your profile',
       if (added > 0) '$addedটা file যোগ হয়েছে',
       if (auto > 0) '$autoটা নিজে থেকে ঠিক জায়গায় গেছে',
       if (review > 0) '$reviewটা Review-এ আপনার জন্য অপেক্ষা করছে',
@@ -631,7 +663,7 @@ class LiveRepository extends DocumentRepository {
     d.decision = Decision.rejected;
     d.log('Rejected', 'Not added to the vault', _clock());
     _decidedThisSession.add(id);
-    await bridge.deleteOriginal(id);
+    await bridge.deleteOriginal(_blob(id));
     _save();
     notifyListeners();
     return 'Vault-এ রাখা হয়নি। আপনার computer-এ আসল file যেমন ছিল তেমনই আছে।';
@@ -641,7 +673,7 @@ class LiveRepository extends DocumentRepository {
   Future<String?> downloadOriginal(String id) async {
     final d = _find(id);
     if (d == null) return null;
-    final bytes = await bridge.loadOriginal(id);
+    final bytes = await bridge.loadOriginal(_blob(id));
     if (bytes == null) return 'এই browser-এ file-টা আর নেই। Drive থেকে খুলুন।';
     bridge.download(d.newName, bytes, d.mime);
     return null;
@@ -660,7 +692,7 @@ class LiveRepository extends DocumentRepository {
     final d = _find(id);
     if (d == null) return null;
     _docs.remove(d);
-    await bridge.deleteOriginal(id);
+    await bridge.deleteOriginal(_blob(id));
     _save();
     notifyListeners();
     return d.cloudId == null
@@ -688,7 +720,7 @@ class LiveRepository extends DocumentRepository {
       final used = <String>{};
       var missing = 0;
       for (final d in filed) {
-        final bytes = await bridge.loadOriginal(d.id);
+        final bytes = await bridge.loadOriginal(_blob(d.id));
         if (bytes == null) {
           missing++;
           continue;
@@ -772,7 +804,7 @@ class LiveRepository extends DocumentRepository {
   }
 
   Future<bool> _upload(LocalDoc d, {bool notify = true}) async {
-    final bytes = await bridge.loadOriginal(d.id);
+    final bytes = await bridge.loadOriginal(_blob(d.id));
     if (bytes == null) {
       d.cloudError = 'original not on this device';
       _save();

@@ -105,7 +105,7 @@ void main() {
   });
 
   testWidgets('my vault: empty start, add files, review and file one', (tester) async {
-    final bridge = MemoryBridge();
+    final bridge = MemoryBridge()..writeSetting('workspace.v1', '{"kind":"company","name":"My Company"}');
     await pumpAt(tester, const Size(1440, 1000), demo: false, bridge: bridge);
     expect(find.text('শুরু করুন: আপনার document যোগ করুন'), findsOneWidget);
     expect(find.textContaining('sample data'), findsNothing);

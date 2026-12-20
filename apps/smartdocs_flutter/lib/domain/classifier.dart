@@ -63,6 +63,9 @@ Classification classify({
   required List<DocCategory> categories,
   DateTime? now,
 }) {
+  if (fileName.toLowerCase().endsWith('.vcf')) {
+    return Classification(category: categoryByCode(categories, 'visiting-card'), confidence: 98);
+  }
   final today = now ?? DateTime.now();
   final name = normalizeText(fileName.replaceAll(RegExp(r'\.[A-Za-z0-9]{2,5}$'), ''));
   final body = normalizeText(text.length > 20000 ? text.substring(0, 20000) : text);

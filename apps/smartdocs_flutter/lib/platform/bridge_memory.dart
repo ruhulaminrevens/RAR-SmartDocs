@@ -19,6 +19,14 @@ class MemoryBridge implements PlatformBridge {
   List<PickedFile> nextPick = const [];
   final _drops = StreamController<List<PickedFile>>.broadcast();
 
+  Uint8List? backupInput;
+
+  @override
+  Future<Uint8List?> pickBackup() async => backupInput;
+
+  @override
+  Future<String> installApp() async => 'Use browser install';
+
   void drop(List<PickedFile> files) => _drops.add(files);
 
   @override
