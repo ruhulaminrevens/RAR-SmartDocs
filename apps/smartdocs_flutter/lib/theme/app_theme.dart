@@ -55,6 +55,15 @@ ThemeData buildAppTheme() {
     ),
     dividerColor: AppColors.line,
     iconTheme: const IconThemeData(color: AppColors.muted, size: 20),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: AppColors.panelRaised,
+      contentTextStyle: const TextStyle(color: AppColors.text, fontSize: 14, fontFamilyFallback: AppFonts.fallback),
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: AppColors.lineStrong),
+      ),
+    ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: const Color(0x99060A14),

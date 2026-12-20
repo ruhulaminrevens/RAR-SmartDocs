@@ -6,7 +6,7 @@ registry's `integrity` value on 2026-12-20.
 
 | Path | Package | Version | License |
 |---|---|---|---|
-| pdfjs/ | pdfjs-dist (build/pdf.min.mjs, build/pdf.worker.min.mjs) | 6.5.438 | Apache-2.0 |
+| pdfjs/ | pdfjs-dist (build/pdf.min.mjs, build/pdf.worker.min.mjs, renamed to .js so every static host serves them as JavaScript) | 6.5.438 | Apache-2.0 |
 | tesseract/*.js | tesseract.js (dist/) | 7.0.0 | Apache-2.0 |
 | tesseract/core/ | tesseract.js-core (LSTM builds only) | 7.0.0 | Apache-2.0 |
 | tesseract/lang/eng.traineddata.gz | @tesseract.js-data/eng (4.0.0_best_int) | 1.0.0 | Apache-2.0 |

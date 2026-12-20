@@ -112,8 +112,8 @@
   let pdfjs = null;
   async function loadPdfJs() {
     if (!pdfjs) {
-      pdfjs = await import(base('vendor/pdfjs/pdf.min.mjs'));
-      pdfjs.GlobalWorkerOptions.workerSrc = base('vendor/pdfjs/pdf.worker.min.mjs');
+      pdfjs = await import(base('vendor/pdfjs/pdf.min.js'));
+      pdfjs.GlobalWorkerOptions.workerSrc = base('vendor/pdfjs/pdf.worker.min.js');
     }
     return pdfjs;
   }
