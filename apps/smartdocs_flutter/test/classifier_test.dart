@@ -96,4 +96,15 @@ void main() {
     expect(parseFirstDate('2027.01.05'), DateTime(2027, 1, 5));
     expect(parseFirstDate('31/02/2026'), isNull);
   });
+
+  test('business includes personal codes and vCard plus sensitive personal documents', () {
+    expect(companyCategories.map((c)=>c.code), containsAll(personalCategories.map((c)=>c.code)));
+    for (final pair in {'id.vcf':'visiting-card','passport.pdf':'passport','জন্ম নিবন্ধন.pdf':'birth',
+        'marriage_certificate.jpg':'marriage','dolil.pdf':'deed','visa.pdf':'visa','air_ticket.pdf':'ticket',
+        'TIN_certificate.pdf':'tin','electric_bill.pdf':'receipts'}.entries) {
+      final result = classify(fileName:pair.key,categories:personalCategories);
+      expect(result.category.code,pair.value, reason:pair.key);
+      if (result.category.restricted) expect(shouldAutoFile(result),isFalse);
+    }
+  });
 }

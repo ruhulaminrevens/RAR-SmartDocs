@@ -325,7 +325,8 @@ class _Viewer extends StatelessWidget {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 420),
                 child: repository.isSample
-                    ? AspectRatio(aspectRatio: 3 / 4, child: _DocumentMock(item: item))
+                    ? FittedBox(fit: BoxFit.scaleDown, child: SizedBox(
+                        width: 420, height: 560, child: _DocumentMock(item: item)))
                     : _RealPreview(item: item, repository: repository),
               ),
             ),

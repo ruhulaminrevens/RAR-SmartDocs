@@ -547,6 +547,7 @@ class _Welcome extends StatelessWidget {
         Text('Before you import', style: t.titleLarge),
         const SizedBox(height: 12),
         for (final tip in [
+          (Icons.switch_account_outlined, 'Separate vaults', 'Guest ও signed-in vault আলাদা। আগের browser files পেতে sign out করুন। Backup নিয়ে নিজের account-এ restore করা যায়।'),
           (Icons.verified_user_outlined, 'Originals stay untouched', 'এই browser-এ কপি থাকবে। Browser data মুছলে কপি হারাতে পারেন।'),
           (Icons.chat_bubble_outline_rounded, 'WhatsApp attachments', 'প্রথমে ছবিটি বা PDF ডাউনলোড করুন। তারপর Add documents থেকে বেছে নিন।'),
           (Icons.cloud_outlined, 'Back up your vault', 'Use Export ZIP for a local backup. Check Drive availability under Sources & storage.'),

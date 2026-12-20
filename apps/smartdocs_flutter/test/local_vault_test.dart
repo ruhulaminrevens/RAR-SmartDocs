@@ -255,4 +255,18 @@ void main() {
     expect(await r.restore((_,n) async => true),contains('damaged'));
     expect(r.waitingCount,1);
   });
+
+  test('BIN opens a reusable business space without converting Personal', () async {
+    final r = LiveRepository(MemoryBridge());
+    final source = file('BIN_certificate.pdf','bin');
+    await r.addPicked([source]);
+    expect(r.workspace.kind,'company');
+    expect(r.documents().single.docType,'BIN (VAT)');
+    r.switchSpace('home');
+    expect(r.workspace.kind,'personal');
+    expect(r.documents(),isEmpty);
+    await r.addPicked([source]);
+    expect(r.spaces.length,2);
+    expect(r.documents(),hasLength(1));
+  });
 }
