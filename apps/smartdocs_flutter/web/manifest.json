@@ -1,0 +1,12 @@
+{
+  "name": "RAR SmartDocs",
+  "short_name": "SmartDocs",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#060A14",
+  "theme_color": "#060A14",
+  "description": "Company and personal document vault",
+  "orientation": "any",
+  "prefer_related_applications": false,
+  "icons": []
+}

@@ -24,13 +24,13 @@ Date: 2026-12-20. This is the initial documentation checkpoint, not a software r
 | Entities/categories/grants, documents, API | NOT_STARTED | S300 continuation, S320, S330 |
 | Cloud storage | NOT_STARTED | S400 series |
 | Android/WhatsApp | NOT_STARTED | S500 series |
-| Web dashboard | NOT_STARTED | S600 series |
+| Web app shell (Flutter) | Command center, Review, Vault on sample data; CI analyze/test/build | apps/smartdocs_flutter, docs/adr/0004-web-app-shell.md |
 | Pilot/release/production | NOT_STARTED | S700 series |
 
 Phase 01 (2026-12-20, branch feat/phase-01-foundation): first SQL migration and shared contracts exist and pass local tests. No migration has been applied to a real Supabase project. No native scan, cloud upload, live API, installer, APK or deployment has been performed. Diagrams and schema are conceptual pending implementation review; do not report as runtime PASS.
 
 ## Active task
-Phase 01 under owner review (PR for feat/phase-01-foundation). Owner decisions open: Project OS adopt apply (ADR 0002), Flutter web vs React (ADR-012), Apple Developer Program for iOS/macOS distribution (ADR-011), which Supabase project to use for the first real migration.
+Phase 01 merged (PR #1, #2). Web app shell in progress on feat/web-app-shell; mobile apps later by owner decision. Owner decisions open: Project OS adopt apply (ADR 0002), Flutter web vs React (ADR-012), Apple Developer Program for iOS/macOS distribution (ADR-011), which Supabase project to use for the first real migration.
 
 Next safe task after approval: S300 continuation (entities, categories, access grants seeded from packages/contracts/templates), then S100 local domain + SQLite.
 

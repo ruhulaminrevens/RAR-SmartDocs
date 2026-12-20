@@ -36,3 +36,32 @@ jobs:
         run: bash scripts/db-test.sh
       - name: Concurrent last-seat test
         run: bash scripts/db-concurrency-test.sh
+
+  web-app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/smartdocs_flutter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Toolchain version
+        run: flutter --version
+      - name: Dependencies
+        run: flutter pub get
+      - name: Analyze (warnings and errors fail; style infos are reported)
+        run: flutter analyze --no-fatal-infos
+      - name: Widget and unit tests
+        run: flutter test
+      - name: Build web
+        run: flutter build web --release --no-web-resources-cdn
+      - name: Upload web build
+        uses: actions/upload-artifact@v4
+        with:
+          name: smartdocs-web
+          path: apps/smartdocs_flutter/build/web
+          retention-days: 14
