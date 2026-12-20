@@ -21,6 +21,9 @@ external JSPromise<JSString> _pdfText(JSUint8Array bytes);
 @JS('smartdocsOcr')
 external JSPromise<JSString> _ocr(JSUint8Array bytes, JSString type);
 
+@JS('smartdocsLandingUrl')
+external JSString? get _landingUrl;
+
 @JS('smartdocsLastTextError')
 external JSString? get _lastTextError;
 
@@ -108,11 +111,18 @@ class WebBridge implements PlatformBridge {
   @override
   void openLink(String url) => web.window.open(url, '_blank', 'noopener');
 
+  bool _landingRead = false;
+
+  /// The address the page was opened with (saved before Flutter started,
+  /// since its router rewrites the part after "#"), until the app tidies it.
   @override
-  String get pageUrl => web.window.location.href;
+  String get pageUrl => (!_landingRead ? _landingUrl?.toDart : null) ?? web.window.location.href;
 
   @override
-  void replacePageUrl(String url) => web.window.history.replaceState(null, '', url);
+  void replacePageUrl(String url) {
+    _landingRead = true;
+    web.window.history.replaceState(null, '', url);
+  }
 
   @override
   String get driveClientId => _clientId;

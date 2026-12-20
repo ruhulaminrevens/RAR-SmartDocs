@@ -17,6 +17,17 @@
 <body>
   <div id="boot">RAR SmartDocs লোড হচ্ছে…</div>
   <script>
+    // Keep the address the page was opened with. Sign-in links put the
+    // session after "#", and Flutter's router rewrites "#" as soon as it
+    // starts, so the app reads this copy instead. The tokens and invite code
+    // leave the address bar straight away.
+    (function () {
+      window.smartdocsLandingUrl = location.href;
+      if (/(^#|&)(access_token|error_description|error_code)=/.test(location.hash) ||
+          /[?&]invite=/.test(location.search)) {
+        history.replaceState(null, "", location.origin + location.pathname);
+      }
+    })();
     window.addEventListener("flutter-first-frame", function () {
       var b = document.getElementById("boot");
       if (b) b.remove();
