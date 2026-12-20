@@ -43,6 +43,8 @@ jobs:
           REPO: ${{ github.repository }}
           SOURCE_SHA: ${{ github.sha }}
         run: |
+          # New bridge code reaches browsers on the next load, not after the cache expires.
+          sed -i "s#smartdocs_bridge.js\"#smartdocs_bridge.js?v=${SOURCE_SHA}\"#" index.html
           touch .nojekyll
           # Keep the custom domain: a force-push without CNAME would remove it.
           echo "files.freebangla.com" > CNAME

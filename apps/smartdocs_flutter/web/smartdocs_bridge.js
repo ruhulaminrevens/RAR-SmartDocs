@@ -130,9 +130,11 @@
         text += content.items.map((it) => it.str || '').join(' ') + '\n';
       }
       await doc.destroy();
+      window.smartdocsLastTextError = '';
       return text;
     } catch (err) {
       console.warn('SmartDocs: PDF text extraction failed', err);
+      window.smartdocsLastTextError = 'PDF: ' + String((err && err.message) || err).slice(0, 200);
       return '';
     }
   };
@@ -161,9 +163,11 @@
       }
       const blob = new Blob([bytes], { type: type || 'image/jpeg' });
       const result = await ocrWorker.recognize(blob);
+      window.smartdocsLastTextError = '';
       return (result && result.data && result.data.text) || '';
     } catch (err) {
       console.warn('SmartDocs: OCR failed', err);
+      window.smartdocsLastTextError = 'OCR: ' + String((err && err.message) || err).slice(0, 200);
       return '';
     }
   };

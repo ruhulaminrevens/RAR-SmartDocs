@@ -398,6 +398,7 @@ class LiveRepository extends DocumentRepository {
       categoryCode: c.code,
       mime: d.mime,
       textSnippet: d.text.length > 600 ? '${d.text.substring(0, 600)}…' : d.text,
+      readNote: d.history.where((h) => h['title'] == 'Text could not be read').map((h) => h['detail'] ?? '').firstOrNull,
       decision: d.decision,
     );
   }
@@ -498,10 +499,11 @@ class LiveRepository extends DocumentRepository {
         }
         await bridge.saveOriginal(id, f.bytes);
         var text = '';
+        String? readError;
         try {
           text = await bridge.extractText(f);
-        } catch (_) {
-          text = '';
+        } catch (e) {
+          readError = '$e'.replaceFirst('Bad state: ', '');
         }
         final now = _clock();
         final c = classify(fileName: f.name, text: text, categories: categories, now: now);
@@ -525,6 +527,7 @@ class LiveRepository extends DocumentRepository {
         );
         doc.newName = _name(doc, c.category);
         doc.log('Added', f.path, now);
+        if (readError != null) doc.log('Text could not be read', readError, now);
         if (doc.autoFiled) {
           doc.log('Auto-filed by rule', '${c.category.en} · ${c.confidence}% sure', now);
           auto++;

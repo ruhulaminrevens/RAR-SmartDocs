@@ -725,7 +725,11 @@ class _RealPreview extends StatelessWidget {
           ]),
           const SizedBox(height: 12),
           Text(
-            text.isEmpty ? 'এই PDF-এ পড়ার মতো text নেই (হয়তো scan করা ছবি)। নাম দেখে category ধরা হয়েছে।' : text,
+            text.isNotEmpty
+                ? text
+                : item.readNote != null
+                    ? 'এই PDF-এর লেখা পড়া যায়নি (${item.readNote})। নাম দেখে category ধরা হয়েছে।'
+                    : 'এই PDF-এ পড়ার মতো text নেই (হয়তো scan করা ছবি)। নাম দেখে category ধরা হয়েছে।',
             style: const TextStyle(color: AppColors.ink, fontFamily: AppFonts.bangla, fontSize: 13, height: 1.6),
           ),
         ],

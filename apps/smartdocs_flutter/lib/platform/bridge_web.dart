@@ -21,6 +21,9 @@ external JSPromise<JSString> _pdfText(JSUint8Array bytes);
 @JS('smartdocsOcr')
 external JSPromise<JSString> _ocr(JSUint8Array bytes, JSString type);
 
+@JS('smartdocsLastTextError')
+external JSString? get _lastTextError;
+
 @JS('smartdocsIdbPut')
 external JSPromise<JSAny?> _idbPut(JSString id, JSUint8Array bytes);
 
@@ -71,13 +74,17 @@ class WebBridge implements PlatformBridge {
 
   @override
   Future<String> extractText(PickedFile file) async {
+    var text = '';
     if (file.mime == 'application/pdf') {
-      return (await _pdfText(file.bytes.toJS).toDart).toDart;
+      text = (await _pdfText(file.bytes.toJS).toDart).toDart;
+    } else if (file.mime.startsWith('image/') && !file.mime.contains('hei')) {
+      text = (await _ocr(file.bytes.toJS, file.mime.toJS).toDart).toDart;
+    } else {
+      return '';
     }
-    if (file.mime.startsWith('image/') && !file.mime.contains('hei')) {
-      return (await _ocr(file.bytes.toJS, file.mime.toJS).toDart).toDart;
-    }
-    return '';
+    final error = _lastTextError?.toDart ?? '';
+    if (text.trim().isEmpty && error.isNotEmpty) throw StateError(error);
+    return text;
   }
 
   @override

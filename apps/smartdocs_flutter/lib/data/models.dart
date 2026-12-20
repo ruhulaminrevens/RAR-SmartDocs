@@ -104,7 +104,11 @@ class ReviewItem {
     this.textSnippet = '',
     this.decision = Decision.waiting,
     this.duplicateOf,
+    this.readNote,
   });
+
+  /// Why no text could be read, when the reader failed.
+  final String? readNote;
 
   final String id;
   final String fileName;
