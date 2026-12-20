@@ -4,10 +4,13 @@ import 'package:flutter/semantics.dart';
 
 import 'app.dart';
 
+/// Kept for the life of the app so the accessibility tree stays on.
+SemanticsHandle? _semantics;
+
 void main() {
-  WidgetsFlutterBinding.ensureInitialized();
-  // On the web, keep the accessibility tree on from the start so screen
-  // readers and keyboard users get real buttons without a hidden toggle.
-  if (kIsWeb) SemanticsBinding.instance.ensureSemantics();
   runApp(const SmartDocsApp());
+  // On the web, turn the accessibility tree on from the start so screen
+  // readers and keyboard users get real buttons without Flutter's hidden
+  // "Enable accessibility" toggle (flutter.dev web accessibility guide).
+  if (kIsWeb) _semantics = SemanticsBinding.instance.ensureSemantics();
 }
