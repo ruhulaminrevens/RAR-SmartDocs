@@ -117,6 +117,35 @@ class CloudEvent {
   final DateTime at;
 }
 
+class MailSettings {
+  const MailSettings({
+    required this.host,
+    required this.port,
+    required this.username,
+    required this.fromEmail,
+    required this.fromName,
+    required this.enabled,
+    required this.hasPassword,
+    this.lastOkAt,
+    this.lastError,
+    this.lastErrorAt,
+  });
+
+  final String host;
+  final int port;
+  final String username;
+  final String fromEmail;
+  final String fromName;
+  final bool enabled;
+  final bool hasPassword;
+  final DateTime? lastOkAt;
+  final String? lastError;
+  final DateTime? lastErrorAt;
+
+  /// True when the newest attempt failed.
+  bool get failing => lastErrorAt != null && (lastOkAt == null || lastErrorAt!.isAfter(lastOkAt!));
+}
+
 class _Session {
   _Session({required this.access, required this.refresh, required this.expiresAt, required this.userId, required this.email});
 
@@ -194,6 +223,13 @@ class CloudAccount extends ChangeNotifier {
   /// The link made by the last [invite], shown once to the person who made it.
   String? lastInviteLink;
   String? lastInviteEmail;
+  String? _lastInviteToken;
+
+  /// Whether the signed-in person runs this SmartDocs server (may set its mail server).
+  bool isPlatformAdmin = false;
+
+  /// The mail server (SMTP) settings, for platform admins; null when none saved.
+  MailSettings? mailSettings;
 
   bool get enabled => _config.enabled;
   bool get busy => _busy;
@@ -245,7 +281,12 @@ class CloudAccount extends ChangeNotifier {
     final page = Uri.parse(_bridge.pageUrl);
     final invite = page.queryParameters['invite'];
     final fragment = Uri.splitQueryString(page.fragment.startsWith('/') ? '' : page.fragment);
-    final touched = invite != null || fragment.containsKey('access_token') || fragment.containsKey('error_description');
+    final signinHash = page.queryParameters['signin'];
+    final signinType = page.queryParameters['type'] ?? 'magiclink';
+    final touched = invite != null ||
+        signinHash != null ||
+        fragment.containsKey('access_token') ||
+        fragment.containsKey('error_description');
 
     if (invite != null && invite.length >= 32) {
       _pendingInvite = invite;
@@ -259,6 +300,9 @@ class CloudAccount extends ChangeNotifier {
     final refreshToken = fragment['refresh_token'];
     if (touched) _bridge.replacePageUrl(siteUrl);
 
+    if (signinHash != null && access == null) {
+      message = await _verifyHash(signinHash, signinType);
+    }
     if (access != null && refreshToken != null) {
       try {
         final user = await _call('GET', '/auth/v1/user', token: access);
@@ -287,6 +331,41 @@ class CloudAccount extends ChangeNotifier {
     return message;
   }
 
+  /// Our own mail server sends links to this page with a token hash, so mail
+  /// scanners that open the link cannot use up the one-time token.
+  Future<String> _verifyHash(String hash, String type) async {
+    const allowed = {'magiclink', 'invite', 'signup', 'email'};
+    try {
+      final reply = await _transport.send(
+        'POST',
+        Uri.parse('${_config.url}/auth/v1/verify'),
+        _headers(null),
+        jsonEncode({'type': allowed.contains(type) ? type : 'magiclink', 'token_hash': hash}),
+      );
+      if (!reply.ok) {
+        final body = reply.body.toLowerCase();
+        if (body.contains('expired') || body.contains('invalid') || reply.status == 403) {
+          return 'Sign-in link-এর মেয়াদ শেষ বা আগে একবার ব্যবহার হয়েছে। নতুন link চান।';
+        }
+        throw CloudError(_authError(reply));
+      }
+      final m = reply.json as Map<String, dynamic>;
+      final user = (m['user'] as Map).cast<String, dynamic>();
+      _session = _Session(
+        access: m['access_token'] as String,
+        refresh: m['refresh_token'] as String,
+        expiresAt: _now().add(Duration(seconds: (m['expires_in'] as num?)?.toInt() ?? 3600)),
+        userId: user['id'] as String,
+        email: (user['email'] as String? ?? '').toLowerCase(),
+      );
+      _saveSession();
+      _linkSentTo = null;
+      return 'Sign in হয়েছে: ${_session!.email}';
+    } catch (e) {
+      return 'Sign-in link কাজ করেনি: $e';
+    }
+  }
+
   String _linkError(String code, String description) {
     if (code == 'otp_expired' || description.toLowerCase().contains('expired')) {
       return 'Sign-in link-এর মেয়াদ শেষ বা আগে একবার ব্যবহার হয়েছে। নতুন link চান।';
@@ -304,6 +383,15 @@ class CloudAccount extends ChangeNotifier {
       return 'ঠিকঠাক একটা email লিখুন।';
     }
     return _guard(() async {
+      // The owner's own mail server first; Supabase's built-in mailer when none is set.
+      final own = await _mailFunction({'kind': 'signin', 'email': email}, signedIn: false);
+      if (own.ok) {
+        _linkSentTo = email;
+        return '$email-এ sign-in link গেছে। এই browser-এই link-টা খুলুন।';
+      }
+      final ownCode = _code(own);
+      if (own.status == 429) throw CloudError(_rateMessage(ownCode));
+      if (own.status == 400) throw const CloudError('ঠিকঠাক একটা email লিখুন।');
       final reply = await _transport.send(
         'POST',
         Uri.parse('${_config.url}/auth/v1/otp').replace(queryParameters: {'redirect_to': siteUrl}),
@@ -339,6 +427,9 @@ class CloudAccount extends ChangeNotifier {
     invites = const [];
     events = const [];
     lastInviteLink = null;
+    _lastInviteToken = null;
+    isPlatformAdmin = false;
+    mailSettings = null;
     _bridge.writeSetting(_sessionKey, '');
     notifyListeners();
   }
@@ -366,6 +457,7 @@ class CloudAccount extends ChangeNotifier {
         members = const [];
         invites = const [];
         events = const [];
+        await _loadMailSettings();
         return null;
       }
       if (_workspaceId != current.id) {
@@ -408,6 +500,7 @@ class CloudAccount extends ChangeNotifier {
         'order': 'occurred_at.desc',
         'limit': '100',
       });
+      await _loadMailSettings();
       final emails = {for (final m in members) m.userId: m.email};
       events = [
         for (final e in (ev as List).cast<Map<String, dynamic>>())
@@ -457,7 +550,8 @@ class CloudAccount extends ChangeNotifier {
     return _guard(() async {
       final token = await _rest('POST', '/rest/v1/rpc/create_invitation',
           body: {'p_workspace_id': ws.id, 'p_email': email, 'p_role': role});
-      lastInviteLink = Uri.parse(siteUrl).replace(queryParameters: {'invite': token as String}).toString();
+      _lastInviteToken = token as String;
+      lastInviteLink = Uri.parse(siteUrl).replace(queryParameters: {'invite': token}).toString();
       lastInviteEmail = email;
       await refresh(quiet: true);
       return 'Invite link তৈরি। Link-টা $email-কে পাঠান; ৭ দিন কাজ করবে।';
@@ -495,6 +589,114 @@ class CloudAccount extends ChangeNotifier {
       await refresh(quiet: true);
       return leaving ? 'আপনি workspace ছেড়ে দিয়েছেন।' : 'Member বাদ দেওয়া হয়েছে।';
     });
+  }
+
+  /// Emails the last invite link to the invited address through the owner's mail server.
+  Future<String?> emailInvite() async {
+    final token = _lastInviteToken;
+    if (token == null) return null;
+    return _guard(() async {
+      final r = await _mailFunction({'kind': 'invite', 'token': token});
+      if (r.ok) return 'Invite email গেছে: ${(r.json as Map)['to'] ?? lastInviteEmail}';
+      throw CloudError(_mailError(r));
+    });
+  }
+
+  Future<void> _loadMailSettings() async {
+    try {
+      isPlatformAdmin = (await _rest('POST', '/rest/v1/rpc/is_platform_admin', body: const {})) == true;
+    } on CloudError {
+      if (_session == null) rethrow;
+      isPlatformAdmin = false;
+    }
+    if (!isPlatformAdmin) {
+      mailSettings = null;
+      return;
+    }
+    final rows = await _rest('POST', '/rest/v1/rpc/get_mail_settings', body: const {}) as List;
+    if (rows.isEmpty) {
+      mailSettings = null;
+      return;
+    }
+    final m = (rows.first as Map).cast<String, dynamic>();
+    DateTime? at(String k) => m[k] == null ? null : DateTime.parse(m[k] as String).toLocal();
+    mailSettings = MailSettings(
+      host: m['host'] as String,
+      port: (m['port'] as num).toInt(),
+      username: m['username'] as String,
+      fromEmail: m['from_email'] as String,
+      fromName: m['from_name'] as String,
+      enabled: m['enabled'] as bool,
+      hasPassword: m['has_password'] as bool,
+      lastOkAt: at('last_ok_at'),
+      lastError: m['last_error'] as String?,
+      lastErrorAt: at('last_error_at'),
+    );
+  }
+
+  /// Saves the mail server. An empty [password] keeps the stored one.
+  Future<String?> saveMailSettings({
+    required String host,
+    required int port,
+    required String username,
+    required String password,
+    required String fromEmail,
+    required String fromName,
+  }) async {
+    if (host.trim().isEmpty || username.trim().isEmpty || fromEmail.trim().isEmpty) {
+      return 'Server, username আর "From" email দিন।';
+    }
+    return _guard(() async {
+      await _rest('POST', '/rest/v1/rpc/save_mail_settings', body: {
+        'p_host': host.trim(),
+        'p_port': port,
+        'p_username': username.trim(),
+        'p_password': password.isEmpty ? null : password,
+        'p_from_email': fromEmail.trim(),
+        'p_from_name': fromName.trim(),
+      });
+      await _loadMailSettings();
+      return 'Email server save হয়েছে। এখন "Test email পাঠান" চাপুন।';
+    });
+  }
+
+  Future<String?> sendTestMail() => _guard(() async {
+        final r = await _mailFunction({'kind': 'test'});
+        await _loadMailSettings();
+        if (r.ok) return 'Test email গেছে: ${(r.json as Map)['to']}। Inbox দেখুন।';
+        throw CloudError(_mailError(r));
+      });
+
+  Future<CloudReply> _mailFunction(Map<String, Object?> body, {bool signedIn = true}) async {
+    if (signedIn) await _freshToken();
+    final token = signedIn ? _session!.access : null;
+    return _transport.send('POST', Uri.parse('${_config.url}/functions/v1/mail'), _headers(token), jsonEncode(body));
+  }
+
+  String _code(CloudReply r) {
+    try {
+      return ((r.json as Map)['code'] ?? '').toString();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  String _rateMessage(String code) => switch (code) {
+        'too_soon' => 'এক মিনিটের মধ্যে আবার পাঠানো যায় না। একটু পরে চেষ্টা করুন।',
+        'too_many' => 'এই email-এ এক ঘণ্টায় অনেকবার পাঠানো হয়েছে। পরে চেষ্টা করুন।',
+        _ => 'এখন অনেক email যাচ্ছে। কিছুক্ষণ পরে চেষ্টা করুন।',
+      };
+
+  String _mailError(CloudReply r) {
+    final code = _code(r);
+    if (r.status == 429) return _rateMessage(code);
+    return switch (code) {
+      'not_configured' => 'Email server এখনো বসানো হয়নি। Sources & storage-এ বসান।',
+      'forbidden' => 'এই কাজের অনুমতি আপনার নেই।',
+      'not_authenticated' => 'আগে sign in করুন।',
+      'smtp_failed' => 'Email server-এ পাঠানো যায়নি${(r.json as Map?)?['detail'] == null ? '' : ': ${(r.json as Map)['detail']}'}। Server, port, username আর password দেখুন।',
+      _ => 'Email পাঠানো যায়নি (${r.status})।',
+    };
   }
 
   /// Opens WhatsApp with [text] ready to send; the person picks who gets it.

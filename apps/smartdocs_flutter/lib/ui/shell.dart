@@ -129,7 +129,13 @@ class _AppShellState extends State<AppShell> {
         ),
       AppSection.review => ReviewScreen(key: key, repository: repo, run: _run),
       AppSection.vault => VaultScreen(key: key, repository: repo, run: _run),
-      AppSection.setup => SetupScreen(key: key, repository: repo, run: _run),
+      AppSection.setup => SetupScreen(
+          key: key,
+          repository: repo,
+          run: _run,
+          cloud: widget.cloud,
+          onOpenMembers: () => _go(AppSection.members),
+        ),
       AppSection.members => MembersScreen(key: key, cloud: widget.cloud, repository: widget.live, run: _run),
       AppSection.audit => AuditScreen(key: key, cloud: widget.cloud, onOpenMembers: () => _go(AppSection.members)),
     };

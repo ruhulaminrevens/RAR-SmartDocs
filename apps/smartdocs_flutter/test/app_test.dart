@@ -169,4 +169,30 @@ void main() {
     expect(cloud.calls, contains('POST /auth/v1/otp'));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('setup: the server owner can enter a mail server', (tester) async {
+    tester.view.physicalSize = const Size(1440, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final cloud = FakeCloud()
+      ..on('GET /auth/v1/user', {'id': 'u1', 'email': 'owner@example.test'})
+      ..on('GET /rest/v1/workspaces', [])
+      ..on('POST /rest/v1/rpc/is_platform_admin', true)
+      ..on('POST /rest/v1/rpc/get_mail_settings', []);
+    final bridge = MemoryBridge()..pageUrl = 'https://files.example.test/#access_token=AT&expires_in=3600&refresh_token=RT';
+    await tester.pumpWidget(SmartDocsApp(
+      bridge: bridge,
+      cloudConfig: const CloudConfig(url: 'https://proj.supabase.test', key: 'sb_publishable_test'),
+      cloudTransport: cloud,
+    ));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Sources & storage'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Email server (SMTP)'), findsOneWidget);
+    await tester.ensureVisible(find.text('Hostinger mailbox'));
+    await tester.tap(find.text('Hostinger mailbox'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byWidgetPredicate((w) => w is TextField && w.controller?.text == 'smtp.hostinger.com'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -222,4 +222,135 @@ void main() {
     expect(cloud.bodies['POST /rest/v1/rpc/create_workspace'], {'p_kind': 'personal', 'p_name': 'Family'});
     expect(account.workspace!.seatLimit, 3);
   });
+
+  group('own mail server', () {
+    test('sign-in link goes through it when it is set', () async {
+      final cloud = FakeCloud()..on('POST /functions/v1/mail', {'sent': true});
+      final account = CloudAccount(MemoryBridge(), config: config, transport: cloud, clock: now);
+      expect(await account.sendLink('owner@example.test'), contains('owner@example.test'));
+      expect(cloud.bodies['POST /functions/v1/mail'], {'kind': 'signin', 'email': 'owner@example.test'});
+      expect(cloud.calls, isNot(contains('POST /auth/v1/otp')));
+      expect(account.state, CloudState.linkSent);
+    });
+
+    test('falls back to the built-in mailer when none is set', () async {
+      final cloud = FakeCloud()
+        ..on('POST /functions/v1/mail', {'code': 'not_configured'}, status: 409)
+        ..on('POST /auth/v1/otp', {});
+      final account = CloudAccount(MemoryBridge(), config: config, transport: cloud, clock: now);
+      await account.sendLink('owner@example.test');
+      expect(cloud.calls, contains('POST /auth/v1/otp'));
+      expect(account.state, CloudState.linkSent);
+    });
+
+    test('a rate limit says when to try again and does not fall back', () async {
+      final cloud = FakeCloud()..on('POST /functions/v1/mail', {'code': 'too_soon'}, status: 429);
+      final account = CloudAccount(MemoryBridge(), config: config, transport: cloud, clock: now);
+      expect(await account.sendLink('owner@example.test'), contains('এক মিনিট'));
+      expect(cloud.calls, isNot(contains('POST /auth/v1/otp')));
+    });
+
+    test('a link with a token hash signs in and leaves the address bar', () async {
+      final bridge = MemoryBridge()..pageUrl = 'https://files.example.test/?signin=abc123&type=magiclink';
+      final cloud = FakeCloud();
+      stubWorkspace(cloud);
+      cloud.on('POST /auth/v1/verify', {
+        'access_token': 'AT',
+        'refresh_token': 'RT',
+        'expires_in': 3600,
+        'user': {'id': owner, 'email': 'owner@example.test'},
+      });
+      final account = CloudAccount(bridge, config: config, transport: cloud, clock: now);
+      expect(await account.start(), contains('owner@example.test'));
+      expect(cloud.bodies['POST /auth/v1/verify'], {'type': 'magiclink', 'token_hash': 'abc123'});
+      expect(bridge.pageUrl, 'https://files.example.test/');
+      expect(account.state, CloudState.signedIn);
+    });
+
+    test('a used link explains itself', () async {
+      final bridge = MemoryBridge()..pageUrl = 'https://files.example.test/?signin=abc123&type=magiclink';
+      final cloud = FakeCloud()
+        ..on('POST /auth/v1/verify', {'code': 403, 'error_code': 'otp_expired', 'msg': 'Token has expired or is invalid'}, status: 403);
+      final account = CloudAccount(bridge, config: config, transport: cloud, clock: now);
+      expect(await account.start(), contains('মেয়াদ শেষ'));
+      expect(account.state, CloudState.signedOut);
+    });
+
+    Future<(CloudAccount, FakeCloud)> admin() async {
+      final bridge = MemoryBridge()
+        ..pageUrl = 'https://files.example.test/#access_token=AT&expires_in=3600&refresh_token=RT';
+      final cloud = FakeCloud();
+      stubWorkspace(cloud);
+      cloud
+        ..on('POST /rest/v1/rpc/is_platform_admin', true)
+        ..on('POST /rest/v1/rpc/get_mail_settings', [
+          {
+            'host': 'smtp.example.test',
+            'port': 465,
+            'username': 'mail@example.test',
+            'from_email': 'mail@example.test',
+            'from_name': 'SmartDocs',
+            'enabled': true,
+            'has_password': true,
+            'updated_at': '2026-12-20T12:00:00Z',
+            'last_ok_at': null,
+            'last_error': 'Invalid login',
+            'last_error_at': '2026-12-20T12:05:00Z',
+          },
+        ]);
+      final account = CloudAccount(bridge, config: config, transport: cloud, clock: now);
+      await account.start();
+      return (account, cloud);
+    }
+
+    test('an admin sees the settings without the password', () async {
+      final (account, _) = await admin();
+      expect(account.isPlatformAdmin, isTrue);
+      expect(account.mailSettings!.host, 'smtp.example.test');
+      expect(account.mailSettings!.hasPassword, isTrue);
+      expect(account.mailSettings!.failing, isTrue);
+    });
+
+    test('saving with an empty password keeps the stored one', () async {
+      final (account, cloud) = await admin();
+      cloud.on('POST /rest/v1/rpc/save_mail_settings', null, status: 204);
+      final message = await account.saveMailSettings(
+          host: ' smtp.example.test ', port: 465, username: 'mail@example.test', password: '', fromEmail: 'mail@example.test', fromName: 'SmartDocs');
+      expect(message, contains('save'));
+      expect((cloud.bodies['POST /rest/v1/rpc/save_mail_settings'] as Map)['p_password'], isNull);
+      expect((cloud.bodies['POST /rest/v1/rpc/save_mail_settings'] as Map)['p_host'], 'smtp.example.test');
+    });
+
+    test('a failed test email shows what the mail server said', () async {
+      final (account, cloud) = await admin();
+      cloud.on('POST /functions/v1/mail', {'code': 'smtp_failed', 'detail': 'Invalid login: 535 Authentication failed'}, status: 502);
+      final message = await account.sendTestMail();
+      expect(message, contains('535 Authentication failed'));
+      expect(cloud.bodies['POST /functions/v1/mail'], {'kind': 'test'});
+      expect(cloud.auth['POST /functions/v1/mail'], 'Bearer AT');
+    });
+
+    test('emails an invite link to the invited address', () async {
+      final (account, cloud) = await admin();
+      cloud
+        ..on('POST /rest/v1/rpc/create_invitation', token)
+        ..on('POST /functions/v1/mail', {'sent': true, 'to': 'new@example.test'});
+      await account.invite('new@example.test', 'viewer');
+      expect(await account.emailInvite(), contains('new@example.test'));
+      expect(cloud.bodies['POST /functions/v1/mail'], {'kind': 'invite', 'token': token});
+    });
+
+    test('someone who does not run the server sees no settings', () async {
+      final bridge = MemoryBridge()
+        ..pageUrl = 'https://files.example.test/#access_token=AT&expires_in=3600&refresh_token=RT';
+      final cloud = FakeCloud();
+      stubWorkspace(cloud);
+      cloud.on('POST /rest/v1/rpc/is_platform_admin', false);
+      final account = CloudAccount(bridge, config: config, transport: cloud, clock: now);
+      await account.start();
+      expect(account.isPlatformAdmin, isFalse);
+      expect(account.mailSettings, isNull);
+      expect(cloud.calls, isNot(contains('POST /rest/v1/rpc/get_mail_settings')));
+    });
+  });
 }

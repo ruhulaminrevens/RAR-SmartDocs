@@ -373,6 +373,11 @@ class _MembersScreenState extends State<MembersScreen> {
             }),
           ),
           SecondaryButton(
+            label: 'Email-এ পাঠান',
+            icon: Icons.mail_outline_rounded,
+            onPressed: cloud.busy ? null : () => widget.run(cloud.emailInvite),
+          ),
+          SecondaryButton(
             label: 'WhatsApp-এ পাঠান',
             icon: Icons.chat_outlined,
             onPressed: () => cloud.shareOnWhatsApp(

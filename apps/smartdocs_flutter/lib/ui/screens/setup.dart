@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../cloud/cloud_account.dart';
 import '../../data/local_vault.dart';
 import '../../data/repository.dart';
 import '../../theme/app_theme.dart';
@@ -8,10 +9,12 @@ import '../widgets/common.dart';
 
 /// Where files come from, where they are kept, and the workspace itself.
 class SetupScreen extends StatefulWidget {
-  const SetupScreen({super.key, required this.repository, required this.run});
+  const SetupScreen({super.key, required this.repository, required this.run, this.cloud, this.onOpenMembers});
 
   final DocumentRepository repository;
   final RunAction run;
+  final CloudAccount? cloud;
+  final VoidCallback? onOpenMembers;
 
   @override
   State<SetupScreen> createState() => _SetupScreenState();
@@ -21,10 +24,142 @@ class _SetupScreenState extends State<SetupScreen> {
   late final _name = TextEditingController(text: widget.repository.workspace.name);
   late String _kind = widget.repository.workspace.kind;
 
+  final _smtpHost = TextEditingController();
+  final _smtpUser = TextEditingController();
+  final _smtpPass = TextEditingController();
+  final _smtpFrom = TextEditingController();
+  final _smtpName = TextEditingController(text: 'RAR SmartDocs');
+  int _smtpPort = 465;
+  MailSettings? _shown;
+
   @override
   void dispose() {
     _name.dispose();
+    for (final c in [_smtpHost, _smtpUser, _smtpPass, _smtpFrom, _smtpName]) {
+      c.dispose();
+    }
     super.dispose();
+  }
+
+  void _fillFrom(MailSettings? m) {
+    if (m == null || identical(m, _shown)) return;
+    _shown = m;
+    _smtpHost.text = m.host;
+    _smtpUser.text = m.username;
+    _smtpFrom.text = m.fromEmail;
+    _smtpName.text = m.fromName;
+    _smtpPort = m.port;
+  }
+
+  void _hostinger() => setState(() {
+        _smtpHost.text = 'smtp.hostinger.com';
+        _smtpPort = 465;
+        if (_smtpFrom.text.isEmpty) _smtpFrom.text = _smtpUser.text;
+      });
+
+  void _gmail() => setState(() {
+        _smtpHost.text = 'smtp.gmail.com';
+        _smtpPort = 465;
+        if (_smtpFrom.text.isEmpty) _smtpFrom.text = _smtpUser.text;
+      });
+
+  List<Widget> _mailServer(TextTheme t) {
+    final cloud = widget.cloud;
+    if (cloud == null || !cloud.enabled) {
+      return [Text('এই build-এ sign-in চালু নেই।', style: t.bodySmall)];
+    }
+    if (cloud.state != CloudState.signedIn) {
+      return [
+        Text('Sign-in link আর member invite-এর email আপনার নিজের mailbox থেকে পাঠাতে এখানে email server বসাবেন। আগে Members-এ sign in করুন।',
+            style: t.bodySmall),
+        if (widget.onOpenMembers != null) ...[
+          const SizedBox(height: 12),
+          SecondaryButton(label: 'Members-এ যান', icon: Icons.group_outlined, onPressed: widget.onOpenMembers),
+        ],
+      ];
+    }
+    if (!cloud.isPlatformAdmin) {
+      return [Text('Email server শুধু এই SmartDocs-এর মালিক বদলাতে পারেন।', style: t.bodySmall)];
+    }
+    final m = cloud.mailSettings;
+    _fillFrom(m);
+    final busy = cloud.busy;
+    final status = m == null
+        ? 'এখনো বসানো হয়নি। ততক্ষণ Supabase-এর নিজের mail server ঘণ্টায় ২টা email পাঠায়, আর শুধু project-এর মালিকের email-এ।'
+        : m.failing
+            ? 'শেষ চেষ্টা কাজ করেনি: ${m.lastError ?? ''}'
+            : m.lastOkAt != null
+                ? 'কাজ করছে। শেষ email গেছে ${formatWhen(m.lastOkAt!)}।'
+                : 'Save করা হয়েছে। "Test email পাঠান" দিয়ে মিলিয়ে নিন।';
+    Widget field(TextEditingController c, String label, {bool obscure = false, TextInputType? type, String? hint}) => Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: TextField(
+              controller: c,
+              obscureText: obscure,
+              keyboardType: type,
+              autocorrect: false,
+              enableSuggestions: !obscure,
+              decoration: InputDecoration(labelText: label, hintText: hint),
+            ),
+          ),
+        );
+    return [
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(m == null ? Icons.mail_outline_rounded : (m.failing ? Icons.error_outline_rounded : Icons.mark_email_read_outlined),
+            size: 18, color: m == null ? AppColors.muted : (m.failing ? AppColors.red : AppColors.green)),
+        const SizedBox(width: 8),
+        Expanded(child: Text(status, style: t.bodySmall)),
+      ]),
+      const SizedBox(height: 14),
+      Wrap(spacing: 10, runSpacing: 10, children: [
+        ActionChip(label: const Text('Hostinger mailbox'), onPressed: _hostinger),
+        ActionChip(label: const Text('Gmail (App Password)'), onPressed: _gmail),
+      ]),
+      const SizedBox(height: 14),
+      field(_smtpHost, 'SMTP server', hint: 'smtp.hostinger.com'),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          const Text('Port'),
+          ChoiceChip(label: const Text('465 · SSL'), selected: _smtpPort == 465, onSelected: (_) => setState(() => _smtpPort = 465)),
+          ChoiceChip(label: const Text('2525'), selected: _smtpPort == 2525, onSelected: (_) => setState(() => _smtpPort = 2525)),
+        ]),
+      ),
+      field(_smtpUser, 'Username (সাধারণত পুরো email ঠিকানা)', type: TextInputType.emailAddress),
+      field(_smtpPass, m?.hasPassword == true ? 'Password (খালি রাখলে আগেরটাই থাকবে)' : 'Password', obscure: true),
+      field(_smtpFrom, '"From" email (যে ঠিকানা থেকে যাবে)', type: TextInputType.emailAddress),
+      field(_smtpName, '"From" নাম'),
+      Text('Port 587 আর 25 এখানে কাজ করে না, তাই 465 (SSL) দিন। Password Supabase Vault-এ গোপনে থাকে, browser-এ আর ফেরত আসে না।',
+          style: monoStyle.copyWith(fontSize: 12)),
+      const SizedBox(height: 14),
+      Wrap(spacing: 10, runSpacing: 10, children: [
+        PrimaryButton(
+          label: 'Save',
+          icon: Icons.check_rounded,
+          onPressed: busy
+              ? null
+              : () => widget.run(() async {
+                    final r = await cloud.saveMailSettings(
+                      host: _smtpHost.text,
+                      port: _smtpPort,
+                      username: _smtpUser.text,
+                      password: _smtpPass.text,
+                      fromEmail: _smtpFrom.text,
+                      fromName: _smtpName.text,
+                    );
+                    if (cloud.lastError == null) _smtpPass.clear();
+                    return r;
+                  }),
+        ),
+        SecondaryButton(
+          label: 'Test email পাঠান',
+          icon: Icons.send_rounded,
+          onPressed: busy || m == null ? null : () => widget.run(cloud.sendTestMail),
+        ),
+      ]),
+    ];
   }
 
   @override
@@ -108,6 +243,11 @@ class _SetupScreenState extends State<SetupScreen> {
                 : null),
         line(Icons.cloud_queue_outlined, 'OneDrive', 'পরের ধাপে। একই নিয়মে আপনার OneDrive-এ folder সাজিয়ে রাখবে।'),
       ]),
+      if (widget.cloud != null)
+        ListenableBuilder(
+          listenable: widget.cloud!,
+          builder: (context, _) => section('EMAIL', 'Email server (SMTP)', _mailServer(t)),
+        ),
       section('WORKSPACE', 'Company না personal', [
         if (repo.isSample)
           Text('Demo workspace বদলানো যায় না। উপরে "My vault"-এ যান।', style: t.bodySmall)

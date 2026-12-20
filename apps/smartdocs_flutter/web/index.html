@@ -24,7 +24,7 @@
     (function () {
       window.smartdocsLandingUrl = location.href;
       if (/(^#|&)(access_token|error_description|error_code)=/.test(location.hash) ||
-          /[?&]invite=/.test(location.search)) {
+          /[?&](invite|signin)=/.test(location.search)) {
         history.replaceState(null, "", location.origin + location.pathname);
       }
     })();

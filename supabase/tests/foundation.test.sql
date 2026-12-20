@@ -202,6 +202,48 @@ select tests.check('outsider sees no directory',
 select tests.check('anon cannot read directory',
   (tests.try_as(null, format($q$select * from public.list_members(%L)$q$, tests.ctx('company'))) like 'permission denied%')::text, 'true');
 
+-- 14. Mail server settings (platform admins only; password kept in Vault)
+insert into app_private.platform_admins (user_id) values (tests.u(1));
+select tests.check('admin flag for admin', tests.value_as(tests.u(1), $q$select public.is_platform_admin()::text$q$), 'true');
+select tests.check('admin flag for others', tests.value_as(tests.u(2), $q$select public.is_platform_admin()::text$q$), 'false');
+select tests.check('non-admin cannot save mail settings',
+  tests.try_as(tests.u(2), $q$select public.save_mail_settings('smtp.example.test', 465, 'a@example.test', 'pw', 'a@example.test', 'X')$q$), 'forbidden');
+select tests.check('anon cannot save mail settings',
+  (tests.try_as(null, $q$select public.save_mail_settings('smtp.example.test', 465, 'a@example.test', 'pw', 'a@example.test', 'X')$q$) like 'permission denied%')::text, 'true');
+select tests.check('port 587 refused',
+  tests.try_as(tests.u(1), $q$select public.save_mail_settings('smtp.example.test', 587, 'a@example.test', 'pw', 'a@example.test', 'X')$q$), 'port_not_allowed');
+select tests.check('first save needs a password',
+  tests.try_as(tests.u(1), $q$select public.save_mail_settings('smtp.example.test', 465, 'a@example.test', '', 'a@example.test', 'X')$q$), 'password_required');
+select tests.check('admin saves mail settings',
+  tests.try_as(tests.u(1), $q$select public.save_mail_settings('SMTP.Example.test', 465, 'a@example.test', 's3cret-pw', 'A@Example.test', 'SmartDocs')$q$), 'ok');
+select tests.check('saving again without a password keeps it',
+  tests.try_as(tests.u(1), $q$select public.save_mail_settings('smtp.example.test', 2525, 'a@example.test', null, 'a@example.test', 'SmartDocs')$q$), 'ok');
+select tests.check('admin reads settings without the password',
+  tests.value_as(tests.u(1), $q$select host || '|' || port || '|' || has_password from public.get_mail_settings()$q$), 'smtp.example.test|2525|true');
+select tests.check('non-admin cannot read settings',
+  tests.try_as(tests.u(2), $q$select * from public.get_mail_settings()$q$), 'forbidden');
+select tests.check('signed-in user cannot read the service config',
+  (tests.try_as(tests.u(1), $q$select * from public.mail_config_for_service()$q$) like 'permission denied%')::text, 'true');
+select tests.check('service config returns the stored password',
+  (select password from public.mail_config_for_service()), 's3cret-pw');
+select tests.check('password is not in the settings table',
+  (select count(*)::text from app_private.mail_settings s where row(s.*)::text like '%s3cret-pw%'), '0');
+
+-- 15. Mail rate limit and invitation lookup for the mail function
+select public.mail_log_add('signin', 'User12@Example.test', true);
+select tests.check('second mail within a minute waits', public.mail_rate_check('user12@example.test'), 'too_soon');
+select tests.check('other address may get mail', public.mail_rate_check('user11@example.test'), 'ok');
+insert into tests.ctx values ('mailws',
+  tests.value_as(tests.u(13), $q$select public.create_workspace('company', 'Mail Test Ltd')$q$));
+insert into tests.ctx values ('tok_mail',
+  tests.value_as(tests.u(13), format($q$select public.create_invitation(%L, 'user12@example.test', 'viewer')$q$, tests.ctx('mailws'))));
+select tests.check('manager can mail own invitation',
+  (select email || '|' || workspace_name from public.invitation_for_mail(tests.ctx('tok_mail'), tests.u(13))), 'user12@example.test|Mail Test Ltd');
+select tests.check('others cannot mail that invitation',
+  (select count(*)::text from public.invitation_for_mail(tests.ctx('tok_mail'), tests.u(2))), '0');
+select tests.check('signed-in user cannot call the invitation lookup',
+  (tests.try_as(tests.u(13), format('select * from public.invitation_for_mail(%L, %L)', tests.ctx('tok_mail'), tests.u(13))) like 'permission denied%')::text, 'true');
+
 -- Report
 \o
 \pset format aligned
