@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'cloud/cloud_account.dart';
 import 'data/local_vault.dart';
 import 'data/repository.dart';
 import 'platform/bridge.dart';
@@ -7,18 +8,22 @@ import 'theme/app_theme.dart';
 import 'ui/shell.dart';
 
 class SmartDocsApp extends StatefulWidget {
-  const SmartDocsApp({super.key, this.bridge, this.startInDemo = false});
+  const SmartDocsApp({super.key, this.bridge, this.startInDemo = false, this.cloudConfig = CloudConfig.fromEnvironment, this.cloudTransport});
 
   /// Defaults to the platform's own bridge (the browser on web).
   final PlatformBridge? bridge;
   final bool startInDemo;
+  final CloudConfig cloudConfig;
+  final CloudTransport? cloudTransport;
 
   @override
   State<SmartDocsApp> createState() => _SmartDocsAppState();
 }
 
 class _SmartDocsAppState extends State<SmartDocsApp> {
-  late final LiveRepository _live = LiveRepository(widget.bridge ?? createBridge());
+  late final PlatformBridge _bridge = widget.bridge ?? createBridge();
+  late final LiveRepository _live = LiveRepository(_bridge);
+  late final CloudAccount _cloud = CloudAccount(_bridge, config: widget.cloudConfig, transport: widget.cloudTransport);
   final DocumentRepository _demo = SampleRepository();
 
   @override
@@ -27,7 +32,7 @@ class _SmartDocsAppState extends State<SmartDocsApp> {
       title: 'RAR SmartDocs',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
-      home: AppShell(live: _live, demo: _demo, startInDemo: widget.startInDemo),
+      home: AppShell(live: _live, demo: _demo, cloud: _cloud, startInDemo: widget.startInDemo),
     );
   }
 }

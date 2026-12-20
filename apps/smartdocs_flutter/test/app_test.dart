@@ -3,10 +3,14 @@ import 'dart:ui' show Size;
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/material.dart' show TextField;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartdocs/app.dart';
+import 'package:smartdocs/cloud/cloud_account.dart';
 import 'package:smartdocs/platform/bridge.dart';
 import 'package:smartdocs/platform/bridge_memory.dart';
+
+import 'support/fake_cloud.dart';
 
 Future<void> pumpAt(WidgetTester tester, Size size, {bool demo = true, MemoryBridge? bridge}) async {
   tester.view.physicalSize = size;
@@ -70,7 +74,7 @@ void main() {
       expect(tester.takeException(), isNull);
 
       final narrow = size.width < 1024;
-      for (final label in const ['Review queue', 'Vault', 'Sources & storage', 'Command center']) {
+      for (final label in const ['Review queue', 'Vault', 'Sources & storage', 'Members', 'Audit log', 'Command center']) {
         if (narrow) {
           await tester.tap(find.byTooltip('Open menu'));
           await tester.pump(const Duration(milliseconds: 400));
@@ -140,5 +144,29 @@ void main() {
     await tester.tap(find.text('My vault'));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.textContaining('sample data'), findsNothing);
+  });
+
+  testWidgets('members: sign in by email link, then see the team', (tester) async {
+    tester.view.physicalSize = const Size(1440, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final cloud = FakeCloud()..on('POST /auth/v1/otp', {});
+    await tester.pumpWidget(SmartDocsApp(
+      bridge: MemoryBridge(),
+      cloudConfig: const CloudConfig(url: 'https://proj.supabase.test', key: 'sb_publishable_test'),
+      cloudTransport: cloud,
+    ));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.tap(find.text('Members'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Email দিয়ে sign in'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).last, 'owner@example.test');
+    await tester.tap(find.text('Sign-in link পাঠান'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Email দেখুন'), findsOneWidget);
+    expect(cloud.calls, contains('POST /auth/v1/otp'));
+    expect(tester.takeException(), isNull);
   });
 }

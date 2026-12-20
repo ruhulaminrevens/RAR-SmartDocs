@@ -1,17 +1,19 @@
 import 'package:flutter/material.dart';
 
+import '../cloud/cloud_account.dart';
 import '../data/local_vault.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
 import 'screens/command_center.dart';
+import 'screens/members.dart';
 import 'screens/review.dart';
 import 'screens/setup.dart';
 import 'screens/vault.dart';
 import 'widgets/common.dart';
 
-enum AppSection { commandCenter, review, vault, setup }
+enum AppSection { commandCenter, review, vault, setup, members, audit }
 
 class _NavEntry {
   const _NavEntry(this.section, this.label, this.icon);
@@ -29,15 +31,16 @@ const _primaryNav = [
 
 const _manageNav = [
   _NavEntry(AppSection.setup, 'Sources & storage', Icons.devices_outlined),
-  _NavEntry(null, 'Members', Icons.group_outlined),
-  _NavEntry(null, 'Audit log', Icons.verified_user_outlined),
+  _NavEntry(AppSection.members, 'Members', Icons.group_outlined),
+  _NavEntry(AppSection.audit, 'Audit log', Icons.verified_user_outlined),
 ];
 
 class AppShell extends StatefulWidget {
-  const AppShell({super.key, required this.live, required this.demo, this.startInDemo = false});
+  const AppShell({super.key, required this.live, required this.demo, required this.cloud, this.startInDemo = false});
 
   final DocumentRepository live;
   final DocumentRepository demo;
+  final CloudAccount cloud;
   final bool startInDemo;
 
   @override
@@ -55,6 +58,12 @@ class _AppShellState extends State<AppShell> {
   void initState() {
     super.initState();
     widget.live.notice.addListener(_onNotice);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final m = await widget.cloud.start();
+      if (m == null) return;
+      _toast(m);
+      if (mounted && widget.cloud.hasPendingInvite) setState(() => _section = AppSection.members);
+    });
   }
 
   @override
@@ -121,6 +130,8 @@ class _AppShellState extends State<AppShell> {
       AppSection.review => ReviewScreen(key: key, repository: repo, run: _run),
       AppSection.vault => VaultScreen(key: key, repository: repo, run: _run),
       AppSection.setup => SetupScreen(key: key, repository: repo, run: _run),
+      AppSection.members => MembersScreen(key: key, cloud: widget.cloud, repository: widget.live, run: _run),
+      AppSection.audit => AuditScreen(key: key, cloud: widget.cloud, onOpenMembers: () => _go(AppSection.members)),
     };
   }
 

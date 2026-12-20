@@ -1,3 +1,5 @@
 {
-  "DRIVE_CLIENT_ID": "873943507608-g6645c8gc1k8iioolgd62ukduhffo859.apps.googleusercontent.com"
+  "DRIVE_CLIENT_ID": "873943507608-g6645c8gc1k8iioolgd62ukduhffo859.apps.googleusercontent.com",
+  "SUPABASE_URL": "https://ivwtomjvbwbkojpfprvq.supabase.co",
+  "SUPABASE_KEY": "sb_publishable_7Mkq4G1XLLiy5Gb4gKLhOA_xORi3yoM"
 }

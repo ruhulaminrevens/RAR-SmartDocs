@@ -53,6 +53,11 @@ abstract class PlatformBridge {
   void download(String fileName, Uint8List bytes, String mime);
   void openLink(String url);
 
+  /// Address of the page the app runs on (sign-in links and invite links
+  /// come back to it), and a way to tidy it once they are read.
+  String get pageUrl;
+  void replacePageUrl(String url);
+
   /// Google OAuth Client ID baked into the build, or empty.
   String get driveClientId;
 

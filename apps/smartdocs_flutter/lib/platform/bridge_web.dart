@@ -109,6 +109,12 @@ class WebBridge implements PlatformBridge {
   void openLink(String url) => web.window.open(url, '_blank', 'noopener');
 
   @override
+  String get pageUrl => web.window.location.href;
+
+  @override
+  void replacePageUrl(String url) => web.window.history.replaceState(null, '', url);
+
+  @override
   String get driveClientId => _clientId;
 
   @override

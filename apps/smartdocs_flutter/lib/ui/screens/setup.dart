@@ -142,7 +142,7 @@ class _SetupScreenState extends State<SetupScreen> {
           ),
           const SizedBox(height: 14),
           Text(
-            'অন্যদের যুক্ত করা (company-তে ১০ জন, personal-এ ৩ জন) sign-in চালু হলে আসবে।',
+            'অন্যদের যুক্ত করতে (company-তে ১০ জন, personal-এ ৩ জন) Members-এ গিয়ে sign in করুন।',
             style: monoStyle.copyWith(fontSize: 12),
           ),
         ],

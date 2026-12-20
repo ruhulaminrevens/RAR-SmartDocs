@@ -191,6 +191,17 @@ select tests.check('viewer sees no audit',
 select tests.check('workspaces are isolated from each other for a member of one',
   tests.value_as(tests.u(5), $q$select count(*)::text from public.workspaces$q$), '1');
 
+-- 13. Member directory
+insert into auth.users (id, email) values (tests.u(13), 'user13@example.test');
+select tests.check('directory lists the owner first',
+  tests.value_as(tests.u(3), format($q$select email from public.list_members(%L) limit 1$q$, tests.ctx('company'))), 'user01@example.test');
+select tests.check('directory matches active members',
+  tests.value_as(tests.u(1), format($q$select ((select count(*) from public.list_members(%L)) = (select count(*) from public.workspace_members where workspace_id = %L and status = 'active'))::text$q$, tests.ctx('company'), tests.ctx('company'))), 'true');
+select tests.check('outsider sees no directory',
+  tests.value_as(tests.u(13), format($q$select count(*)::text from public.list_members(%L)$q$, tests.ctx('company'))), '0');
+select tests.check('anon cannot read directory',
+  (tests.try_as(null, format($q$select * from public.list_members(%L)$q$, tests.ctx('company'))) like 'permission denied%')::text, 'true');
+
 -- Report
 \o
 \pset format aligned

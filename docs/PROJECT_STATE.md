@@ -32,6 +32,13 @@ Date: 2026-12-20. This is the initial documentation checkpoint, not a software r
 
 Phase 01 (2026-12-20, branch feat/phase-01-foundation): first SQL migration and shared contracts exist and pass local tests. No migration has been applied to a real Supabase project. No native scan, cloud upload, live API, installer, APK or deployment has been performed. Diagrams and schema are conceptual pending implementation review; do not report as runtime PASS.
 
+## 20 Dec 2026 — sign-in and members (ADR 0006)
+| Item | State |
+|---|---|
+| Supabase project `rar-smartdocs` (ap-south-1), owner-approved | Created, both migrations applied, advisor shows only the intended RPC notices |
+| Email-link sign-in, Members (invite / role / remove / leave), Audit log screens | Built, 53 Flutter tests + 43 DB checks pass |
+| Owner dashboard steps: Site URL + redirect, custom SMTP | Waiting on owner |
+
 ## Active task
 Phase 01 merged (PR #1, #2). Web app shell in progress on feat/web-app-shell; mobile apps later by owner decision. Owner decisions open: Project OS adopt apply (ADR 0002), Flutter web vs React (ADR-012), Apple Developer Program for iOS/macOS distribution (ADR-011), which Supabase project to use for the first real migration.
 

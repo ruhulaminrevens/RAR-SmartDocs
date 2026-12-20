@@ -55,6 +55,12 @@ class MemoryBridge implements PlatformBridge {
   void openLink(String url) => opened.add(url);
 
   @override
+  String pageUrl = 'https://files.example.test/';
+
+  @override
+  void replacePageUrl(String url) => pageUrl = url;
+
+  @override
   String driveClientId = '';
 
   int uploads = 0;
