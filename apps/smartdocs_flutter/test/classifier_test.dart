@@ -69,14 +69,22 @@ void main() {
     expect(r.confidence, lessThan(autoFileThreshold));
   });
 
-  test('suggested names are safe and keep the extension', () {
-    final cat = companyCategories.firstWhere((c) => c.code == 'trade-license');
-    expect(
-      suggestedName(workspace: 'Example Trading Ltd.', category: cat, originalName: 'IMG-20261220-WA0012.JPG', year: '2026'),
-      'Example_Trading_Ltd_Trade_License_2026.jpg',
-    );
+  test('suggested names are readable, specific and keep the extension', () {
+    DocCategory cat(String code) => companyCategories.firstWhere((c) => c.code == code);
+    String n(String code, String file, [String? year]) =>
+        suggestedName(category: cat(code), originalName: file, year: year);
+    expect(n('trade-license', 'IMG-20261220-WA0012.JPG', '2026'), 'Trade License - 2026.jpg');
+    expect(n('deed', 'PLOT 2 DEED 2023-2029 Document_2025-03-17.pdf', '2023'), 'Deed & Dolil - Plot 2 - 2023-2029.pdf');
+    expect(n('passport', 'JOHN PASSPORT 2025-03-17_114247.pdf', '2025'), 'Passport - John - 2025-03-17.pdf');
+    expect(n('bank', 'ABC BNK.pdf'), 'Bank - ABC BNK.pdf');
+    expect(n('seal-signature', 'MD SIR SIGNATURE copy.png'), 'Seal & Signature - MD SIR.png');
+    expect(n('letterhead', 'Example_Traders_Letterhead.docx'), 'Letterhead & Pad - Example Traders.docx');
+    expect(n('receipts', 'Acme UK 1234-26 Scan2026-07-14_154448.pdf', '2026'), 'Receipts & Bills - Acme UK 1234 26 - 2026-07-14.pdf');
     final other = companyCategories.firstWhere((c) => c.code == otherCode);
     expect(suggestedName(workspace: 'X', category: other, originalName: 'a.pdf'), 'a.pdf');
+    final taken = {'Deed & Dolil - 2023.pdf', 'Deed & Dolil - 2023 (2).pdf'};
+    expect(uniqueName('Deed & Dolil - 2023.pdf', taken.contains), 'Deed & Dolil - 2023 (3).pdf');
+    expect(uniqueName('Bank.pdf', taken.contains), 'Bank.pdf');
   });
 
   test('WhatsApp media names are recognised', () {
@@ -109,14 +117,14 @@ void main() {
   });
 
   test('letterhead, company pad, seal and signature files are recognised', () {
-    expect(c('Nabiad_Letterhead_2026.pdf').category.code, 'letterhead');
+    expect(c('Example_Letterhead_2026.pdf').category.code, 'letterhead');
     expect(c('company pad.jpg').category.code, 'letterhead');
     expect(c('লেটার প্যাড.png').category.code, 'letterhead');
     expect(c('MD_Seal.png').category.code, 'seal-signature');
     expect(c('signature MD.png').category.code, 'seal-signature');
     expect(c('অফিস সিল.jpg').category.code, 'seal-signature');
     expect(c('scan.jpg', 'Specimen Signature of the Managing Director').category.code, 'seal-signature');
-    expect(shouldAutoFile(c('Nabiad_Letterhead_2026.pdf')), isTrue);
+    expect(shouldAutoFile(c('Example_Letterhead_2026.pdf')), isTrue);
   });
 
   test('a "signature" line inside a document does not make it a signature', () {
@@ -127,7 +135,7 @@ void main() {
   });
 
   test('a scanned blank pad with only contact lines goes to Letterhead for review', () {
-    final r = c('Scan_20261221.pdf', 'NABIAD DISTRIBUTION LTD\nHead Office: Dhaka\nPhone: 0000 000000\nEmail: info@example.com\nwww.example.com');
+    final r = c('Scan_20261221.pdf', 'EXAMPLE TRADING LTD\nHead Office: Dhaka\nPhone: 0000 000000\nEmail: info@example.com\nwww.example.com');
     expect(r.category.code, 'letterhead');
     expect(shouldAutoFile(r), isFalse);
     // Personal vaults have the same two folders.

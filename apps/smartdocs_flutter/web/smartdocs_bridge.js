@@ -888,6 +888,139 @@
     return pdfjs;
   }
 
+  // ---- In-app preview: PDF pages, photos and Word text, no download -------
+  window.smartdocsPreview = function (name, type, bytes, text) {
+    return new Promise((resolve) => {
+      const dialog = document.createElement('dialog');
+      dialog.className = 'sd-import sd-viewer';
+      const mode = localStorage.getItem('smartdocs.theme') || 'dark';
+      if (mode === 'light' || (mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches)) dialog.classList.add('light');
+      dialog.setAttribute('aria-label', 'Preview ' + name);
+      dialog.innerHTML = `
+        <div class="sd-viewer-bar">
+          <strong class="sd-viewer-title"></strong>
+          <span class="sd-viewer-info" role="status"></span>
+          <span class="sd-viewer-tools">
+            <button type="button" data-zoom-out aria-label="Zoom out">−</button>
+            <button type="button" data-fit aria-label="Fit width">Fit</button>
+            <button type="button" data-zoom-in aria-label="Zoom in">+</button>
+            <button type="button" data-save aria-label="Download">Download</button>
+            <button type="button" data-close aria-label="Close preview">✕</button>
+          </span>
+        </div>
+        <div class="sd-viewer-body" tabindex="0"></div>`;
+      dialog.querySelector('.sd-viewer-title').textContent = name;
+      const body = dialog.querySelector('.sd-viewer-body');
+      const info = dialog.querySelector('.sd-viewer-info');
+      let zoom = 1, task = null, url = null, rerender = () => {};
+      const isPdf = type === 'application/pdf' || /\.pdf$/i.test(name);
+      const isImg = /^image\//.test(type) && !/hei[cf]/i.test(type);
+      const close = () => dialog.close();
+      dialog.addEventListener('close', () => {
+        try { if (task && task.destroy) task.destroy(); } catch (_) { /* gone */ }
+        if (url) URL.revokeObjectURL(url);
+        dialog.remove();
+        resolve(true);
+      });
+      dialog.addEventListener('click', (e) => { if (e.target === dialog) close(); });
+      dialog.querySelector('[data-close]').onclick = close;
+      dialog.querySelector('[data-save]').onclick = () => window.smartdocsDownload(name, bytes, type);
+      const setZoom = (z) => { zoom = Math.min(4, Math.max(0.4, z)); rerender(); };
+      dialog.querySelector('[data-zoom-in]').onclick = () => setZoom(zoom * 1.25);
+      dialog.querySelector('[data-zoom-out]').onclick = () => setZoom(zoom / 1.25);
+      dialog.querySelector('[data-fit]').onclick = () => setZoom(1);
+      document.body.append(dialog);
+      dialog.showModal();
+
+      if (isImg) {
+        url = URL.createObjectURL(new Blob([bytes], { type }));
+        const img = document.createElement('img');
+        img.alt = name;
+        img.src = url;
+        img.className = 'sd-viewer-img';
+        body.append(img);
+        rerender = () => { img.style.width = (zoom * 100) + '%'; };
+        rerender();
+        info.textContent = 'Photo';
+      } else if (isPdf) {
+        info.textContent = 'Opening…';
+        (async () => {
+          try {
+            const lib = await loadPdfJs();
+            task = lib.getDocument({ data: bytes.slice(), isEvalSupported: false, enableXfa: false });
+            const doc = await task.promise;
+            info.textContent = doc.numPages + (doc.numPages === 1 ? ' page' : ' pages');
+            const holders = [];
+            for (let i = 1; i <= doc.numPages; i++) {
+              const holder = document.createElement('div');
+              holder.className = 'sd-viewer-page';
+              holder.dataset.page = String(i);
+              holder.setAttribute('aria-label', 'Page ' + i);
+              body.append(holder);
+              holders.push(holder);
+            }
+            const first = await doc.getPage(1);
+            const base = first.getViewport({ scale: 1 });
+            const drawn = new Map();
+            async function draw(holder) {
+              const n = Number(holder.dataset.page);
+              const width = Math.max(200, Math.min(body.clientWidth - 34, 860) * zoom);
+              const key = n + '@' + Math.round(width);
+              if (drawn.get(holder) === key) return;
+              drawn.set(holder, key);
+              const page = await doc.getPage(n);
+              const vp1 = page.getViewport({ scale: 1 });
+              const scale = width / vp1.width;
+              const dpr = Math.min(window.devicePixelRatio || 1, 2);
+              const vp = page.getViewport({ scale: scale * dpr });
+              const canvas = document.createElement('canvas');
+              canvas.width = Math.ceil(vp.width);
+              canvas.height = Math.ceil(vp.height);
+              canvas.style.width = Math.round(vp.width / dpr) + 'px';
+              await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+              if (drawn.get(holder) !== key) return;
+              holder.replaceChildren(canvas);
+              holder.style.minHeight = '';
+              page.cleanup();
+            }
+            const size = () => {
+              const width = Math.max(200, Math.min(body.clientWidth - 34, 860) * zoom);
+              for (const h of holders) {
+                if (!h.firstChild) h.style.minHeight = Math.round(width * base.height / base.width) + 'px';
+                h.style.width = Math.round(width) + 'px';
+              }
+            };
+            const seen = new IntersectionObserver((entries) => {
+              for (const e of entries) if (e.isIntersecting) draw(e.target).catch(() => {});
+            }, { root: body, rootMargin: '600px 0px' });
+            size();
+            for (const h of holders) seen.observe(h);
+            rerender = () => {
+              size();
+              for (const h of holders) {
+                const r = h.getBoundingClientRect(), b = body.getBoundingClientRect();
+                if (r.bottom > b.top - 600 && r.top < b.bottom + 600) draw(h).catch(() => {});
+              }
+            };
+          } catch (err) {
+            info.textContent = '';
+            const p = document.createElement('p');
+            p.textContent = 'এই PDF টা দেখানো গেল না। Download করে খুলে দেখুন।';
+            body.append(p);
+          }
+        })();
+      } else {
+        const pre = document.createElement('div');
+        pre.className = 'sd-viewer-text';
+        pre.textContent = text || 'এই ধরনের file-এর ভেতরের লেখা দেখানো যাচ্ছে না। Download করে খুলে দেখুন।';
+        body.append(pre);
+        info.textContent = /\.docx$/i.test(name) ? 'Word · text only' : '';
+        rerender = () => { pre.style.fontSize = (14 * zoom) + 'px'; };
+      }
+      body.focus();
+    });
+  };
+
   window.smartdocsPdfText = async function (bytes) {
     let task = null;
     try {
@@ -1116,6 +1249,22 @@
       body,
     });
     return JSON.stringify({ id: res.id, md5: res.md5Checksum || '', link: res.webViewLink || '' });
+  };
+
+  // Moves a file this app made into another folder path and renames it.
+  window.smartdocsDriveMove = async function (token, fileId, foldersJson, name) {
+    let parent = 'root';
+    for (const f of JSON.parse(foldersJson)) parent = await ensureFolder(token, f, parent);
+    const id = encodeURIComponent(fileId);
+    const now = await api(token, DRIVE + '/' + id + '?fields=parents');
+    const old = (now.parents || []).filter((p) => p !== parent).join(',');
+    const query = '?fields=id&addParents=' + encodeURIComponent(parent) + (old ? '&removeParents=' + encodeURIComponent(old) : '');
+    await api(token, DRIVE + '/' + id + query, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+      body: JSON.stringify({ name }),
+    });
+    return null;
   };
 
   window.smartdocsDriveListBackups = async function (token, foldersJson) {

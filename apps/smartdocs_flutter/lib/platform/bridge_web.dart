@@ -73,6 +73,12 @@ external JSPromise<JSString> _driveToken(JSString clientId);
 @JS('smartdocsDriveUpload')
 external JSPromise<JSString> _driveUpload(JSString token, JSString folders, JSString name, JSString type, JSUint8Array bytes);
 
+@JS('smartdocsDriveMove')
+external JSPromise<JSAny?> _driveMove(JSString token, JSString fileId, JSString folders, JSString name);
+
+@JS('smartdocsPreview')
+external JSPromise<JSAny?> _preview(JSString name, JSString type, JSUint8Array bytes, JSString text);
+
 @JS('smartdocsDriveListBackups')
 external JSPromise<JSString> _driveListBackups(JSString token, JSString folders);
 
@@ -259,6 +265,27 @@ class WebBridge implements PlatformBridge {
     final raw = (await _driveUpload(token.toJS, jsonEncode(folders).toJS, name.toJS, mime.toJS, bytes.toJS).toDart).toDart;
     final m = jsonDecode(raw) as Map<String, dynamic>;
     return DriveUpload(fileId: m['id'] as String, md5: (m['md5'] as String?) ?? '', link: (m['link'] as String?) ?? '');
+  }
+
+  @override
+  Future<void> driveMove({
+    required String token,
+    required String fileId,
+    required List<String> folders,
+    required String name,
+  }) async {
+    await _driveMove(token.toJS, fileId.toJS, jsonEncode(folders).toJS, name.toJS).toDart;
+  }
+
+  @override
+  Future<bool> showPreview({
+    required String name,
+    required String mime,
+    required Uint8List bytes,
+    String text = '',
+  }) async {
+    unawaited(_preview(name.toJS, mime.toJS, bytes.toJS, text.toJS).toDart);
+    return true;
   }
 
   @override

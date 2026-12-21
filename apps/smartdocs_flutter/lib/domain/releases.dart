@@ -15,9 +15,18 @@ class ReleaseNote {
   final List<String> highlights;
 }
 
-const currentAppVersion = '0.3.8';
+const currentAppVersion = '0.3.9';
 
 const releaseNotes = <ReleaseNote>[
+  ReleaseNote(
+    version: '0.3.9',
+    date: '2026-12-21',
+    highlights: [
+      'Clean, readable file names after upload, such as "Passport - John - 2025-03-17.pdf" or "Deed & Dolil - Plot 2 - 2023-2029.pdf". Scanner and WhatsApp noise is removed, and two files never share a name.',
+      'Preview inside the app, no download: PDF pages with zoom, photos, and the text of Word files. Use the eye button, double-click a file, or Preview.',
+      'Tick one or many files (also in the Review queue) and Move them to any category, or type a new category name to make your own. Files already in Google Drive move and rename there too.',
+    ],
+  ),
   ReleaseNote(
     version: '0.3.8',
     date: '2026-12-21',

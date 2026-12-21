@@ -114,6 +114,34 @@ class MemoryBridge implements PlatformBridge {
   @override
   Future<String> driveSignIn() async => 'test-token';
 
+  /// Drive moves made in tests: file id → (folders, name).
+  final driveMoves = <String, ({List<String> folders, String name})>{};
+
+  /// Files opened in the viewer, by name.
+  final previews = <String>[];
+
+  @override
+  Future<void> driveMove({
+    required String token,
+    required String fileId,
+    required List<String> folders,
+    required String name,
+  }) async {
+    if (failUploads) throw StateError('offline');
+    driveMoves[fileId] = (folders: List.of(folders), name: name);
+  }
+
+  @override
+  Future<bool> showPreview({
+    required String name,
+    required String mime,
+    required Uint8List bytes,
+    String text = '',
+  }) async {
+    previews.add(name);
+    return true;
+  }
+
   @override
   Future<DriveUpload> driveUpload({
     required String token,

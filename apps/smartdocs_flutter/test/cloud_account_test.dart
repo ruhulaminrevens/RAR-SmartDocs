@@ -406,7 +406,7 @@ void main() {
     final account = CloudAccount(bridge, config: config, transport: cloud, clock: now);
     await account.start();
 
-    final made = await account.createCompanies(['Nabiad Baroipara', ' example trading ', '', 'NZ Corporation', 'Nabiad Baroipara']);
+    final made = await account.createCompanies(['North Example Ltd', ' example trading ', '', 'Delta Example Corp', 'North Example Ltd']);
     expect(made, contains('2টা company তৈরি'));
     expect(made, contains('2টা নাম আগে থেকেই ছিল'));
     expect(cloud.calls.where((c) => c == 'POST /rest/v1/rpc/create_workspace'), hasLength(2));
@@ -414,7 +414,7 @@ void main() {
 
     cloud.on('GET /rest/v1/workspaces', [
       {'id': wsId, 'kind': 'company', 'name': 'Example Trading', 'seat_limit': 10},
-      {'id': ws2, 'kind': 'company', 'name': 'Nabiad Baroipara', 'seat_limit': 10},
+      {'id': ws2, 'kind': 'company', 'name': 'North Example Ltd', 'seat_limit': 10},
     ]);
     await account.refresh();
     expect(account.manageableWorkspaces.map((w) => w.id), [wsId, ws2]);

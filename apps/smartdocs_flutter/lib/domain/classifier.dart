@@ -231,23 +231,88 @@ DateTime? _safeDate(int y, int m, int d) {
   return dt.month == m ? dt : null;
 }
 
-/// Clean file name for the vault, `Workspace_Category_Year.ext`,
-/// using only characters that are safe in every cloud provider.
+/// Clean, readable vault name: `Category - Subject - Date.ext`, for example
+/// "Deed - Plot 2 - 2023-2029.pdf" or "Passport - John - 2025-03-17.pdf".
+///
+/// The subject is what is left of the original name once scanner, phone and
+/// WhatsApp noise and the category's own words are taken out, so two deeds
+/// keep apart. The workspace is the folder above, so it is not repeated.
+/// Only characters that every cloud provider accepts are used.
 String suggestedName({
-  required String workspace,
+  String workspace = '',
   required DocCategory category,
   required String originalName,
   String? year,
 }) {
   final ext = RegExp(r'\.([A-Za-z0-9]{2,5})$').firstMatch(originalName)?.group(1)?.toLowerCase();
   if (category.code == otherCode) return originalName;
-  String clean(String s) => s
-      .replaceAll(RegExp(r'[^A-Za-z0-9\u0980-\u09FF]+'), '_')
-      .replaceAll(RegExp(r'_+'), '_')
-      .replaceAll(RegExp(r'^_|_$'), '');
-  final parts = [clean(workspace), clean(category.en), if (year != null) year];
-  final base = parts.where((p) => p.isNotEmpty).join('_');
-  return ext == null ? base : '$base.$ext';
+  var base = originalName
+      .replaceAll(RegExp(r'\.[A-Za-z0-9]{2,5}$'), '')
+      .replaceAll(RegExp(r'\b(IMG|VID|DOC|AUD|PTT|STK)-\d{8}-WA\d+', caseSensitive: false), ' ');
+
+  // Dates: a span like 2023-2029 says most, then a full date, then the year.
+  String? date;
+  final span = RegExp(r'(?<!\d)(20\d\d)\s*[-–_ ]\s*(20\d\d|\d\d)(?![\d-])').firstMatch(base);
+  final full = RegExp(r'(?<!\d)(20\d\d)[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?!\d)').firstMatch(base);
+  if (span != null && full?.start != span.start) {
+    final end = span.group(2)!;
+    date = '${span.group(1)}-${end.length == 2 ? '20$end' : end}';
+    base = base.replaceRange(span.start, span.end, ' ');
+  }
+  if (full != null) {
+    date ??= '${full.group(1)}-${full.group(2)}-${full.group(3)}';
+    base = base.replaceAll(RegExp(r'(?<!\d)20\d\d[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?:[_ -]?\d{4,6})?(?!\d)'), ' ');
+  }
+  date ??= year;
+
+  base = base
+      .replaceAll(RegExp(r'[_\.\-+]+'), ' ')
+      // WhatsApp, camera, scanner and AI image noise.
+      .replaceAll(RegExp(r'\b(IMG|DSC|PXL|SCN|SCAN|CamScanner|ChatGPT Image|Screenshot|WhatsApp Image)\b', caseSensitive: false), ' ')
+      .replaceAll(RegExp(r'\b(document|scanned|scan|copy|final|new|image|photo|file|untitled|removebg|preview)\b', caseSensitive: false), ' ')
+      .replaceAll(RegExp(r'\(\d+\)'), ' ');
+  if (year != null) base = base.replaceAll(RegExp('(?<!\\d)$year(?!\\d)'), ' ');
+  // Long digit runs are timestamps or serials from the device, not names.
+  base = base.replaceAll(RegExp(r'(?<![\dA-Za-z])\d{6,}(?![\dA-Za-z])'), ' ');
+  // The category already says "Deed"; do not repeat it in the subject.
+  final words = {...category.keywords, ...category.nameKeywords, category.en, category.bn}
+      .map((k) => k.toLowerCase().trim())
+      .where((k) => k.isNotEmpty)
+      .toList()
+    ..sort((a, b) => b.length.compareTo(a.length));
+  for (final k in words) {
+    final latin = RegExp(r'^[a-z0-9 &/()]+$').hasMatch(k);
+    final pattern = latin ? RegExp('(?<![a-z0-9])${RegExp.escape(k)}(?![a-z0-9])', caseSensitive: false) : RegExp(RegExp.escape(k));
+    base = base.replaceAll(pattern, ' ');
+  }
+  base = base.replaceAll(RegExp(r'[\\/:*?"<>|#%{}~&]+'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+  final subject = base.split(' ').where((w) => w.isNotEmpty).map(_niceWord).join(' ');
+  final clipped = subject.length > 60 ? subject.substring(0, 60).trim() : subject;
+
+  final parts = [category.en.replaceAll(RegExp(r'[\\/:*?"<>|]+'), ' ').trim(), clipped, if (date != null) date]
+      .where((p) => p.isNotEmpty)
+      .toList();
+  final name = parts.join(' - ');
+  return ext == null ? name : '$name.$ext';
+}
+
+/// "JOHN" → "John", "acme" → "Acme"; acronyms (NZ, MD, BIN), words with
+/// digits and Bangla stay as written.
+String _niceWord(String w) {
+  if (!RegExp(r'^[A-Za-z]+$').hasMatch(w)) return w;
+  if (w.length <= 3 && w == w.toUpperCase()) return w;
+  if (w != w.toUpperCase() && w != w.toLowerCase()) return w; // already mixed case
+  return w[0].toUpperCase() + w.substring(1).toLowerCase();
+}
+
+/// Adds " (2)", " (3)" … before the extension until the name is not taken.
+String uniqueName(String name, bool Function(String) taken) {
+  if (!taken(name)) return name;
+  final m = RegExp(r'^(.*?)(\.[A-Za-z0-9]{2,5})?$').firstMatch(name)!;
+  for (var i = 2;; i++) {
+    final candidate = '${m.group(1)} ($i)${m.group(2) ?? ''}';
+    if (!taken(candidate)) return candidate;
+  }
 }
 
 /// WhatsApp names its media IMG-20261220-WA0012.jpg, DOC-…-WA0003.pdf.

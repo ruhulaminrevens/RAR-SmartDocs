@@ -66,6 +66,20 @@ def check(width):
         wait_for(lambda: script("return window.wheelLog.length >= 1"), 5)
         assert script("return window.wheelLog.length === 1 && window.wheelLog[0][0] === true"), script("return window.wheelLog")
         print("PASS wheel glide: notch eased into small steps, trackpad passes", width, flush=True)
+        # In-app viewer: a PDF is drawn page by page and closes cleanly.
+        script("""
+          const pdf = '%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\\n2 0 obj<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>endobj\\n' +
+            '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 280]>>endobj\\n4 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 280]>>endobj\\ntrailer<</Root 1 0 R>>\\n%%EOF';
+          window.previewDone = false;
+          window.smartdocsPreview('Deed - Plot 2 - 2023-2029.pdf', 'application/pdf', new TextEncoder().encode(pdf), '')
+            .then(() => window.previewDone = true);
+        """)
+        wait_for(lambda: script("return document.querySelectorAll('dialog.sd-viewer .sd-viewer-page canvas').length >= 1"), 20)
+        assert script("return document.querySelector('.sd-viewer-info').textContent") == "2 pages"
+        assert script("return document.querySelector('.sd-viewer-title').textContent") == "Deed - Plot 2 - 2023-2029.pdf"
+        script("document.querySelector('dialog.sd-viewer [data-zoom-in]').click(); document.querySelector('dialog.sd-viewer [data-close]').click()")
+        wait_for(lambda: script("return window.previewDone && !document.querySelector('dialog.sd-viewer')"), 5)
+        print("PASS in-app PDF preview, zoom and close", width, flush=True)
         script("""
           window.testPick = function(count) {
             window.pickedNames = null;

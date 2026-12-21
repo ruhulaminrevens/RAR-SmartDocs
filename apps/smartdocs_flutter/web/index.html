@@ -114,6 +114,22 @@
     .sd-import :focus-visible { outline:2px solid #81CDFF; outline-offset:2px; }
     .sd-import.light :focus-visible { outline-color:#1957DB; }
     .sd-import button { min-height:42px; }
+    .sd-viewer { width:min(1100px,96vw); height:92dvh; max-height:92dvh; padding:0; display:flex; flex-direction:column; overflow:hidden; }
+    .sd-viewer:not([open]) { display:none; }
+    .sd-viewer-bar { display:flex; align-items:center; gap:10px; padding:10px 12px 10px 18px; border-bottom:1px solid #253759; flex-wrap:wrap; }
+    .sd-viewer-title { flex:1 1 200px; min-width:0; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .sd-viewer-info { font-size:12px; color:#94A8CE; }
+    .sd-viewer-tools { display:flex; gap:4px; }
+    .sd-viewer-tools button { min-height:0 !important; height:32px; padding:0 11px !important; border-radius:99px !important; font-size:13px !important; }
+    .sd-viewer-tools [data-save] { background:linear-gradient(135deg,#6D35FF,#3D6BFF 55%,#2FC4F0) !important; color:#fff !important; }
+    .sd-viewer-body { flex:1; overflow:auto; padding:12px; display:flex; flex-direction:column; align-items:center; gap:12px; background:#05070F;
+      overscroll-behavior:contain; outline:none; }
+    .sd-viewer-page { background:#fff; border-radius:4px; box-shadow:0 6px 24px #0008; max-width:none; flex:none; }
+    .sd-viewer-page canvas { display:block; border-radius:4px; }
+    .sd-viewer-img { max-width:none; height:auto; flex:none; border-radius:6px; background:#fff; }
+    .sd-viewer-text { width:min(820px,100%); white-space:pre-wrap; background:#fff; color:#101828; border-radius:6px; padding:28px 32px;
+      font:14px/1.7 "Hind Siliguri",system-ui,sans-serif; box-sizing:border-box; }
+    .sd-import.light .sd-viewer-body { background:#E9EDF6; }
     .sd-filters button { min-height:0; }
     @media (max-width:560px) { .sd-filters .sd-tools { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; } .sd-filters .sd-tools-group { flex-wrap:nowrap; } .sd-filters .sd-tools-group > * { flex:none; } }
     html.light, html.light body { background:#F4F5FD; }

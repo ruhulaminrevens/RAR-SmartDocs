@@ -62,6 +62,7 @@ class LocalDoc {
     this.local = true,
     this.ocrPrivate = false,
     this.syncHash,
+    this.cloudMovePending = false,
     List<Map<String, String>>? history,
   }) : history = history ?? [];
 
@@ -106,6 +107,10 @@ class LocalDoc {
   /// Team vault: fingerprint of the details last agreed with the server, or
   /// null when this document was never synced.
   String? syncHash;
+
+  /// The Drive copy still sits under its old name or folder; the next time
+  /// Drive is reachable it is moved, not uploaded again.
+  bool cloudMovePending;
   final List<Map<String, String>> history;
 
   void log(String title, String detail, DateTime when) =>
@@ -145,6 +150,7 @@ class LocalDoc {
         if (!local) 'local': false,
         if (ocrPrivate) 'ocrPrivate': true,
         if (syncHash != null) 'syncHash': syncHash,
+        if (cloudMovePending) 'cloudMove': true,
         'history': history,
       };
 
@@ -182,6 +188,7 @@ class LocalDoc {
         local: (j['local'] as bool?) ?? true,
         ocrPrivate: (j['ocrPrivate'] as bool?) ?? false,
         syncHash: j['syncHash'] as String?,
+        cloudMovePending: (j['cloudMove'] as bool?) ?? false,
         history: [
           for (final h in (j['history'] as List? ?? const []))
             {for (final e in (h as Map).entries) '${e.key}': '${e.value}'},
@@ -397,7 +404,158 @@ class LiveRepository extends DocumentRepository {
       );
 
   @override
-  List<DocCategory> get categories => categoriesFor(_wsKind);
+  List<DocCategory> get categories {
+    final base = categoriesFor(_wsKind);
+    final mine = customCategories;
+    if (mine.isEmpty) return base;
+    return [
+      ...base.where((c) => c.code != otherCode),
+      ...mine,
+      base.firstWhere((c) => c.code == otherCode),
+    ];
+  }
+
+  String get _customKey => '${_prefix}categories.v1';
+  String? _customScope;
+  List<DocCategory> _custom = const [];
+
+  @override
+  List<DocCategory> get customCategories {
+    if (_customScope != _prefix) {
+      _customScope = _prefix;
+      _custom = const [];
+      try {
+        final raw = bridge.readSetting(_customKey);
+        if (raw != null) {
+          _custom = [
+            for (final m in (jsonDecode(raw) as List).cast<Map<String, dynamic>>())
+              _customCategory(m['code'] as String, m['name'] as String),
+          ];
+        }
+      } catch (_) {
+        _custom = const [];
+      }
+    }
+    return _custom;
+  }
+
+  static DocCategory _customCategory(String code, String name) => DocCategory(
+        code: code,
+        en: name,
+        bn: name,
+        // The name itself is a keyword, so later files named like it land here.
+        keywords: [name.toLowerCase()],
+      );
+
+  @override
+  ({DocCategory? category, String? error}) createCategory(String name) {
+    if (!canEditVault) return (category: null, error: viewerNote);
+    final clean = name.replaceAll(RegExp(r'[\\/:*?"<>|#%{}~]+'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (clean.length < 2 || clean.length > 40) {
+      return (category: null, error: 'Category-র নাম ২ থেকে ৪০ অক্ষরের মধ্যে দিন।');
+    }
+    final same = categories.where((c) => c.en.toLowerCase() == clean.toLowerCase() || c.bn == clean).firstOrNull;
+    if (same != null) return (category: same, error: null);
+    // Codes stay plain ASCII (team sync checks them); a Bangla-only name
+    // gets a short fingerprint instead.
+    var slug = clean.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-').replaceAll(RegExp(r'^-+|-+$'), '');
+    if (slug.isEmpty) slug = sha256.convert(utf8.encode(clean)).toString().substring(0, 8);
+    if (slug.length > 50) slug = slug.substring(0, 50);
+    var code = 'my-$slug';
+    for (var i = 2; categories.any((c) => c.code == code); i++) {
+      code = 'my-$slug-$i';
+    }
+    final made = _customCategory(code, clean);
+    _custom = [...customCategories, made];
+    bridge.writeSetting(_customKey, jsonEncode([for (final c in _custom) {'code': c.code, 'name': c.en}]));
+    notifyListeners();
+    return (category: made, error: null);
+  }
+
+  @override
+  Future<String?> openPreview(String id) async {
+    final d = _find(id);
+    if (d == null) return null;
+    final bytes = await bridge.loadOriginal(_blob(d.id));
+    if (bytes == null) {
+      return d.cloudLink != null
+          ? 'এই file টা এই device-এ নেই। Drive-এ খুলুন দিয়ে দেখুন।'
+          : 'এই file টা এই device-এ নেই।';
+    }
+    final shown = await bridge.showPreview(name: d.newName, mime: d.mime, bytes: bytes, text: d.text);
+    return shown ? null : 'এখানে preview হয় না। Download করে খুলুন।';
+  }
+
+  @override
+  Future<String?> moveDocuments(List<String> ids, String categoryCode) async {
+    if (_busy != null) return 'An operation is already in progress.';
+    if (!canEditVault) return viewerNote;
+    final target = categories.where((c) => c.code == categoryCode).firstOrNull;
+    if (target == null) return 'এই category পাওয়া যায়নি।';
+    if (!canAccessRestrictedInTeam && target.restricted) return restrictedRoleNote;
+    final now = _clock();
+    var moved = 0, skipped = 0;
+    final fresh = <LocalDoc>[];
+    for (final id in ids.toSet()) {
+      final d = _find(id);
+      if (d == null || d.decision == Decision.rejected || (!canAccessRestrictedInTeam && _cat(d).restricted)) {
+        skipped++;
+        continue;
+      }
+      final oldPlace = '${_folders(d).join('/')}/${d.newName}';
+      if (d.categoryCode != target.code) {
+        d.log('Moved', '${_cat(d).en} → ${target.en}', now);
+        d.categoryCode = target.code;
+      }
+      d.confidence = 100; // a person chose it
+      if (d.decision == Decision.waiting) {
+        d.decision = Decision.filed;
+        d.log('Approved', [target.en, if (d.year != null) d.year!].join(' · '), now);
+        _decidedThisSession.add(d.id);
+        fresh.add(d);
+      }
+      d.newName = _name(d, target);
+      if (d.cloudId != null && '${_folders(d).join('/')}/${d.newName}' != oldPlace) d.cloudMovePending = true;
+      moved++;
+    }
+    if (moved == 0) return skipped > 0 ? 'বাছাই করা file গুলো সরানো যায়নি।' : null;
+    _save();
+    notifyListeners();
+    final cloudNote = await _applyCloudMoves();
+    if (autoSync) {
+      for (final d in fresh) {
+        await _uploadToConnectedClouds(d);
+      }
+    }
+    final parts = [
+      '$movedটা file "${target.en}"-এ রাখা হয়েছে',
+      if (skipped > 0) '$skippedটা সরানো যায়নি',
+      if (cloudNote != null) cloudNote,
+    ];
+    return '${parts.join(', ')}।';
+  }
+
+  /// Moves Drive copies whose category or name changed. Returns a note when
+  /// some still wait for Drive.
+  Future<String?> _applyCloudMoves() async {
+    final due = _docs.where((d) => d.cloudMovePending && d.cloudId != null).toList();
+    if (due.isEmpty) return null;
+    if (_token == null) return 'Drive-এর copy পরের sync-এ নতুন folder-এ যাবে';
+    var failed = 0;
+    for (final d in due) {
+      try {
+        await bridge.driveMove(token: _token!, fileId: d.cloudId!, folders: _folders(d), name: d.newName);
+        d.cloudMovePending = false;
+        d.log('Moved in Google Drive', _folders(d).skip(2).join(' / '), _clock());
+      } catch (e) {
+        failed++;
+        if ('$e'.contains('401')) _token = null;
+      }
+    }
+    _save();
+    notifyListeners();
+    return failed == 0 ? null : '$failedটা Drive copy এখনো সরানো যায়নি, পরে আবার চেষ্টা হবে';
+  }
 
   @override
   bool get isEmpty => _docs.isEmpty;
@@ -431,8 +589,17 @@ class LiveRepository extends DocumentRepository {
 
   DocCategory _cat(LocalDoc d) => categoryByCode(categories, d.categoryCode);
 
-  String _name(LocalDoc d, DocCategory c) =>
-      suggestedName(workspace: _wsName, category: c, originalName: d.originalName, year: d.year);
+  /// Readable vault name, made unique within the document's folder.
+  String _name(LocalDoc d, DocCategory c) {
+    final base = suggestedName(category: c, originalName: d.originalName, year: d.year);
+    final key = c.perYear && d.year != null ? '${c.code}/${d.year}' : c.code;
+    final taken = {
+      for (final o in _docs)
+        if (!identical(o, d) && o.id != d.id && o.decision != Decision.rejected && _folderKey(o) == key)
+          o.newName.toLowerCase(),
+    };
+    return uniqueName(base, (n) => taken.contains(n.toLowerCase()));
+  }
 
   List<String> _folders(LocalDoc d) {
     final c = _cat(d);
@@ -1223,8 +1390,9 @@ class LiveRepository extends DocumentRepository {
   Future<String?> syncToCloud() async {
     if (_busy != null) return 'An operation is already in progress.';
     if (_token == null) return connectCloud();
+    final moveNote = await _applyCloudMoves();
     final pending = _filed.where((d) => !d.cloudVerified && d.local).toList();
-    if (pending.isEmpty) return 'সব file Drive-এ আছে, যাচাইও হয়েছে।';
+    if (pending.isEmpty) return moveNote == null ? 'সব file Drive-এ আছে, যাচাইও হয়েছে।' : '$moveNote।';
     var ok = 0, failed = 0;
     try {
       for (var i = 0; i < pending.length; i++) {

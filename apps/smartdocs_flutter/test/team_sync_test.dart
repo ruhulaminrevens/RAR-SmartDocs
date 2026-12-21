@@ -277,18 +277,18 @@ void main() {
 
   group('company group', () {
     FakeTeam groupTeam() => FakeTeam(server, 'alice', 'owner', companies: const [
-          ('ws2', 'Nabiad Baroipara'),
-          ('ws3', 'Nabiad Chawkbazar'),
-          ('ws4', 'NZ Corporation'),
+          ('ws2', 'North Example Ltd'),
+          ('ws3', 'South Example Ltd'),
+          ('ws4', 'Delta Example Corp'),
         ]);
 
     test('a document naming a sister company goes to that company', () async {
       final team = groupTeam();
       final a = device(team);
       final bridge = a.bridge as MemoryBridge;
-      bridge.texts['tl.pdf'] = 'Trade License 2026. Name of the business: Nabiad Baroipara, Kaliganj';
+      bridge.texts['tl.pdf'] = 'Trade License 2026. Name of the business: North Example Ltd';
       final msg = await a.addPicked([file('tl.pdf', 'x')]);
-      expect(msg, contains('Nabiad Baroipara'));
+      expect(msg, contains('North Example Ltd'));
       expect(team.otherRows['ws2'], hasLength(1));
       expect(server.rows, isEmpty);
     });
@@ -296,7 +296,7 @@ void main() {
     test('a document naming two companies stays where it was added', () async {
       final team = groupTeam();
       final a = device(team);
-      (a.bridge as MemoryBridge).texts['inv.pdf'] = 'Invoice from Nabiad Chawkbazar to NZ Corporation';
+      (a.bridge as MemoryBridge).texts['inv.pdf'] = 'Invoice from South Example Ltd to Delta Example Corp';
       await a.addPicked([file('inv.pdf', 'x')]);
       await a.syncTeam();
       expect(server.rows, hasLength(1));
@@ -304,9 +304,9 @@ void main() {
     });
 
     test('a shorter name inside a longer one does not count as a second company', () async {
-      final team = FakeTeam(server, 'alice', 'owner', companies: const [('ws2', 'Nabiad Baroipara'), ('ws5', 'Nabiad')]);
+      final team = FakeTeam(server, 'alice', 'owner', companies: const [('ws2', 'North Example Ltd'), ('ws5', 'North')]);
       final a = device(team);
-      (a.bridge as MemoryBridge).texts['tl.pdf'] = 'Trade License: Nabiad Baroipara';
+      (a.bridge as MemoryBridge).texts['tl.pdf'] = 'Trade License: North Example Ltd';
       await a.addPicked([file('tl.pdf', 'x')]);
       expect(team.otherRows['ws2'], hasLength(1));
     });
@@ -318,7 +318,7 @@ void main() {
         ..team = team;
       addTearDown(repo.dispose);
       repo.switchSpace(repo.ensureSpace('Family', 'personal').id);
-      (repo.bridge as MemoryBridge).texts['salary.pdf'] = 'Salary certificate, NZ Corporation';
+      (repo.bridge as MemoryBridge).texts['salary.pdf'] = 'Salary certificate, Delta Example Corp';
       await repo.addPicked([file('salary.pdf', 'x')]);
       expect(repo.documents().length + repo.reviewQueue().length, 1);
       expect(team.otherRows.values.every((m) => m.isEmpty), isTrue);
@@ -332,12 +332,12 @@ void main() {
           'expires_on': '2027-01-10', 'status': 'filed', 'trashed_at': null},
       };
       final found = await a.groupSearch('123456789');
-      expect(found.single.company, 'Nabiad Chawkbazar');
+      expect(found.single.company, 'South Example Ltd');
       expect(found.single.spaceId, 'cloud:ws3');
       final soon = await a.groupRenewals();
       expect(soon.single.fileName, 'BIN Certificate.pdf');
       await a.openCompany('cloud:ws3');
-      expect(a.workspace.name, 'Nabiad Chawkbazar');
+      expect(a.workspace.name, 'South Example Ltd');
       expect(a.documents().single.fileName, 'BIN Certificate.pdf');
     });
   });
@@ -346,7 +346,7 @@ void main() {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final team = FakeTeam(server, 'alice', 'owner', companies: const [('ws3', 'Nabiad Chawkbazar')]);
+    final team = FakeTeam(server, 'alice', 'owner', companies: const [('ws3', 'South Example Ltd')]);
     team.otherRows['ws3'] = {
       'c' * 64: {'sha256': 'c' * 64, 'file_name': 'Trade License 2026 with a long name.pdf', 'category_code': 'trade-license',
         'ocr_text': '', 'expires_on': '2027-01-10', 'status': 'filed', 'trashed_at': null},

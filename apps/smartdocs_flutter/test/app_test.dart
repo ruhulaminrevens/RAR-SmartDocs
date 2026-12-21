@@ -242,7 +242,7 @@ void main() {
     await tester.tap(find.text('Vault'));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('All documents'), findsOneWidget);
-    expect(find.text('My_Company_Trade_License_2026.pdf'), findsWidgets);
+    expect(find.text('Trade License - 2026.pdf'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 

@@ -2,7 +2,7 @@
 
 Date: 21 December 2026 · Status: accepted (owner chose "Group সুবিধা বানান")
 
-Owner's case: one office login runs about ten sister companies (Nabiad Chawkbazar, Nabiad Baroipara, NZ Corporation, …). Files must stay in free cloud storage (Google Drive), not in Supabase, and the database must stay small.
+Owner's case: one office login runs about ten sister companies (company names kept out of this public repository). Files must stay in free cloud storage (Google Drive), not in Supabase, and the database must stay small.
 
 ## Decision
 

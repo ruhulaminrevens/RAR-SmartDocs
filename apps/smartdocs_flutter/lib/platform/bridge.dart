@@ -160,6 +160,24 @@ abstract class PlatformBridge {
   /// Asks Google for a token limited to files this app creates.
   Future<String> driveSignIn();
 
+  /// Moves a file this app created in Google Drive into [folders] (made when
+  /// missing) and renames it to [name].
+  Future<void> driveMove({
+    required String token,
+    required String fileId,
+    required List<String> folders,
+    required String name,
+  });
+
+  /// Opens the file in a viewer inside the app (PDF pages, photo, or the
+  /// text read from a Word file). Returns false where no viewer exists.
+  Future<bool> showPreview({
+    required String name,
+    required String mime,
+    required Uint8List bytes,
+    String text = '',
+  });
+
   /// Creates [folders] under My Drive when missing, then uploads.
   Future<DriveUpload> driveUpload({
     required String token,

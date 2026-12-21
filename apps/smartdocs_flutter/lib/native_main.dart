@@ -319,6 +319,24 @@ class NativeVault implements PlatformBridge {
       throw UnsupportedError('Offline preview');
 
   @override
+  Future<void> driveMove({
+    required String token,
+    required String fileId,
+    required List<String> folders,
+    required String name,
+  }) async =>
+      throw UnsupportedError('Offline preview');
+
+  @override
+  Future<bool> showPreview({
+    required String name,
+    required String mime,
+    required Uint8List bytes,
+    String text = '',
+  }) async =>
+      false;
+
+  @override
   Future<List<CloudBackupEntry>> driveListBackups({
     required String token,
     required List<String> folders,

@@ -8,6 +8,7 @@ import '../../data/repository.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../widgets/motion.dart' show showGlideDialog;
+import '../widgets/move_dialog.dart';
 import '../widgets/archive_art.dart';
 import '../widgets/common.dart';
 
@@ -29,6 +30,18 @@ class ReviewScreen extends StatefulWidget {
 
 class _ReviewScreenState extends State<ReviewScreen> {
   late int _selected = _initialIndex();
+  final Set<String> _picked = {};
+
+  Future<void> _move(List<String> ids) async {
+    final repo = widget.repository;
+    final code = await showMoveDialog(context, repo, count: ids.length);
+    if (code == null || !mounted) return;
+    widget.run(() async {
+      final note = await repo.moveDocuments(ids, code);
+      if (mounted) setState(_picked.clear);
+      return note;
+    });
+  }
 
   int _initialIndex() {
     final queue = widget.repository.reviewQueue();
@@ -69,6 +82,12 @@ class _ReviewScreenState extends State<ReviewScreen> {
         title: 'Check before it is filed',
         actions: [
           if (widget.repository.isSample) const SampleBanner(),
+          if (!widget.repository.isSample)
+            PrimaryButton(
+              label: 'Preview',
+              icon: Icons.visibility_outlined,
+              onPressed: () => widget.run(() => widget.repository.openPreview(item.id)),
+            ),
           if (waiting > 0 && (approved || waiting > 1))
             SecondaryButton(label: 'Next pending', icon: Icons.skip_next_rounded, onPressed: () {
               for (var n = 1; n <= queue.length; n++) {
@@ -88,6 +107,35 @@ class _ReviewScreenState extends State<ReviewScreen> {
           ),
         ],
       ),
+      if (waiting > 1 || _picked.isNotEmpty)
+        Panel(
+          highlight: _picked.isNotEmpty,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Icon(_picked.isEmpty ? Icons.checklist_rounded : Icons.check_circle_rounded, color: Palette.of(context).accent, size: 20),
+              Text(
+                _picked.isEmpty ? 'একসাথে কয়েকটা file বেছে এক category-তে রাখুন' : '${_picked.length}টা file বাছা হয়েছে',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              TextButton(
+                onPressed: () => setState(() => _picked.addAll([for (final q in queue) if (q.decision == Decision.waiting) q.id])),
+                child: const Text('সব pending বাছুন'),
+              ),
+              if (_picked.isNotEmpty) TextButton(onPressed: () => setState(_picked.clear), child: const Text('Clear')),
+              PrimaryButton(
+                label: 'Move to…',
+                icon: Icons.drive_file_move_outline,
+                onPressed: _picked.isEmpty || widget.repository.isSample || widget.repository.busyMessage != null
+                    ? null
+                    : () => _move(_picked.toList()),
+              ),
+            ],
+          ),
+        ),
       LayoutBuilder(builder: (context, c) {
         final list = _QueueList(
           items: queue,
@@ -95,6 +143,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
           approvedIds: approvedIds,
           horizontal: c.maxWidth < 1180,
           onSelect: (i) => setState(() => _selected = i),
+          picked: _picked,
+          onPick: (id, on) => setState(() => on ? _picked.add(id) : _picked.remove(id)),
         );
         final viewer = _Viewer(item: item, repository: widget.repository);
         final panel = _AnalysisPanel(
@@ -156,8 +206,12 @@ class _QueueList extends StatelessWidget {
     required this.approvedIds,
     required this.horizontal,
     required this.onSelect,
+    required this.picked,
+    required this.onPick,
   });
 
+  final Set<String> picked;
+  final void Function(String id, bool on) onPick;
   final List<ReviewItem> items;
   final int selected;
   final Set<String> approvedIds;
@@ -173,6 +227,8 @@ class _QueueList extends StatelessWidget {
           selected: i == selected,
           approved: approvedIds.contains(items[i].id),
           onTap: () => onSelect(i),
+          picked: picked.contains(items[i].id),
+          onPick: (v) => onPick(items[i].id, v),
         ),
     ];
     if (horizontal) {
@@ -194,8 +250,17 @@ class _QueueList extends StatelessWidget {
 }
 
 class _QueueTile extends StatelessWidget {
-  const _QueueTile({required this.item, required this.selected, required this.approved, required this.onTap});
+  const _QueueTile({
+    required this.item,
+    required this.selected,
+    required this.approved,
+    required this.onTap,
+    required this.picked,
+    required this.onPick,
+  });
 
+  final bool picked;
+  final ValueChanged<bool> onPick;
   final ReviewItem item;
   final bool selected;
   final bool approved;
@@ -214,6 +279,7 @@ class _QueueTile extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: onTap,
+          onLongPress: approved ? null : () => onPick(!picked),
           child: Container(
             padding: const EdgeInsets.all(10),
             decoration: selected
@@ -225,7 +291,18 @@ class _QueueTile extends StatelessWidget {
                 : null,
             child: Row(
               children: [
-                const _Thumb(width: 40, height: 52),
+                if (approved)
+                  const _Thumb(width: 40, height: 52)
+                else
+                  SizedBox(
+                    width: 40,
+                    child: Checkbox(
+                      value: picked,
+                      onChanged: (v) => onPick(v ?? false),
+                      shape: const CircleBorder(),
+                      semanticLabel: 'Select ${item.fileName}',
+                    ),
+                  ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(

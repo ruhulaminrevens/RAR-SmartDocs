@@ -37,7 +37,7 @@ void main() {
     });
     final r = classify(fileName: 'Example_Traders.docx', text: docxText(bytes)!, categories: companyCategories);
     expect(r.category.code, 'letterhead');
-    expect(classify(fileName: 'Niramoy_Traders_Letterhead.docx', categories: companyCategories).category.code, 'letterhead');
+    expect(classify(fileName: 'Example_Traders_Letterhead.docx', categories: companyCategories).category.code, 'letterhead');
   });
 
   test('not a zip, not a Word file', () {

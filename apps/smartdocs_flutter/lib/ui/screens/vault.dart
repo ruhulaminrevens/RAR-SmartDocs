@@ -9,6 +9,7 @@ import '../../data/repository.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../widgets/motion.dart' show showGlideDialog;
+import '../widgets/move_dialog.dart';
 import '../widgets/archive_art.dart';
 import '../widgets/common.dart';
 import '../widgets/smart_folders.dart';
@@ -31,6 +32,7 @@ class _VaultScreenState extends State<VaultScreen> {
   static const _pageSize = 12;
   int _page = 0;
   String? _selectedId;
+  final Set<String> _picked = {};
   String _type = 'All files';
   String _order = 'Newest';
   bool _pending = false;
@@ -50,6 +52,19 @@ class _VaultScreenState extends State<VaultScreen> {
   void _reset() {
     _page = 0;
     _selectedId = null;
+  }
+
+  void _pick(String id, bool on) => setState(() => on ? _picked.add(id) : _picked.remove(id));
+
+  Future<void> _move(List<String> ids, {String? current}) async {
+    final repo = widget.repository;
+    final code = await showMoveDialog(context, repo, count: ids.length, current: current);
+    if (code == null || !mounted) return;
+    widget.run(() async {
+      final note = await repo.moveDocuments(ids, code);
+      if (mounted) setState(_picked.clear);
+      return note;
+    });
   }
 
   Widget _picker(String label, List<String> items, String current, ValueChanged<String> change) =>
@@ -202,6 +217,13 @@ class _VaultScreenState extends State<VaultScreen> {
           }) : null, icon: const Icon(Icons.chevron_right)),
         ],
       ]),
+      if (_picked.isNotEmpty)
+        _SelectionBar(
+          count: _picked.length,
+          onAll: () => setState(() => _picked.addAll(docs.map((d) => d.id))),
+          onClear: () => setState(_picked.clear),
+          onMove: busy || repo.isSample ? null : () => _move(_picked.toList()),
+        ),
       LayoutBuilder(builder: (context, c) {
         final tree = _FolderTree(
           folders: folders,
@@ -243,12 +265,17 @@ class _VaultScreenState extends State<VaultScreen> {
           sample: repo.isSample,
           repository: repo,
           onSelect: (i) => setState(() => _selectedId = docs[i].id),
+          picked: _picked,
+          onPick: _pick,
+          onPreview: (i) => widget.run(() => repo.openPreview(docs[i].id)),
         );
         final doc = docs[index];
         final detail = _DetailPanel(
           doc: doc,
           sample: repo.isSample,
           onDownload: () => widget.run(() => repo.downloadOriginal(doc.id)),
+          onPreview: () => widget.run(() => repo.openPreview(doc.id)),
+          onMove: repo.isSample ? null : () => _move([doc.id], current: doc.folderKey.split('/').first),
           onOpen: () => widget.run(() => repo.openInCloud(doc.id)),
           onOpenOneDrive: repo is LiveRepository ? () => widget.run(() => repo.openInOneDrive(doc.id)) : null,
           onRemove: () => _remove(doc),
@@ -407,8 +434,14 @@ class _DocumentList extends StatelessWidget {
     required this.sample,
     required this.repository,
     required this.onSelect,
+    required this.picked,
+    required this.onPick,
+    required this.onPreview,
   });
 
+  final Set<String> picked;
+  final void Function(String id, bool on) onPick;
+  final void Function(int) onPreview;
   final List<VaultDocument> docs;
   final int selected;
   final bool grid;
@@ -455,7 +488,12 @@ class _DocumentList extends StatelessWidget {
                 for (var i = 0; i < docs.length; i++)
                   SizedBox(
                     width: w,
-                    child: HoverLift(child: _DocCard(doc: docs[i], selected: i == selected, repository: repository, onTap: () => onSelect(i))),
+                    child: HoverLift(child: _DocCard(
+                      doc: docs[i], selected: i == selected, repository: repository, onTap: () => onSelect(i),
+                      picked: picked.contains(docs[i].id),
+                      onPick: (v) => onPick(docs[i].id, v),
+                      onPreview: () => onPreview(i),
+                    )),
                   ),
               ],
             );
@@ -465,7 +503,12 @@ class _DocumentList extends StatelessWidget {
             padding: const EdgeInsets.all(6),
             child: Column(
               children: [
-                for (var i = 0; i < docs.length; i++) _DocRow(doc: docs[i], selected: i == selected, onTap: () => onSelect(i)),
+                for (var i = 0; i < docs.length; i++) _DocRow(
+                  doc: docs[i], selected: i == selected, onTap: () => onSelect(i),
+                  picked: picked.contains(docs[i].id),
+                  onPick: (v) => onPick(docs[i].id, v),
+                  onPreview: () => onPreview(i),
+                ),
               ],
             ),
           ),
@@ -475,8 +518,19 @@ class _DocumentList extends StatelessWidget {
 }
 
 class _DocCard extends StatelessWidget {
-  const _DocCard({required this.doc, required this.selected, required this.repository, required this.onTap});
+  const _DocCard({
+    required this.doc,
+    required this.selected,
+    required this.repository,
+    required this.onTap,
+    required this.picked,
+    required this.onPick,
+    required this.onPreview,
+  });
 
+  final bool picked;
+  final ValueChanged<bool> onPick;
+  final VoidCallback onPreview;
   final VaultDocument doc;
   final bool selected;
   final DocumentRepository repository;
@@ -492,8 +546,10 @@ class _DocCard extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(AppRadii.card),
           onTap: onTap,
+          onDoubleTap: onPreview,
+          onLongPress: () => onPick(!picked),
           child: Panel(
-            highlight: selected,
+            highlight: selected || picked,
             padding: EdgeInsets.zero,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -506,12 +562,23 @@ class _DocCard extends StatelessWidget {
                   ),
                   alignment: Alignment.bottomCenter,
                   clipBehavior: Clip.hardEdge,
-                  child: doc.mime.startsWith('image/') && doc.hasOriginal
-                      ? _Thumbnail(key: ValueKey(doc.id), id: doc.id, repository: repository)
-                      : Transform.translate(
-                          offset: const Offset(0, 14),
-                          child: Transform.rotate(angle: -0.035, child: const _Page()),
-                        ),
+                  child: Stack(
+                    alignment: Alignment.bottomCenter,
+                    children: [
+                      doc.mime.startsWith('image/') && doc.hasOriginal
+                          ? _Thumbnail(key: ValueKey(doc.id), id: doc.id, repository: repository)
+                          : Transform.translate(
+                              offset: const Offset(0, 14),
+                              child: Transform.rotate(angle: -0.035, child: const _Page()),
+                            ),
+                      Positioned(top: 6, left: 6, child: _PickBox(value: picked, onChanged: onPick, label: doc.fileName)),
+                      Positioned(
+                        top: 6,
+                        right: 6,
+                        child: _GlassIcon(icon: Icons.visibility_outlined, tooltip: 'Preview', onPressed: onPreview),
+                      ),
+                    ],
+                  ),
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
@@ -580,8 +647,18 @@ class _Page extends StatelessWidget {
 }
 
 class _DocRow extends StatelessWidget {
-  const _DocRow({required this.doc, required this.selected, required this.onTap});
+  const _DocRow({
+    required this.doc,
+    required this.selected,
+    required this.onTap,
+    required this.picked,
+    required this.onPick,
+    required this.onPreview,
+  });
 
+  final bool picked;
+  final ValueChanged<bool> onPick;
+  final VoidCallback onPreview;
   final VaultDocument doc;
   final bool selected;
   final VoidCallback onTap;
@@ -596,15 +673,17 @@ class _DocRow extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
           onTap: onTap,
+          onDoubleTap: onPreview,
+          onLongPress: () => onPick(!picked),
           child: Container(
-            padding: const EdgeInsets.all(12),
-            decoration: selected
+            padding: const EdgeInsets.fromLTRB(4, 8, 8, 8),
+            decoration: selected || picked
                 ? BoxDecoration(color: Palette.of(context).selection, borderRadius: BorderRadius.circular(10))
                 : null,
             child: Row(
               children: [
-                const Icon(Icons.description_outlined, size: 18),
-                const SizedBox(width: 12),
+                _PickBox(value: picked, onChanged: onPick, label: doc.fileName),
+                const SizedBox(width: 6),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -614,7 +693,12 @@ class _DocRow extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
+                IconButton(
+                  tooltip: 'Preview',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.visibility_outlined, size: 19),
+                  onPressed: onPreview,
+                ),
                 StatusChip(tone: toneForStatus(doc.status), label: labelForStatus(doc.status)),
               ],
             ),
@@ -630,6 +714,8 @@ class _DetailPanel extends StatelessWidget {
     required this.doc,
     required this.sample,
     required this.onDownload,
+    required this.onPreview,
+    this.onMove,
     required this.onOpen,
     this.onOpenOneDrive,
     required this.onRemove,
@@ -641,6 +727,8 @@ class _DetailPanel extends StatelessWidget {
   final VaultDocument doc;
   final bool sample;
   final VoidCallback onDownload;
+  final VoidCallback onPreview;
+  final VoidCallback? onMove;
   final VoidCallback onOpen;
   final VoidCallback? onOpenOneDrive;
   final VoidCallback onRemove;
@@ -691,6 +779,8 @@ class _DetailPanel extends StatelessWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
+              PrimaryButton(label: 'Preview', icon: Icons.visibility_outlined, onPressed: onPreview),
+              if (onMove != null) SecondaryButton(label: 'Move', icon: Icons.drive_file_move_outline, onPressed: onMove),
               SecondaryButton(label: 'Download', icon: Icons.download_rounded, onPressed: onDownload),
               if (doc.googleDriveVerified && doc.driveLink != null)
                 SecondaryButton(label: 'Open in Drive', icon: Icons.open_in_new_rounded, onPressed: onOpen),
@@ -861,6 +951,90 @@ class _TrashDialog extends StatelessWidget {
           actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
         );
       },
+    );
+  }
+}
+
+
+/// A round tick box that sits on a card or row.
+class _PickBox extends StatelessWidget {
+  const _PickBox({required this.value, required this.onChanged, required this.label});
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Semantics(
+      label: 'Select $label',
+      checked: value,
+      child: SizedBox(
+        width: 36,
+        height: 36,
+        child: Checkbox(
+          value: value,
+          onChanged: (v) => onChanged(v ?? false),
+          shape: const CircleBorder(),
+          side: BorderSide(color: p.lineStrong, width: 1.6),
+          fillColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? p.accent : p.glass),
+        ),
+      ),
+    );
+  }
+}
+
+class _GlassIcon extends StatelessWidget {
+  const _GlassIcon({required this.icon, required this.tooltip, required this.onPressed});
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Material(
+      color: p.glass,
+      shape: const CircleBorder(),
+      child: IconButton(
+        tooltip: tooltip,
+        visualDensity: VisualDensity.compact,
+        icon: Icon(icon, size: 18, color: p.text),
+        onPressed: onPressed,
+      ),
+    );
+  }
+}
+
+/// Shown while files are ticked: how many, and what can be done with them.
+class _SelectionBar extends StatelessWidget {
+  const _SelectionBar({required this.count, required this.onAll, required this.onClear, required this.onMove});
+
+  final int count;
+  final VoidCallback onAll;
+  final VoidCallback onClear;
+  final VoidCallback? onMove;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Panel(
+      highlight: true,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Icon(Icons.check_circle_rounded, color: p.accent, size: 20),
+          Text('$countটা file বাছা হয়েছে', style: const TextStyle(fontWeight: FontWeight.w600)),
+          TextButton(onPressed: onAll, child: const Text('এই page-এর সব')),
+          TextButton(onPressed: onClear, child: const Text('Clear')),
+          PrimaryButton(label: 'Move to…', icon: Icons.drive_file_move_outline, onPressed: onMove),
+        ],
+      ),
     );
   }
 }

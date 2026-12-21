@@ -65,6 +65,19 @@ abstract class DocumentRepository extends ChangeNotifier {
   Future<String?> restoreFromTrash(String id) async => null;
   Future<String?> deleteForever(String id) async => null;
 
+  /// Opens the file in the app's own viewer, without downloading it.
+  Future<String?> openPreview(String id) async => _demoNote;
+
+  /// Files the given documents under [categoryCode], from the review queue or
+  /// the vault; their names and cloud copies follow.
+  Future<String?> moveDocuments(List<String> ids, String categoryCode) async => _demoNote;
+
+  /// Categories the user made for this vault.
+  List<DocCategory> get customCategories => const [];
+
+  /// Adds a category of the user's own to this vault.
+  ({DocCategory? category, String? error}) createCategory(String name) => (category: null, error: _demoNote);
+
   /// Messages from work the user did not start with a button (a drop).
   final notice = ValueNotifier<String?>(null);
 }

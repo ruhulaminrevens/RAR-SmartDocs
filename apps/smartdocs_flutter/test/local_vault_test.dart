@@ -92,7 +92,7 @@ void main() {
     await repo.approve(id, categoryCode: 'bsti', year: '2025');
     final doc = repo.documents().single;
     expect(doc.folderKey, 'bsti');
-    expect(doc.fileName, 'My_Company_BSTI_2025.jpg');
+    expect(doc.fileName, 'BSTI - 2025.jpg');
     expect(repo.waitingCount, 0);
     expect(repo.reviewQueue().single.decision, Decision.filed); // still shown this session
   });
@@ -110,7 +110,7 @@ void main() {
     repo.setWorkspace(name: 'Example Trading Ltd.', kind: 'company');
     final again = LiveRepository(bridge, clock: () => now);
     expect(again.workspace.name, 'Example Trading Ltd.');
-    expect(again.documents().single.fileName, 'Example_Trading_Ltd_TIN.pdf');
+    expect(again.documents().single.fileName, 'TIN - Certificate.pdf');
     expect(again.waitingCount, 1);
   });
 
@@ -165,7 +165,7 @@ void main() {
     final archive = Archive();
     expect(archive.isEmpty, isTrue);
     final names = repo.documents().map((d) => d.fileName).toList();
-    expect(names.toSet().length, 1); // same suggested name twice; export must still keep both
+    expect(names.toSet(), {'Trade License - 2026.pdf', 'Trade License - 2026 (2).pdf'}); // never two files with one name
     await repo.exportZip();
     expect(bridge.downloads, hasLength(1));
   });
