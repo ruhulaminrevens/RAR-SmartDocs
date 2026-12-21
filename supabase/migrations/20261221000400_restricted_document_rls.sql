@@ -22,7 +22,8 @@ as $$
   )
 $$;
 
-revoke all on function app_private.is_restricted_category(text) from public;
+revoke all on function app_private.is_restricted_category(text) from public, anon;
+grant execute on function app_private.is_restricted_category(text) to authenticated;
 
 create index if not exists documents_workspace_category_idx
   on public.documents (workspace_id, category_code);
