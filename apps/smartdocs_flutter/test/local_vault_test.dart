@@ -400,4 +400,99 @@ void main() {
       expect(repo.documents().single.oneDriveVerified, isTrue);
     });
   });
+
+  group('encrypted backups, Google Drive in-app restore and schedule', () {
+    test('encrypted backup requires 8+ char passphrase, rejects wrong passphrase and tampering, and restores cleanly', () async {
+      await repo.addPicked([file('TIN.pdf', 'secret-tin'), file('photo.jpg', 'secret-img', mime: 'image/jpeg')]);
+      expect(await repo.backup(passphrase: 'short'), contains('at least 8'));
+
+      final msg = await repo.backup(passphrase: 'StrongPass#2026');
+      expect(msg, contains('Encrypted backup prepared'));
+      expect(bridge.downloads.last, endsWith('.smartdocs.enc'));
+      final encrypted = Uint8List.fromList(bridge.lastDownload!);
+      expect(isEncryptedBackup(encrypted), isTrue);
+
+      final targetBridge = MemoryBridge()..backupInput = encrypted;
+      final restored = LiveRepository(targetBridge, clock: () => now)..setWorkspace(name: 'Restored', kind: 'company');
+
+      // Wrong passphrase must fail cleanly and import nothing
+      expect(
+        await restored.restore((_, __) async => true, askPassphrase: () async => 'WrongPass#9999'),
+        contains('Wrong passphrase'),
+      );
+      expect(targetBridge.originals, isEmpty);
+
+      // Single-bit tamper on ciphertext must fail authentication
+      final tamperedBody = Uint8List.fromList(encrypted);
+      tamperedBody[tamperedBody.length - 20] ^= 1;
+      targetBridge.backupInput = tamperedBody;
+      expect(
+        await restored.restore((_, __) async => true, askPassphrase: () async => 'StrongPass#2026'),
+        contains('Wrong passphrase or damaged'),
+      );
+
+      // Single-bit tamper on header (AAD) must fail authentication
+      final tamperedHeader = Uint8List.fromList(encrypted);
+      tamperedHeader[10] ^= 1;
+      targetBridge.backupInput = tamperedHeader;
+      expect(
+        await restored.restore((_, __) async => true, askPassphrase: () async => 'StrongPass#2026'),
+        contains('Wrong passphrase or damaged'),
+      );
+
+      // Valid passphrase restores all originals verified by SHA-256
+      targetBridge.backupInput = encrypted;
+      final ok = await restored.restore((_, n) async => n == 2, askPassphrase: () async => 'StrongPass#2026');
+      expect(ok, contains('Restored 2'));
+      expect(targetBridge.originals, hasLength(2));
+      expect(restored.waitingCount, 1);
+    });
+
+    test('encrypted Google Drive cloud backup can be listed and restored in-app', () async {
+      bridge.driveClientId = 'test';
+      await repo.connectCloud();
+      await repo.addPicked([file('BIN_certificate.pdf', 'bin-data')]);
+      repo.chooseBackupTarget(BackupTarget.google);
+      final up = await repo.backupToCloud((_) async => true, passphrase: 'CloudSecret#2026');
+      expect(up, contains('Google Drive verified'));
+      expect(repo.lastVerified('google'), contains('encrypted'));
+
+      final versions = await repo.listGoogleDriveBackups();
+      expect(versions, hasLength(1));
+      expect(versions.single.encrypted, isTrue);
+
+      // Restore from Drive into a fresh vault sharing the same Drive backend
+      final fresh = LiveRepository(bridge, clock: () => now);
+      final other = fresh.ensureSpace('Clean Target', 'company');
+      fresh.switchSpace(other.id);
+      await fresh.connectCloud();
+      final res = await fresh.restoreFromGoogleDrive(
+        versions.single,
+        (_, n) async => n == 1,
+        askPassphrase: () async => 'CloudSecret#2026',
+      );
+      expect(res, contains('Restored 1'));
+      expect(fresh.documents().single.docType, 'BIN (VAT)');
+    });
+
+    test('backup schedule tracks overdue reminders accurately', () async {
+      var currentTime = DateTime(2026, 12, 20, 10);
+      final timedRepo = LiveRepository(bridge, clock: () => currentTime)
+        ..setWorkspace(name: 'Timed Co', kind: 'company');
+      await timedRepo.addPicked([file('TIN.pdf', 'abc')]);
+      expect(timedRepo.isBackupDue, isFalse);
+
+      timedRepo.setBackupSchedule(BackupSchedule.daily);
+      expect(timedRepo.isBackupDue, isTrue);
+      expect(timedRepo.backupScheduleStatus, contains('Backup due now'));
+
+      await timedRepo.backup(passphrase: 'DailyPass#2026');
+      expect(timedRepo.isBackupDue, isFalse);
+      expect(timedRepo.backupScheduleStatus, contains('Next reminder in 1d'));
+
+      currentTime = currentTime.add(const Duration(days: 2));
+      expect(timedRepo.isBackupDue, isTrue);
+      expect(timedRepo.backupScheduleStatus, contains('Overdue'));
+    });
+  });
 }

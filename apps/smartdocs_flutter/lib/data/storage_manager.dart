@@ -97,7 +97,7 @@ extension MultiCloudStorage on LiveRepository {
   bool get _usesOneDrive =>
       primaryStorage == CloudProvider.oneDrive || secondaryStorage == CloudProvider.oneDrive;
 
-  /// OneDrive AppFolder relative folder path: <Workspace>/<Category>/[Year].
+  /// OneDrive AppFolder relative folder path: `Workspace/Category/[Year]`.
   /// Stored inside OneDrive's Apps/RAR SmartDocs approot.
   List<String> _oneDriveFolders(LocalDoc d) {
     final c = _cat(d);

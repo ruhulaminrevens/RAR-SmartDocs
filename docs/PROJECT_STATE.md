@@ -1,5 +1,13 @@
 # RAR SmartDocs — Project State / Handover
 
+## 21 December 2026 · Multi-Cloud Storage Manager, Encrypted Backups & OCR Privacy
+
+[ADR 0015](adr/0015-multi-cloud-storage-and-privacy.md) (branch `feat/multi-cloud-storage-manager` from `main` `34197bc`):
+- **Team Vault OCR privacy**: Per-vault `OcrSyncPolicy` (defaults to `nonSensitiveOnly`, keeping NID/Passport/Bank/Medical/Deed/Visa/Birth/Marriage OCR text local-only) + per-document `Keep OCR local` toggle in Vault detail panel; scrubs previously synced `ocr_text` on next sync. No DB migration required.
+- **OneDrive individual file organization & dual-cloud sync**: Per-vault Primary Storage (`Google Drive` / `OneDrive` / `Local only`), Secondary Backup Cloud, Auto-Sync toggle, and `Sync & migrate all clouds`. OneDrive files into `Apps/RAR SmartDocs/<Workspace>/<Category>/[Year]` via least-scope `Files.ReadWrite.AppFolder` with SHA-256 verification (simple PUT ≤ 4 MiB, Graph chunked upload session > 4 MiB). No OAuth scope expansion.
+- **Client-side encrypted backups (`SDEC` v1) & Google Drive in-app restore**: Web Crypto `PBKDF2-HMAC-SHA256` (310,000 iterations) + `AES-256-GCM` (AAD-authenticated 37-byte header) for `.smartdocs.enc` local and cloud backups; Google Drive in-app backup version picker with MD5 check; browser storage quota bar; backup schedule reminders (`manual`/`daily`/`weekly`/`monthly`).
+- **Pending live verification (NOT_RUN)**: Real personal Google/Microsoft OAuth sign-in, OneDrive live upload/restore on `https://files.freebangla.com/`, and physical Windows/Android device QA on draft PR #10 (which currently has a merge conflict in `docs/PROJECT_STATE.md` against `main`).
+
 ## OneDrive web backup · development
 
 Settings → Backup → Cloud backup → OneDrive, Google Drive or Both clouds. Selection and last verification persist per vault on this device. One snapshot, independent results, manual retry. Google restore uses a downloaded .smartdocs file via Restore backup. OneDrive restore uses Choose backup. Local vaults only, no background sync. Each operation uses an account picker with delegated Files.ReadWrite.AppFolder and PKCE. Unencrypted originals and metadata, 128 MiB cap. Upload is verified by readback. The digest detects damage, not malicious replacement. Personal and work account consent, upload and restore with synthetic data pending on the registered HTTPS origin. No changes to native PR #10.
