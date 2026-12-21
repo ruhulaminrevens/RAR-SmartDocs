@@ -106,7 +106,7 @@ class _SetupScreenState extends State<SetupScreen> {
     });
   }
 
-  Widget _navigation(List<String> tabs) {
+  Widget _navigation(List<String> tabs, {required bool compact}) {
     final palette = Palette.of(context);
     final theme = Theme.of(context).textTheme;
     const icons = {
@@ -120,7 +120,6 @@ class _SetupScreenState extends State<SetupScreen> {
       widget.onTab(next);
     }
     return LayoutBuilder(builder: (ctx, constraints) {
-      final compact = constraints.maxWidth < 690 || MediaQuery.textScalerOf(ctx).scale(14) > 17;
       if (compact) {
         return PopupMenuButton<String>(
           tooltip: 'Choose settings section',
@@ -141,7 +140,7 @@ class _SetupScreenState extends State<SetupScreen> {
             decoration: BoxDecoration(color: palette.panel,borderRadius: BorderRadius.circular(10),
               border: Border.all(color: palette.lineStrong)),
             child: Row(children: [
-              Icon(icons[_tab],color: palette.cyan,size:20),
+              Icon(icons[_tab],color: palette.accent,size:20),
               const SizedBox(width: 10),
               Expanded(child: Text(_tab,style: theme.titleMedium)),
               const Icon(Icons.keyboard_arrow_down_rounded),
@@ -149,17 +148,21 @@ class _SetupScreenState extends State<SetupScreen> {
           ),
         );
       }
-      return Wrap(spacing: 6,runSpacing: 6,children: [
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         for (final tab in tabs)
-          Semantics(selected: _tab == tab, child: TextButton.icon(
-            style: TextButton.styleFrom(
-              minimumSize: const Size(48,46),
-              foregroundColor: _tab == tab ? palette.cyan : palette.muted,
-              backgroundColor: _tab == tab ? palette.wash : null,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            onPressed: () => select(tab), icon: Icon(icons[tab], size:18), label: Text(tab),
-          )),
+          Padding(
+            padding: const EdgeInsets.only(bottom: Space.xs),
+            child: Semantics(selected: _tab == tab, child: TextButton.icon(
+              style: TextButton.styleFrom(
+                alignment: Alignment.centerLeft,
+                minimumSize: const Size(48,48),
+                foregroundColor: _tab == tab ? palette.accent : palette.muted,
+                backgroundColor: _tab == tab ? palette.selection : null,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.control)),
+              ),
+              onPressed: () => select(tab), icon: Icon(icons[tab], size:18), label: Text(tab),
+            )),
+          ),
       ]);
     });
   }
@@ -174,17 +177,17 @@ class _SetupScreenState extends State<SetupScreen> {
     final company = active.kind == 'company';
     Widget entry(IconData icon, String title, VoidCallback? action, {String? note}) => ListTile(
       contentPadding: EdgeInsets.zero,
-      leading: Icon(icon, color: palette.cyan),
+      leading: Icon(icon, color: palette.accent),
       title: Text(title, style: t.titleMedium),
       subtitle: note == null ? null : Text(note, style: t.bodySmall),
       trailing: const Icon(Icons.chevron_right_rounded),
       onTap: action,
     );
-    return GlassCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start,children: [
+    return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start,children: [
       Text('Active vault', style:t.bodySmall),
       const SizedBox(height: 8),
       Row(children: [
-        Icon(company ? Icons.business_outlined : Icons.person_outline, color:palette.cyan,size:24),
+        Icon(company ? Icons.business_outlined : Icons.person_outline, color:palette.accent,size:24),
         const SizedBox(width:12),
         Expanded(child: Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(active.name, style:t.titleLarge),
@@ -363,7 +366,7 @@ class _SetupScreenState extends State<SetupScreen> {
     final s = repo.storage();
     final busy = repo.busyMessage != null;
 
-    Widget section(String title, List<Widget> children) => GlassCard(
+    Widget section(String title, List<Widget> children) => Panel(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -380,7 +383,7 @@ class _SetupScreenState extends State<SetupScreen> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              IconTile(icon: icon, size: 36, color: Palette.of(context).cyan),
+              IconTile(icon: icon, size: 36, color: Palette.of(context).accent),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -403,11 +406,10 @@ class _SetupScreenState extends State<SetupScreen> {
             ? 'যুক্ত। ${s.inCloud}টা file Drive-এ যাচাই করা, ${s.waitingForCloud}টা বাকি।'
             : 'App শুধু নিজের বানানো "RAR SmartDocs" folder আর তার ভেতরের file দেখতে পায়। আপনার Drive-এর বাকি কিছুতে হাত দেয় না।';
 
-    return PageFrame(children: [
-      Text(widget.preferences ? 'Settings' : 'Sources & storage', style: t.headlineSmall),
-      _navigation(widget.preferences
+    final tabs = widget.preferences
         ? ['Profile','Workspace','Appearance','Backup','App']
-        : ['Storage','Import',if (_showEmailTab) 'Email']),
+        : ['Storage','Import',if (_showEmailTab) 'Email'];
+    final sections = <Widget>[
       if (_tab == 'Import') section('File কোথা থেকে আসবে', [
         line(Icons.upload_file_outlined, 'এই device থেকে file',
             'ছবি (JPG, PNG, WebP), VCF আর PDF, একবারে অনেকগুলো। Window-এ টেনে এনে ছাড়লেও হয়।',
@@ -467,7 +469,7 @@ class _SetupScreenState extends State<SetupScreen> {
             return 'Profile saved on this device.';
           })),
         ]),
-      if (_tab == 'Appearance') section('Appearance', [
+      if (_tab == 'Appearance') section('Colour theme', [
         Text('System default follows your device. Your selection is saved here.', style: t.bodySmall),
         const SizedBox(height: 14),
         for (final (value, label, icon) in [
@@ -478,7 +480,7 @@ class _SetupScreenState extends State<SetupScreen> {
           ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 8),
             leading: Icon(icon), title: Text(label),
             trailing: Icon(widget.mode == value ? Icons.check_circle : Icons.circle_outlined,
-              color: widget.mode == value ? Palette.of(context).cyan : Palette.of(context).dim),
+              color: widget.mode == value ? Palette.of(context).accent : Palette.of(context).dim),
             onTap: () => widget.onTheme(value)),
       ]),
       if (_tab == 'Backup' && repo is LiveRepository)
@@ -515,6 +517,27 @@ class _SetupScreenState extends State<SetupScreen> {
           TextButton(onPressed: () => repo.bridge.openLink('https://github.com/ruhulaminrevens/RAR-SmartDocs/releases'), child: const Text('Release history')),
         ]),
       if (_tab == 'Workspace' && repo is LiveRepository) _workspaces(repo),
+    ];
+    return PageFrame(children: [
+      Semantics(header: true, child: Text(widget.preferences ? 'Settings' : 'Sources & storage',
+        style: MediaQuery.sizeOf(context).width < 600 ? t.headlineSmall : t.displaySmall)),
+      LayoutBuilder(builder: (ctx, c) {
+        final compact = c.maxWidth < 710 || MediaQuery.textScalerOf(ctx).scale(14) > 17;
+        final navigation = _navigation(tabs, compact: compact);
+        if (compact) {
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            navigation, const SizedBox(height: Space.lg), ...sections,
+          ]);
+        }
+        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(width: 184, child: navigation),
+          const SizedBox(width: Space.xl),
+          Flexible(child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 780),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: sections),
+          )),
+        ]);
+      }),
     ]);
   }
 }

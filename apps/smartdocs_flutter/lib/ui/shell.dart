@@ -204,6 +204,8 @@ class _AppShellState extends State<AppShell> {
           onOpenVault: () => _go(AppSection.vault),
           onDocument: _open,
           onSetup: () => _settings('Workspace'),
+          onStorage: () => _go(AppSection.setup),
+          onBackup: () => _settings('Backup'),
           run: _run,
         ),
       AppSection.review => ReviewScreen(key: key, target: _target, repository: repo, run: _run),
@@ -421,14 +423,14 @@ class _BusyBar extends StatelessWidget {
     return Semantics(
       liveRegion: true,
       child: Container(
-        color: const Color(0x1A5DD8FF),
+        color: Palette.of(context).selection,
         padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(message, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: Palette.of(context).cyan)),
+            Text(message, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: Palette.of(context).accent)),
             const SizedBox(height: 6),
-            LinearProgressIndicator(minHeight: 2, color: Palette.of(context).cyan, backgroundColor: Colors.transparent),
+            LinearProgressIndicator(minHeight: 2, color: Palette.of(context).accent, backgroundColor: Colors.transparent),
           ],
         ),
       ),
@@ -448,12 +450,7 @@ class _Brand extends StatelessWidget {
       height: compact ? 28 : 36,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(10),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppColors.violetDeep, Palette.of(context).cyan],
-        ),
-
+        color: AppColors.action,
       ),
       child: Icon(Icons.layers_rounded, color: Colors.white, size: compact ? 18 : 24),
     );
@@ -468,7 +465,7 @@ class _Brand extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text('SmartDocs', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-            Text('RAR  /  VAULT', style: Theme.of(context).textTheme.labelSmall),
+            Text('RAR VAULT', style: Theme.of(context).textTheme.labelSmall),
           ],
         ),
       ],
@@ -503,8 +500,8 @@ class _WorkspaceButton extends StatelessWidget {
                 width: 32,
                 height: 32,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(color: const Color(0x2E8B6CFF), borderRadius: BorderRadius.circular(8)),
-                child: Text(_initials(name).substring(0, 1), style: TextStyle(fontFamily: AppFonts.display, fontWeight: FontWeight.w700, color: Palette.of(context).violetText)),
+                decoration: BoxDecoration(color: Palette.of(context).selection, borderRadius: BorderRadius.circular(8)),
+                child: Text(_initials(name).substring(0, 1), style: TextStyle(fontFamily: AppFonts.display, fontWeight: FontWeight.w700, color: Palette.of(context).secondary)),
               ),
               const SizedBox(width: 10),
               Column(
@@ -540,7 +537,7 @@ class _SearchField extends StatelessWidget {
         child: Container(
           height: 44, padding: const EdgeInsets.symmetric(horizontal: 14),
           child: Row(children: [
-            Icon(Icons.search_rounded, color: Palette.of(context).cyan),
+            Icon(Icons.search_rounded, color: Palette.of(context).accent),
             const SizedBox(width: 10),
             Expanded(child: Text('Search documents', overflow: TextOverflow.ellipsis,
               style: TextStyle(color: Palette.of(context).muted))),
@@ -568,11 +565,11 @@ class _Avatar extends StatelessWidget {
         padding: const EdgeInsets.all(2),
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          gradient: LinearGradient(colors: [AppColors.violetDeep, Palette.of(context).cyan]),
+          color: Palette.of(context).accent,
         ),
         child: Container(
           alignment: Alignment.center,
-          decoration: BoxDecoration(color: Palette.of(context).panel, shape: BoxShape.circle),
+          decoration: BoxDecoration(color: Palette.of(context).selection, shape: BoxShape.circle),
           child: Text(initials, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
         ),
       ),
@@ -651,29 +648,23 @@ class _NavTile extends StatelessWidget {
         selected: selected,
         button: true,
         child: Material(
-          color: Colors.transparent,
+          color: selected ? Palette.of(context).selection : Colors.transparent,
+          borderRadius: BorderRadius.circular(AppRadii.control),
           child: InkWell(
             onTap: onTap,
             borderRadius: BorderRadius.circular(10),
             child: Container(
               constraints: const BoxConstraints(minHeight: 44),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: selected
-                  ? BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
-                      gradient: const LinearGradient(colors: [Color(0x386D35FF), Color(0x0F5DD8FF)]),
-                      border: Border.all(color: const Color(0x598B6CFF)),
-                    )
-                  : null,
               child: Row(
                 children: [
-                  Icon(entry.icon, size: 19, color: selected ? Palette.of(context).cyan : Palette.of(context).muted),
+                  Icon(entry.icon, size: 19, color: selected ? Palette.of(context).accent : Palette.of(context).muted),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
                       entry.label,
                       style: TextStyle(
-                        color: selected ? Palette.of(context).text : Palette.of(context).muted,
+                        color: selected ? Palette.of(context).accent : Palette.of(context).muted,
                         fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                       ),
                     ),
@@ -715,20 +706,25 @@ class _StorageMeter extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(Icons.cloud_outlined, size: 16, color: Palette.of(context).cyan),
+              Icon(Icons.cloud_outlined, size: 16, color: Palette.of(context).accent),
               const SizedBox(width: 8),
               Expanded(child: Text(storage.provider, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
-              Text('$pct%', style: monoStyle(context).copyWith(fontSize: 11)),
+              if (storage.filesInVault > 0)
+                Text('$pct%', style: monoStyle(context).copyWith(fontSize: 11))
+              else
+                const Icon(Icons.chevron_right_rounded, size: 18),
             ],
           ),
+          if (storage.filesInVault > 0) ...[
           const SizedBox(height: 10),
           ClipRRect(
             borderRadius: BorderRadius.circular(99),
             child: LinearProgressIndicator(
-              value: pct / 100, minHeight: 6, color: Palette.of(context).cyan,
+              value: pct / 100, minHeight: 6, color: Palette.of(context).accent,
               backgroundColor: Palette.of(context).line,
             ),
           ),
+          ],
           const SizedBox(height: 10),
           Text(
             storage.connected || storage.inCloud > 0

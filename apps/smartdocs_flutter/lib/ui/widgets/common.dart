@@ -10,11 +10,11 @@ import '../../theme/tokens.dart';
 bool reduceMotion(BuildContext context) =>
     MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
-class GlassCard extends StatelessWidget {
-  const GlassCard({
+class Panel extends StatelessWidget {
+  const Panel({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(Space.xl - 2),
+    this.padding = const EdgeInsets.all(Space.lg),
     this.highlight = false,
   });
 
@@ -29,7 +29,7 @@ class GlassCard extends StatelessWidget {
       color: palette.panel,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadii.card),
-        side: BorderSide(color: highlight ? palette.cyan : palette.line),
+        side: BorderSide(color: highlight ? palette.accent : palette.line),
       ),
       clipBehavior: Clip.antiAlias,
       child: Padding(padding: padding, child: child),
@@ -43,8 +43,8 @@ Color toneColor(BuildContext context, Tone tone) => switch (tone) {
       Tone.ok => Palette.of(context).green,
       Tone.review => Palette.of(context).amber,
       Tone.error => Palette.of(context).red,
-      Tone.info => Palette.of(context).cyan,
-      Tone.accent => Palette.of(context).violetText,
+      Tone.info => Palette.of(context).accent,
+      Tone.accent => Palette.of(context).secondary,
       Tone.muted => Palette.of(context).muted,
     };
 
@@ -67,7 +67,7 @@ String labelForStatus(DocStatus status) => switch (status) {
 Color confidenceColor(BuildContext context, int pct) {
   if (pct >= 95) return Palette.of(context).green;
   if (pct < 70) return Palette.of(context).amber;
-  return Palette.of(context).cyan;
+  return Palette.of(context).accent;
 }
 
 /// Status pill: always a dot plus words, never colour alone.
@@ -83,7 +83,7 @@ class StatusChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
       decoration: BoxDecoration(
-        color: c.withAlpha(31),
+        color: c.withAlpha(20),
         borderRadius: BorderRadius.circular(AppRadii.chip),
       ),
       child: Row(
@@ -122,7 +122,7 @@ class ConfidenceRing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = this.color ?? Palette.of(context).cyan;
+    final color = this.color ?? Palette.of(context).accent;
     return Semantics(
       label: '$label $percent percent',
       child: ExcludeSemantics(
@@ -162,7 +162,7 @@ class _RingPainter extends CustomPainter {
     final track = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke
-      ..color = const Color(0x1F94A3FF);
+      ..color = color.withAlpha(32);
     final arc = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke
@@ -188,7 +188,7 @@ class PrimaryButton extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(AppRadii.control),
-        color: onPressed == null ? Palette.of(context).dim : const Color(0xFF4939CA),
+        color: onPressed == null ? Palette.of(context).dim : AppColors.action,
       ),
       child: TextButton.icon(
         onPressed: onPressed,
@@ -225,7 +225,7 @@ class SecondaryButton extends StatelessWidget {
     final color = this.color ?? Palette.of(context).text;
     final style = OutlinedButton.styleFrom(
       foregroundColor: color,
-      backgroundColor: Palette.of(context).wash,
+      backgroundColor: Palette.of(context).panel,
       minimumSize: const Size(44, 44),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       side: BorderSide(color: color == Palette.of(context).text ? Palette.of(context).lineStrong : color.withAlpha(102)),
@@ -378,8 +378,8 @@ class IconTile extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: const Color(0x1494A3FF),
-        borderRadius: BorderRadius.circular(10),
+        color: color.withAlpha(20),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Icon(icon, size: size * 0.52, color: color),
     );
@@ -406,9 +406,9 @@ class PageHeader extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(kicker, style: t.labelSmall?.copyWith(color: Palette.of(context).cyan)),
+            Text(kicker, style: t.labelSmall?.copyWith(color: Palette.of(context).muted)),
             const SizedBox(height: 6),
-            Text(title, style: t.displaySmall),
+            Semantics(header: true, child: Text(title, style: MediaQuery.sizeOf(context).width < 600 ? t.headlineSmall : t.displaySmall)),
           ],
         ),
         Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: actions),
@@ -457,7 +457,7 @@ class PageFrame extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (var i = 0; i < children.length; i++) ...[
-                if (i > 0) SizedBox(height: narrow ? 14 : 22),
+                if (i > 0) SizedBox(height: narrow ? Space.lg : Space.xl),
                 children[i],
               ],
             ],

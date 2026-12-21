@@ -38,7 +38,22 @@ class DocumentSearch extends StatefulWidget {
 
 class _DocumentSearchState extends State<DocumentSearch> {
   late final _index = DocumentHit.from(widget.repository);
+  final _input = TextEditingController();
+  final _focus = FocusNode();
   String _query = '';
+
+  @override
+  void dispose() {
+    _input.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _clear() {
+    _input.clear();
+    setState(() => _query = '');
+    _focus.requestFocus();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -47,14 +62,21 @@ class _DocumentSearchState extends State<DocumentSearch> {
     return Dialog(
       insetPadding: const EdgeInsets.all(16),
       backgroundColor: Palette.of(context).panelRaised,
-      child: SizedBox(width: 640, height: 470, child: Column(children: [
+      child: SizedBox(width: 640, height: _index.isEmpty ? 240 : 470, child: LayoutBuilder(builder: (context, constraints) {
+        final compact = constraints.maxHeight < 260 || _index.isEmpty;
+        return Column(children: [
         Padding(padding: const EdgeInsets.all(12), child: TextField(
-          autofocus: true,
+          controller: _input, focusNode: _focus, autofocus: true,
           decoration: InputDecoration(
             hintText: 'Name, category or text',
             prefixIcon: const Icon(Icons.search_rounded),
-            suffixIcon: IconButton(tooltip: 'Close search', icon: const Icon(Icons.close),
+            suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (_query.isNotEmpty)
+                IconButton(tooltip: 'Clear search', icon: const Icon(Icons.backspace_outlined),
+                  onPressed: _clear),
+              IconButton(tooltip: 'Close search', icon: const Icon(Icons.close),
                 onPressed: () => Navigator.pop(context)),
+            ]),
           ),
           onChanged: (q) => setState(() => _query = q),
           onSubmitted: (_) {
@@ -63,14 +85,24 @@ class _DocumentSearchState extends State<DocumentSearch> {
         )),
         const Divider(height: 1),
         Expanded(child: results.isEmpty
-          ? Center(child: Text(_index.isEmpty ? 'Add documents to start searching' : 'No matching documents'))
+          ? Center(child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Icon(_index.isEmpty ? Icons.folder_outlined : Icons.search_off, size: 32),
+                const SizedBox(height: Space.sm),
+                Text(_index.isEmpty ? 'Add documents to start searching' : 'No matching documents',
+                    style: Theme.of(context).textTheme.titleMedium, textAlign: TextAlign.center),
+                if (_index.isNotEmpty)
+                  TextButton(onPressed: _clear, child: const Text('Show all documents')),
+              ]),
+            ))
           : ListView.builder(
               itemCount: results.length,
               itemBuilder: (context, i) {
                 final hit = results[i];
                 return ListTile(
                   leading: Icon(hit.review ? Icons.fact_check_outlined : Icons.description_outlined,
-                      color: hit.review ? Palette.of(context).amber : Palette.of(context).cyan),
+                      color: hit.review ? Palette.of(context).amber : Palette.of(context).accent),
                   title: Text(hit.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                   subtitle: Text(hit.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
                   trailing: Text(hit.review ? 'Review' : 'Vault'),
@@ -78,10 +110,11 @@ class _DocumentSearchState extends State<DocumentSearch> {
                 );
               },
             )),
-        Padding(padding: const EdgeInsets.all(14),
+        if (!compact) Padding(padding: const EdgeInsets.all(14),
           child: Text('${results.length} results · ${widget.repository.workspace.name}',
             maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall)),
-      ])),
+        ]);
+      })),
     );
   }
 }

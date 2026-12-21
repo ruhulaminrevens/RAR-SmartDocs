@@ -4,19 +4,21 @@ import 'tokens.dart';
 
 ThemeData buildAppTheme({bool light = false}) {
   final palette = Palette(light);
-  final scheme = light ? ColorScheme.light(
-    primary: AppColors.violetDeep,secondary: palette.cyan, surface: palette.panel,
-    onSurface: palette.text, outline: palette.lineStrong, error: palette.red,
-  ) : const ColorScheme.dark(
-    primary: AppColors.violetDeep,
-    onPrimary: Colors.white,
-    secondary: AppColors.cyan,
-    onSecondary: AppColors.background,
-    surface: AppColors.panel,
-    onSurface: AppColors.text,
-    error: AppColors.red,
-    onError: AppColors.background,
-    outline: AppColors.lineStrong,
+  final scheme = ColorScheme.fromSeed(
+    seedColor: AppColors.action,
+    brightness: light ? Brightness.light : Brightness.dark,
+  ).copyWith(
+    primary: palette.accent,
+    onPrimary: palette.panel,
+    secondary: palette.secondary,
+    secondaryContainer: palette.selection,
+    onSecondaryContainer: palette.accent,
+    surface: palette.panel,
+    onSurface: palette.text,
+    onSurfaceVariant: palette.muted,
+    outline: palette.lineStrong,
+    outlineVariant: palette.line,
+    error: palette.red,
   );
 
   final base = TextStyle(
@@ -41,7 +43,7 @@ ThemeData buildAppTheme({bool light = false}) {
     fontFamily: AppFonts.body,
     fontFamilyFallback: AppFonts.fallback,
     textTheme: TextTheme(
-      displaySmall: display(32, FontWeight.w500),
+      displaySmall: display(30, FontWeight.w700),
       headlineSmall: display(22, FontWeight.w500),
       titleLarge: display(18, FontWeight.w500),
       titleMedium: base.copyWith(fontSize: 15, fontWeight: FontWeight.w600),
@@ -53,11 +55,19 @@ ThemeData buildAppTheme({bool light = false}) {
       labelSmall: base.copyWith(
         fontSize: 11,
         fontWeight: FontWeight.w600,
-        letterSpacing: 1.4,
+        letterSpacing: 0.85,
         color: palette.dim,
       ),
     ),
     dividerColor: palette.line,
+    dividerTheme: DividerThemeData(color: palette.line, thickness: 1),
+    popupMenuTheme: PopupMenuThemeData(
+      color: palette.panelRaised,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        side: BorderSide(color: palette.line),
+      ),
+    ),
     iconTheme: IconThemeData(color: palette.muted, size: 20),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: palette.panelRaised,
@@ -79,7 +89,7 @@ ThemeData buildAppTheme({bool light = false}) {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: palette.cyan, width: 1.5),
+        borderSide: BorderSide(color: palette.accent, width: 1.5),
       ),
       hintStyle: TextStyle(color: palette.dim),
     ),
@@ -90,8 +100,8 @@ ThemeData buildAppTheme({bool light = false}) {
       ),
       textStyle: TextStyle(color: palette.text, fontSize: 12),
     ),
-    focusColor: const Color(0x335DD8FF),
-    hoverColor: const Color(0x1494A3FF),
+    focusColor: palette.accent.withAlpha(38),
+    hoverColor: palette.accent.withAlpha(18),
     splashFactory: InkRipple.splashFactory,
   );
 }

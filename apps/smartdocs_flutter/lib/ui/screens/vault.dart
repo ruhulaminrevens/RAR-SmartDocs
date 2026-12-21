@@ -7,6 +7,7 @@ import '../../data/local_vault.dart';
 import '../../data/repository.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
+import '../widgets/archive_art.dart';
 import '../widgets/common.dart';
 
 class VaultScreen extends StatefulWidget {
@@ -89,7 +90,8 @@ class _VaultScreenState extends State<VaultScreen> {
   Widget build(BuildContext context) {
     final repo = widget.repository;
     final folders = repo.folders();
-    final matches = repo.documents().where(_inFolder).where((d) {
+    final documents = repo.documents();
+    final matches = documents.where(_inFolder).where((d) {
       final pdf = d.mime == 'application/pdf' || d.fileName.toLowerCase().endsWith('.pdf');
       if (_pending && d.status == DocStatus.verified) return false;
       return _type == 'All files' || (_type == 'PDF' ? pdf : !pdf);
@@ -119,13 +121,13 @@ class _VaultScreenState extends State<VaultScreen> {
         title: title,
         actions: [
           if (repo.isSample) const SampleBanner(),
-          SecondaryButton(
+          if (documents.isNotEmpty) SecondaryButton(
             label: 'Export results (${matches.length})',
             icon: Icons.archive_outlined,
             onPressed: busy || matches.isEmpty || repo is! LiveRepository ? null
                 : () => widget.run(() => repo.exportSelection(matches.map((d) => d.id).toSet())),
           ),
-          _ViewToggle(grid: _grid, onChanged: (g) => setState(() => _grid = g)),
+          if (documents.isNotEmpty) _ViewToggle(grid: _grid, onChanged: (g) => setState(() => _grid = g)),
           PrimaryButton(
             label: 'Add documents',
             icon: Icons.upload_rounded,
@@ -133,7 +135,7 @@ class _VaultScreenState extends State<VaultScreen> {
           ),
         ],
       ),
-      Wrap(spacing: 10, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      if (documents.isNotEmpty) Wrap(spacing: 10, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
         _picker('File type', const ['All files', 'PDF', 'Images'], _type, (v) => _type = v),
         _picker('Sort files', const ['Newest', 'Name A–Z', 'Expiry first'], _order, (v) => _order = v),
         FilterChip(label: const Text('Unverified'), selected: _pending, onSelected: (v) => setState(() {
@@ -169,14 +171,15 @@ class _VaultScreenState extends State<VaultScreen> {
           }),
         );
         if (docs.isEmpty) {
-          final empty = GlassCard(
-            child: Text(
-              repo.isEmpty
-                  ? 'Vault এখনো খালি। "Add documents" চাপুন বা file এই window-এ টেনে আনুন।'
-                  : 'No matches · Filter বদলান অথবা অন্য folder দেখুন।',
-              style: TextStyle(color: Palette.of(context).muted),
-            ),
-          );
+          final empty = repo.isEmpty
+              ? const ArchiveEmpty(ArchiveScene.filed, 'Your vault is empty',
+                  'Add documents দিয়ে ফাইল বেছে নিন। নথিগুলো এখানে সাজানো থাকবে।')
+              : documents.isEmpty
+                  ? const ArchiveEmpty(ArchiveScene.filed, 'Nothing filed yet',
+                      'Review queue থেকে নথি যাচাই করে ফাইল করুন।')
+                  : const ArchiveEmpty(ArchiveScene.filed, 'No matches',
+                      'ফিল্টার বদলান অথবা অন্য ফোল্ডার দেখুন।');
+          if (documents.isEmpty) return empty;
           if (c.maxWidth >= 760) {
             return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               SizedBox(width: 204, child: tree),
@@ -251,10 +254,10 @@ class _ViewToggle extends StatelessWidget {
           onPressed: () => onChanged(isGrid),
           style: IconButton.styleFrom(
             minimumSize: const Size(44, 44),
-            backgroundColor: on ? const Color(0x245DD8FF) : Colors.transparent,
+            backgroundColor: on ? Palette.of(context).selection : Colors.transparent,
             shape: const RoundedRectangleBorder(),
           ),
-          icon: Icon(icon, size: 18, color: on ? Palette.of(context).cyan : Palette.of(context).muted),
+          icon: Icon(icon, size: 18, color: on ? Palette.of(context).accent : Palette.of(context).muted),
         ),
       );
     }
@@ -286,7 +289,7 @@ class _FolderTree extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GlassCard(
+    return Panel(
       padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -295,7 +298,7 @@ class _FolderTree extends StatelessWidget {
             padding: EdgeInsets.fromLTRB(8, 4, 8, 8),
             child: Row(
               children: [
-                Icon(Icons.cloud_outlined, size: 15, color: Palette.of(context).cyan),
+                Icon(Icons.cloud_outlined, size: 15, color: Palette.of(context).accent),
                 SizedBox(width: 8),
                 Text('Folders', style: TextStyle(color: Palette.of(context).muted, fontSize: 12, fontWeight: FontWeight.w600)),
               ],
@@ -311,11 +314,11 @@ class _FolderTree extends StatelessWidget {
               margin: const EdgeInsets.only(bottom: 2),
               padding: EdgeInsets.fromLTRB(10 + f.depth * 16.0, 7, 10, 7),
               decoration: f.key == selected
-                  ? BoxDecoration(color: const Color(0x1F5DD8FF), borderRadius: BorderRadius.circular(9))
+                  ? BoxDecoration(color: Palette.of(context).selection, borderRadius: BorderRadius.circular(9))
                   : null,
               child: Row(
                 children: [
-                  Icon(Icons.folder_outlined, size: 15, color: f.key == selected ? Palette.of(context).cyan : Palette.of(context).dim),
+                  Icon(Icons.folder_outlined, size: 15, color: f.key == selected ? Palette.of(context).accent : Palette.of(context).dim),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -323,7 +326,7 @@ class _FolderTree extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 13,
-                        color: f.key == selected ? Palette.of(context).cyan : Palette.of(context).muted,
+                        color: f.key == selected ? Palette.of(context).accent : Palette.of(context).muted,
                         fontWeight: f.key == selected ? FontWeight.w600 : FontWeight.w400,
                       ),
                     ),
@@ -368,11 +371,11 @@ class _DocumentList extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        GlassCard(
+        Panel(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Row(
             children: [
-              Icon(storage.connected ? Icons.cloud_done_outlined : Icons.cloud_off_outlined, size: 18, color: Palette.of(context).cyan),
+              Icon(storage.connected ? Icons.cloud_done_outlined : Icons.cloud_off_outlined, size: 18, color: Palette.of(context).accent),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -407,7 +410,7 @@ class _DocumentList extends StatelessWidget {
             );
           })
         else
-          GlassCard(
+          Panel(
             padding: const EdgeInsets.all(6),
             child: Column(
               children: [
@@ -438,7 +441,7 @@ class _DocCard extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(AppRadii.card),
           onTap: onTap,
-          child: GlassCard(
+          child: Panel(
             highlight: selected,
             padding: EdgeInsets.zero,
             child: Column(
@@ -448,11 +451,6 @@ class _DocCard extends StatelessWidget {
                   height: 132,
                   decoration: BoxDecoration(
                     color: Palette.of(context).background,
-                    gradient: RadialGradient(
-                      center: Alignment.bottomCenter,
-                      radius: 0.9,
-                      colors: [Color(0x406D35FF), Color(0x00060A14)],
-                    ),
                     borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadii.card)),
                   ),
                   alignment: Alignment.bottomCenter,
@@ -510,7 +508,7 @@ class _Page extends StatelessWidget {
           end: Alignment.bottomCenter,
           colors: [AppColors.paper, AppColors.paperShade],
         ),
-        boxShadow: const [BoxShadow(color: Color(0x73000000), blurRadius: 24, offset: Offset(0, 10))],
+        boxShadow: const [BoxShadow(color: Color(0x20000000), blurRadius: 8, offset: Offset(0, 3))],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -550,7 +548,7 @@ class _DocRow extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.all(12),
             decoration: selected
-                ? BoxDecoration(color: const Color(0x1F5DD8FF), borderRadius: BorderRadius.circular(10))
+                ? BoxDecoration(color: Palette.of(context).selection, borderRadius: BorderRadius.circular(10))
                 : null,
             child: Row(
               children: [
@@ -604,11 +602,11 @@ class _DetailPanel extends StatelessWidget {
             ],
           ),
         );
-    return GlassCard(
+    return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('SELECTED', style: t.labelSmall?.copyWith(color: Palette.of(context).cyan)),
+          Text('SELECTED', style: t.labelSmall?.copyWith(color: Palette.of(context).accent)),
           const SizedBox(height: 6),
           Text(doc.fileName, style: t.titleLarge),
           const SizedBox(height: 14),
@@ -639,7 +637,7 @@ class _DetailPanel extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  IconTile(icon: Icons.history_rounded, size: 30, color: Palette.of(context).cyan),
+                  IconTile(icon: Icons.history_rounded, size: 30, color: Palette.of(context).accent),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(

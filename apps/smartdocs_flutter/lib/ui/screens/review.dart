@@ -7,6 +7,7 @@ import '../../data/local_vault.dart';
 import '../../data/repository.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
+import '../widgets/archive_art.dart';
 import '../widgets/common.dart';
 
 class ReviewScreen extends StatefulWidget {
@@ -53,20 +54,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
         PageHeader(kicker: 'REVIEW QUEUE · 0 WAITING', title: 'Check before it is filed', actions: [
           if (widget.repository.isSample) const SampleBanner(),
         ]),
-        GlassCard(
-          child: Row(
-            children: [
-              IconTile(icon: Icons.task_alt_rounded, size: 40, color: Palette.of(context).green),
-              SizedBox(width: 14),
-              Expanded(
-                child: Text(
-                  'এখন কিছুই আপনার জন্য অপেক্ষা করছে না। App যেগুলো নিয়ে নিশ্চিত না, সেগুলো এখানে আসবে।',
-                  style: TextStyle(color: Palette.of(context).muted),
-                ),
-              ),
-            ],
-          ),
-        ),
+        const ArchiveEmpty(ArchiveScene.reviewed, 'Review queue is clear',
+          'কোনো নথির ধরন বা তথ্য নিশ্চিত না হলে এখানে দেখাবে।'),
       ]);
     }
     if (_selected >= queue.length) _selected = queue.length - 1;
@@ -192,11 +181,11 @@ class _QueueList extends StatelessWidget {
           scrollDirection: Axis.horizontal,
           itemCount: tiles.length,
           separatorBuilder: (_, __) => const SizedBox(width: 10),
-          itemBuilder: (_, i) => SizedBox(width: 260, child: GlassCard(padding: const EdgeInsets.all(4), child: tiles[i])),
+          itemBuilder: (_, i) => SizedBox(width: 260, child: Panel(padding: const EdgeInsets.all(4), child: tiles[i])),
         ),
       );
     }
-    return GlassCard(
+    return Panel(
       padding: const EdgeInsets.all(8),
       child: Column(children: tiles),
     );
@@ -228,9 +217,9 @@ class _QueueTile extends StatelessWidget {
             padding: const EdgeInsets.all(10),
             decoration: selected
                 ? BoxDecoration(
-                    color: const Color(0x248B6CFF),
+                    color: Palette.of(context).selection,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0x738B6CFF)),
+                    border: Border.all(color: Palette.of(context).accent),
                   )
                 : null,
             child: Row(
@@ -296,7 +285,7 @@ class _Viewer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GlassCard(
+    return Panel(
       padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -318,9 +307,7 @@ class _Viewer extends StatelessWidget {
           ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-            decoration: const BoxDecoration(
-              gradient: RadialGradient(colors: [Color(0x145DD8FF), Color(0x005DD8FF)], radius: 0.8),
-            ),
+            color: Palette.of(context).background,
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 420),
@@ -478,10 +465,7 @@ class _DocumentMockState extends State<_DocumentMock> with SingleTickerProviderS
                     alignment: Alignment(0, -1 + 2 * _scan.value),
                     child: Container(
                       height: 2,
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(colors: [Color(0x005DD8FF), Palette.of(context).cyan, Color(0x005DD8FF)]),
-                        boxShadow: [BoxShadow(color: Color(0xAA5DD8FF), blurRadius: 18)],
-                      ),
+                      color: Palette.of(context).accent,
                     ),
                   ),
                 ),
@@ -536,19 +520,19 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
     final item = widget.item;
     final t = Theme.of(context).textTheme;
     final weak = item.weakFields;
-    return GlassCard(
+    return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              ConfidenceRing(percent: item.confidence, color: Palette.of(context).violet, label: 'Overall confidence'),
+              ConfidenceRing(percent: item.confidence, color: Palette.of(context).secondary, label: 'Overall confidence'),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('SUGGESTED FILING', style: t.labelSmall?.copyWith(color: Palette.of(context).violetText)),
+                    Text('SUGGESTED FILING', style: t.labelSmall?.copyWith(color: Palette.of(context).secondary)),
                     const SizedBox(height: 2),
                     Text(item.suggestion, style: t.headlineSmall?.copyWith(fontSize: 20)),
                   ],
@@ -697,11 +681,11 @@ class _Crumb extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: last ? const Color(0x1F5DD8FF) : const Color(0x1494A3FF),
+        color: last ? Palette.of(context).selection : Palette.of(context).wash,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: last ? const Color(0x665DD8FF) : Palette.of(context).line),
+        border: Border.all(color: last ? Palette.of(context).accent : Palette.of(context).line),
       ),
-      child: Text(text, style: TextStyle(fontSize: 12, color: last ? Palette.of(context).cyan : Palette.of(context).text)),
+      child: Text(text, style: TextStyle(fontSize: 12, color: last ? Palette.of(context).accent : Palette.of(context).text)),
     );
   }
 }
