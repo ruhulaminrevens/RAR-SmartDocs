@@ -1,8 +1,17 @@
 # RAR SmartDocs — Project State / Handover
 
-## 21 December 2026 · Native offline adapter (PR #10 draft, synced with main)
+## 21 December 2026 · WebDAV / Nextcloud, Dropbox & Native SDEC v1 Encryption (PR #14)
 
-Native preview uses `lib/native_main.dart` with no cloud config (offline preview). Local app support storage, user-selected Windows document folders or mobile multi-select, 500 files / 90 MiB, preserving relative subfolder paths while blocking system/hidden directories and symlinks. Synced with `main` (`71ea2d9`, Multi-Cloud Storage Manager + compact desktop toast) and updated `NativeVault` for the extended `PlatformBridge`, safe `pickBackup()`, unique temp files, and `pubspec.lock`. Synthetic tests in `test/native_test.dart`. Pending platform runners, physical Windows/Android QA, native OCR, native crypto/cloud integration and code signing. Do not use real documents or distribute preview builds. Web entry point unchanged.
+[ADR 0016](adr/0016-webdav-dropbox-and-native-encryption.md) (built on `main` after PR #10 merged at `e8d7a36`):
+- **WebDAV / Nextcloud (Self-hosted / Office NAS)**: HTTPS-only `WebDavClient` with `MKCOL` folder hierarchy (`RAR SmartDocs/<Workspace>/<Category>/[Year]`), `PUT` upload, and `GET` readback `SHA-256` verification. Password stays in session memory only; only non-secret server URL and username hints persist per vault.
+- **Dropbox (Alternative Cloud)**: API v2 `DropboxClient` with Unicode-escaped `Dropbox-API-Arg`, `content_hash` verification, and session-only access token.
+- **Unified Multi-Cloud Storage Manager**: `Primary Storage`, `Secondary Backup Cloud`, `Auto-Sync`, and `Sync & migrate all clouds` now orchestrate Google Drive, OneDrive, WebDAV / Nextcloud, and Dropbox.
+- **Native Web-compatible Encrypted Backups (`SDEC` v1)**: Pure-Dart FIPS-197 AES-256-GCM + PBKDF2-HMAC-SHA256 (`lib/domain/sdec_cipher.dart`) wired into `NativeVault` (`lib/native_main.dart`) via `Isolate.run`, verified byte-for-byte compatible with OpenSSL and Chrome Web Crypto (`window.smartdocsDecrypt`).
+- **Pending live verification (NOT_RUN)**: Live user Nextcloud/NAS & Dropbox account sign-in/upload (CORS check on user NAS), and physical Windows/Android device QA.
+
+## 21 December 2026 · Native offline adapter (PR #10 merged to main `e8d7a36`)
+
+Native preview uses `lib/native_main.dart` with no cloud config (offline preview). Local app support storage, user-selected Windows document folders or mobile multi-select, 500 files / 90 MiB, preserving relative subfolder paths while blocking system/hidden directories and symlinks. Merged to `main` (`e8d7a36`). Pending physical Windows/Android QA, native OCR, native OAuth cloud integration, and code signing. Do not use real documents or distribute preview builds. Web entry point unchanged.
 
 ## 21 December 2026 · Multi-Cloud Storage Manager, Encrypted Backups & OCR Privacy
 

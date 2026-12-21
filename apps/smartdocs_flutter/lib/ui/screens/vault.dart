@@ -651,6 +651,8 @@ class _DetailPanel extends StatelessWidget {
     final clouds = <String>[
       if (doc.googleDriveVerified) 'Google Drive',
       if (doc.oneDriveVerified) 'OneDrive',
+      if (doc.webDavVerified) 'WebDAV / Nextcloud',
+      if (doc.dropboxVerified) 'Dropbox',
     ];
     Widget fact(String k, String v, {bool mono = false}) => Padding(
           padding: const EdgeInsets.only(bottom: 8),

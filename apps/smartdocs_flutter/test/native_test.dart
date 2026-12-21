@@ -20,11 +20,14 @@ void main() {
     await expectLater(b.saveOriginal('../id', Uint8List.fromList([2])), throwsStateError);
     expect(await b.loadOriginal('../id'), [1]);
 
-    // Verify new PlatformBridge offline capabilities stay honest.
+    // Verify new PlatformBridge offline capabilities stay honest, and native SDEC AES-256-GCM works.
     expect(b.oneDriveConfigured, isFalse);
     expect(await b.storageQuota(), isNull);
     await expectLater(b.oneDriveSignIn(), throwsUnsupportedError);
-    await expectLater(b.encryptBackup(Uint8List.fromList([1, 2]), 'StrongPass#2026'), throwsUnsupportedError);
+    final secret = Uint8List.fromList([1, 2, 3, 4, 5]);
+    final sealed = await b.encryptBackup(secret, 'NativePass#2026');
+    expect(await b.decryptBackup(sealed, 'NativePass#2026'), secret);
+    await expectLater(b.decryptBackup(sealed, 'WrongPass#9999'), throwsFormatException);
 
     // Allowed root file, hidden file, unsupported extension, symlink, nested folder & blocked folder.
     final pdf = await File.fromUri(dir.uri.resolve('a.PDF')).writeAsBytes([42]);

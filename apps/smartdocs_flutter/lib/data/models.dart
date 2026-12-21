@@ -183,7 +183,9 @@ enum OcrSyncPolicy {
 enum CloudProvider {
   local('Local only'),
   googleDrive('Google Drive'),
-  oneDrive('OneDrive');
+  oneDrive('OneDrive'),
+  webDav('WebDAV / Nextcloud'),
+  dropbox('Dropbox');
 
   const CloudProvider(this.label);
   final String label;
@@ -215,8 +217,12 @@ class VaultDocument {
     this.mime = '',
     this.driveLink,
     this.oneDriveLink,
+    this.webDavLink,
+    this.dropboxPath,
     this.googleDriveVerified = false,
     this.oneDriveVerified = false,
+    this.webDavVerified = false,
+    this.dropboxVerified = false,
     this.ocrPrivate = false,
     this.ocrProtectedByPolicy = false,
     this.hasOriginal = false,
@@ -229,8 +235,12 @@ class VaultDocument {
   final String mime;
   final String? driveLink;
   final String? oneDriveLink;
+  final String? webDavLink;
+  final String? dropboxPath;
   final bool googleDriveVerified;
   final bool oneDriveVerified;
+  final bool webDavVerified;
+  final bool dropboxVerified;
   final bool ocrPrivate;
   final bool ocrProtectedByPolicy;
 
@@ -261,6 +271,12 @@ class StorageStatus {
     this.oneDriveConnected = false,
     this.inOneDrive = 0,
     this.waitingForOneDrive = 0,
+    this.webDavConnected = false,
+    this.inWebDav = 0,
+    this.waitingForWebDav = 0,
+    this.dropboxConnected = false,
+    this.inDropbox = 0,
+    this.waitingForDropbox = 0,
     this.primaryProvider = CloudProvider.googleDrive,
     this.secondaryProvider = CloudProvider.local,
   });
@@ -280,6 +296,12 @@ class StorageStatus {
   final bool oneDriveConnected;
   final int inOneDrive;
   final int waitingForOneDrive;
+  final bool webDavConnected;
+  final int inWebDav;
+  final int waitingForWebDav;
+  final bool dropboxConnected;
+  final int inDropbox;
+  final int waitingForDropbox;
   final CloudProvider primaryProvider;
   final CloudProvider secondaryProvider;
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -10,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'app.dart';
 import 'domain/scan_pdf.dart';
+import 'domain/sdec_cipher.dart';
 import 'platform/bridge.dart';
 
 Future<void> main() async {
@@ -261,10 +263,10 @@ class NativeVault implements PlatformBridge {
       throw UnsupportedError('Offline preview');
 
   @override
-  Future<Uint8List> encryptBackup(Uint8List plaintext, String passphrase) async =>
-      throw UnsupportedError('Encrypted backups require native crypto adapter (not yet enabled in offline preview)');
+  Future<Uint8List> encryptBackup(Uint8List plaintext, String passphrase) =>
+      Isolate.run(() => sdecEncrypt(plaintext, passphrase));
 
   @override
-  Future<Uint8List> decryptBackup(Uint8List ciphertext, String passphrase) async =>
-      throw UnsupportedError('Encrypted backups require native crypto adapter (not yet enabled in offline preview)');
+  Future<Uint8List> decryptBackup(Uint8List ciphertext, String passphrase) =>
+      Isolate.run(() => sdecDecrypt(ciphertext, passphrase));
 }
