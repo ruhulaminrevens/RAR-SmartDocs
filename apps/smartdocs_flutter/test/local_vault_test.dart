@@ -236,6 +236,21 @@ void main() {
     expect(r.spaces,hasLength(2));
   });
 
+  test('provider snapshot restores verified originals only after confirmation', () async {
+    await repo.addPicked([file('TIN.pdf','a')]);
+    Uint8List? snapshot;
+    await repo.backup(upload:(bytes) async { snapshot = bytes; return 'ok'; });
+    expect(snapshot,isNotNull);
+    final target = MemoryBridge();
+    final r = LiveRepository(target)..setWorkspace(name:'Target',kind:'company');
+    await r.restore((_,n) async => false,cloudPick:() async=>snapshot);
+    expect(target.originals,isEmpty);
+    await r.restore((_,n) async => n==1,cloudPick:() async=>snapshot);
+    expect(target.originals.length,1);
+    snapshot!.last ^= 1;
+    expect(await r.restore((_,n) async => true,cloudPick:() async=>snapshot),contains('damaged'));
+  });
+
   test('local JSON transfer checks bytes and merges once', () async {
     await repo.addPicked([file('TIN.pdf','a'),file('photo.jpg','b')]);
     await repo.backup(jsonFile:true);

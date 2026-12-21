@@ -6,9 +6,10 @@ const _metadataLimit = 8 * 1024 * 1024;
 /// Length-prefixed JSON followed by original bytes. No archive paths, executable
 /// links, session credentials or provider state are imported from backups.
 extension VaultBackup on LiveRepository {
-  Future<String?> backup({bool jsonFile = false}) async {
-    if (jsonFile && teamWorkspaceId != null) return 'Select a local vault for JSON export.';
+  Future<String?> backup({bool jsonFile = false, Future<String?> Function(Uint8List)? upload}) async {
+    if ((jsonFile || upload != null) && teamWorkspaceId != null) return 'Select a local vault for JSON export.';
     if (_busy != null) return 'Please finish the current operation.';
+    final source = _prefix;
     final docs = _docs.where((d) => d.decision != Decision.rejected).toList();
     if (docs.isEmpty) return 'No documents to back up.';
     _setBusy('Preparing backup…');
@@ -32,6 +33,8 @@ extension VaultBackup on LiveRepository {
         }
         data.add(bytes);
       }
+      if (source != _prefix) return 'Vault changed. Try again.';
+      if (upload != null) return await upload(data.takeBytes());
       if (jsonFile) {
         if (data.length > 90 * 1024 * 1024) return 'Use the binary backup for large vaults.';
         final payload = data.takeBytes();
@@ -53,11 +56,14 @@ extension VaultBackup on LiveRepository {
     }
   }
 
-  Future<String?> restore(Future<bool> Function(String, int) confirm) async {
+  Future<String?> restore(Future<bool> Function(String, int) confirm, {Future<Uint8List?> Function()? cloudPick}) async {
     if (_busy != null) return 'Please finish the current operation.';
     _setBusy('Checking backup…');
     try {
-      final picked = await bridge.pickBackup();
+      final source = _prefix;
+      if (cloudPick != null && teamWorkspaceId != null) return 'Select a local vault.';
+      final picked = await (cloudPick ?? bridge.pickBackup)();
+      if (_prefix != source) return 'Vault changed. Try again.';
       if (picked == null) return null;
       var data = picked;
 
@@ -114,6 +120,7 @@ extension VaultBackup on LiveRepository {
       if (offset != data.length) throw const FormatException();
       if (pending.isEmpty) return 'All files already present. No changes.';
       if (!await confirm(header['name'] as String, pending.length)) return null;
+      if (source != _prefix) return 'Vault changed. Try again.';
       final saved = <String>[];
       try {
         for (final e in pending.entries) {

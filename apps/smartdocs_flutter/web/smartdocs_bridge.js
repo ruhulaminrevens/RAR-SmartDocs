@@ -556,3 +556,124 @@
     return JSON.stringify({ id: res.id, md5: res.md5Checksum || '', link: res.webViewLink || '' });
   };
 })();
+
+;(() => {
+  const redirect = 'https://files.freebangla.com/';
+  const client_id = '823f6126-28bb-4a67-b4e4-f4d4efe7ebd5';
+  const authority = 'https://login.microsoftonline.com/common/oauth2/v2.0/';
+  const graph = 'https://graph.microsoft.com/v1.0';
+  const scope = 'https://graph.microsoft.com/Files.ReadWrite.AppFolder';
+  const limit = 128 * 1024 * 1024;
+  const encode = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/, '');
+  const random = () => encode(crypto.getRandomValues(new Uint8Array(32)));
+  const digest = async bytes => encode(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+  function choose(title, entries) {
+    return new Promise(resolve => {
+      const modal = document.createElement('dialog');
+      modal.className = 'sd-import';
+      const h = document.createElement('h2');
+      h.textContent = title;
+      modal.append(h);
+      let choice = null;
+      for (const [label,value] of [...entries,['Cancel',null]]) {
+        const button = document.createElement('button');
+        button.style.cssText = 'display:block;margin:12px 0;overflow-wrap:anywhere;width:100%';
+        button.textContent = label;
+        button.onclick = () => {
+          choice = typeof value === 'function' ? value() : value;
+          modal.close();
+        };
+        modal.append(button);
+      }
+      modal.onclose = () => { modal.remove(); resolve(choice); };
+      document.body.append(modal);
+      modal.showModal();
+    });
+  }
+  async function signIn() {
+    if (location.origin + '/' !== redirect) throw Error();
+    const code_verifier = random(), state = 'sd1.' + random();
+    const challenge = await digest(new TextEncoder().encode(code_verifier));
+    const query = new URLSearchParams({client_id,scope,state,redirect_uri:redirect,
+      response_type:'code',response_mode:'fragment',prompt:'select_account',
+      code_challenge:challenge,code_challenge_method:'S256'});
+    const popup = await choose('OneDrive · allow pop-ups', [
+      ['Choose Microsoft account', () => window.open(authority+'authorize?'+query,'_blank','popup,width=520,height=690')]
+    ]);
+    if (!popup) throw Error();
+    const code = await new Promise((resolve,reject) => {
+      const finish = value => {
+        clearInterval(check);
+        window.removeEventListener('message',receive);
+        popup.close();
+        if (value) resolve(value); else reject(Error());
+      };
+      const receive = event => {
+        if (event.origin===location.origin && event.source===popup && event.data?.state===state) finish(event.data.code);
+      };
+      window.addEventListener('message',receive);
+      const end = Date.now()+180000;
+      const check = setInterval(()=>{ if (popup.closed || Date.now()>end) finish(null); },800);
+    });
+    const response = await fetch(authority+'token',{method:'POST',redirect:'error',
+      body:new URLSearchParams({client_id,code_verifier,code,scope,redirect_uri:redirect,grant_type:'authorization_code'})});
+    if (!response.ok) throw Error();
+    const token = (await response.json()).access_token;
+    if (!token) throw Error();
+    return async (path, options={}) => {
+      if (!path.startsWith(graph+'/me/drive/')) throw Error();
+      const res = await fetch(path,{...options,redirect:'error',cache:'no-store',
+        headers:{Authorization:'Bearer '+token,...options.headers}});
+      if (!res.ok) throw Error();
+      return res.json();
+    };
+  }
+  const item = id => graph+'/me/drive/items/'+encodeURIComponent(id);
+  async function verified(api,file,hash) {
+    const meta = await api(item(file.id)+'?$select=id,size,@microsoft.graph.downloadUrl');
+    const url = meta['@microsoft.graph.downloadUrl'];
+    if (!url || new URL(url).protocol!=='https:' || meta.size!==file.size || meta.size>limit) throw Error();
+    const response = await fetch(url,{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'});
+    if (!response.ok) throw Error();
+    const bytes = new Uint8Array(meta.size);
+    const reader = response.body.getReader();
+    let offset = 0;
+    while(true) {
+      const {done,value} = await reader.read();
+      if(done) break;
+      if(offset+value.length>bytes.length) { await reader.cancel(); throw Error(); }
+      bytes.set(value,offset);
+      offset+=value.length;
+    }
+    if(offset!==bytes.length || await digest(bytes)!==hash) throw Error();
+    return bytes;
+  }
+  window.sdOneDrive = async bytes => {
+    const api = await signIn();
+    const root = item((await api(graph+'/me/drive/special/approot')).id);
+    if (bytes) {
+      if (!await choose('Upload an unencrypted copy with originals and OCR to the selected OneDrive?', [['Upload backup',true]])) return null;
+      const hash = await digest(bytes);
+      const name = 'SmartDocs-'+Date.now()+'-'+hash+'.smartdocs';
+      const saved = await api(root+':/'+name+':/content?@microsoft.graph.conflictBehavior=fail',
+        {method:'PUT',body:bytes,headers:{'Content-Type':'application/octet-stream'}});
+      if (saved.size!==bytes.length) throw Error();
+      await verified(api,saved,hash);
+      return new Uint8Array(0);
+    }
+    let next = root+'/children?$select=id,name,size,file';
+    const choices = [];
+    while(next) {
+      const page = await api(next);
+      for(const f of page.value) {
+        const match = /^SmartDocs-(\d{13})-([\w-]{43})\.smartdocs$/.exec(f.name);
+        if (match && f.file && f.size>0 && f.size<=limit) choices.push([Number(match[1]),f,match[2]]);
+      }
+      next = page['@odata.nextLink'];
+    }
+    choices.sort((a,b)=>b[0]-a[0]);
+    const pick = await choose(choices.length?'Select a backup':'No SmartDocs backups found',
+      choices.map(([date,file,hash])=>[new Date(date).toLocaleString()+' · '+file.size+' bytes · '+hash.slice(0,6),[file,hash]]));
+    return pick ? verified(api,...pick) : null;
+  };
+})();

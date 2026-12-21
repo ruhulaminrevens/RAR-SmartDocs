@@ -1,3 +1,4 @@
+import '../../platform/onedrive.dart' if (dart.library.js_interop) '../../platform/onedrive_web.dart' as one;
 import 'package:flutter/material.dart';
 
 import '../../cloud/cloud_account.dart';
@@ -501,6 +502,25 @@ class _SetupScreenState extends State<SetupScreen> {
             line(Icons.data_object, 'Vault database · JSON',
               'Local vault only. Includes originals and OCR. Unencrypted. Import on another device using Restore backup. Use binary backup above 90 MiB.',
               action: SecondaryButton(label: 'Export JSON', onPressed: busy ? null : () => widget.run(() => repo.backup(jsonFile: true)))),
+          if (one.available && repo.teamWorkspaceId == null) ...[
+            const Divider(),
+            line(Icons.cloud_upload_outlined, 'OneDrive backup',
+              'Manual copy · originals and OCR · unencrypted · 128 MiB maximum. Choose your own Microsoft account.',
+              action: SecondaryButton(label: 'Back up to OneDrive', onPressed: busy ? null : () => widget.run(() => repo.backup(upload: one.upload)))),
+            line(Icons.cloud_download_outlined, 'Restore from OneDrive',
+              'Select a verified backup. Existing documents stay unchanged.',
+              action: SecondaryButton(label: 'Choose backup', onPressed: busy ? null : () => widget.run(() => repo.restore((source,count) async {
+                if (!mounted) return false;
+                return await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+                  title:Text('Restore $count files?'),
+                  content:Text('From $source to ${repo.workspace.name}. Only restore your own backups. Reconnect Google Drive after review.'),
+                  actions:[
+                    TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+                    FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Restore')),
+                  ],
+                )) ?? false;
+              },cloudPick:one.pick)))),
+          ],
           line(Icons.restore_rounded, 'Restore from this device',
             'Local vault-এ .json অথবা .smartdocs বেছে নিন। একই ধরনের vault বাছুন। যাচাই শেষে নতুন file যোগ হবে। পুরোনো file বদলাবে না। ZIP files can be extracted and imported separately.',
             action: SecondaryButton(label: 'Restore backup', onPressed: busy ? null : () => widget.run(() => repo.restore((source, count) async {
