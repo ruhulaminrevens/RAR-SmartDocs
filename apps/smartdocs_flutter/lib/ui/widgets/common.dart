@@ -24,23 +24,15 @@ class GlassCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Palette.of(context).panelRaised, Palette.of(context).panel],
-        ),
+    final palette = Palette.of(context);
+    return Material(
+      color: palette.panel,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadii.card),
-        border: Border.all(
-          color: highlight ? const Color(0x8C5DD8FF) : Palette.of(context).line,
-        ),
-        boxShadow: const [
-          BoxShadow(color: Color(0x19000000), blurRadius: 14, offset: Offset(0, 5)),
-        ],
+        side: BorderSide(color: highlight ? palette.cyan : palette.line),
       ),
-      child: child,
+      clipBehavior: Clip.antiAlias,
+      child: Padding(padding: padding, child: child),
     );
   }
 }
@@ -196,8 +188,7 @@ class PrimaryButton extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(AppRadii.control),
-        gradient: const LinearGradient(colors: [AppColors.violetDeep, AppColors.blue]),
-        boxShadow: const [BoxShadow(color: Color(0x306D35FF), blurRadius: 12, offset: Offset(0, 8))],
+        color: onPressed == null ? Palette.of(context).dim : const Color(0xFF4939CA),
       ),
       child: TextButton.icon(
         onPressed: onPressed,
@@ -426,53 +417,6 @@ class PageHeader extends StatelessWidget {
   }
 }
 
-/// Deep navy canvas with two soft glows and a faint 48 px grid.
-class AppBackground extends StatelessWidget {
-  const AppBackground({super.key, required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return CustomPaint(
-      painter: _BackgroundPainter(Palette.of(context).background),
-      child: child,
-    );
-  }
-}
-
-class _BackgroundPainter extends CustomPainter {
-  _BackgroundPainter(this.background);
-  final Color background;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    canvas.drawRect(rect, Paint()..color = background);
-    final glowA = Paint()
-      ..shader = const RadialGradient(
-        colors: [Color(0x386D35FF), Color(0x006D35FF)],
-      ).createShader(Rect.fromCircle(center: Offset(size.width * 0.85, -40), radius: 620));
-    canvas.drawRect(rect, glowA);
-    final glowB = Paint()
-      ..shader = const RadialGradient(
-        colors: [Color(0x1A5DD8FF), Color(0x005DD8FF)],
-      ).createShader(Rect.fromCircle(center: Offset(size.width * 0.08, size.height + 60), radius: 520));
-    canvas.drawRect(rect, glowB);
-    final grid = Paint()
-      ..color = const Color(0x0994A3FF)
-      ..strokeWidth = 1;
-    for (double x = 0; x < size.width; x += 48) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), grid);
-    }
-    for (double y = 0; y < size.height; y += 48) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_BackgroundPainter oldDelegate) => background != oldDelegate.background;
-}
-
 /// A sample-data notice, so preview numbers are never mistaken for real ones.
 class SampleBanner extends StatelessWidget {
   const SampleBanner({super.key});
@@ -504,7 +448,7 @@ class PageFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final narrow = MediaQuery.sizeOf(context).width < 600;
     return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(narrow ? 16 : 32, 28, narrow ? 16 : 32, 48),
+      padding: EdgeInsets.fromLTRB(narrow ? 16 : 32, narrow ? 16 : 28, narrow ? 16 : 32, 48),
       child: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
@@ -513,7 +457,7 @@ class PageFrame extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (var i = 0; i < children.length; i++) ...[
-                if (i > 0) const SizedBox(height: 22),
+                if (i > 0) SizedBox(height: narrow ? 14 : 22),
                 children[i],
               ],
             ],

@@ -9,10 +9,11 @@ import '../widgets/common.dart';
 
 /// Where files come from, where they are kept, and the workspace itself.
 class SetupScreen extends StatefulWidget {
-  const SetupScreen({super.key, required this.repository, required this.run, this.cloud, this.onOpenMembers, required this.mode, required this.onTheme, required this.preferences, required this.initialTab});
+  const SetupScreen({super.key, required this.repository, required this.run, this.cloud, this.onOpenMembers, required this.onTab, required this.mode, required this.onTheme, required this.preferences, required this.initialTab});
 
   final DocumentRepository repository;
   final RunAction run;
+  final ValueChanged<String> onTab;
   final ThemeMode mode;
   final ValueChanged<ThemeMode> onTheme;
   final bool preferences;
@@ -25,11 +26,8 @@ class SetupScreen extends StatefulWidget {
 }
 
 class _SetupScreenState extends State<SetupScreen> {
-  late final _name = TextEditingController(text: widget.repository.workspace.name);
-  String _kind = 'company';
   late final _display = TextEditingController(text:(widget.repository as LiveRepository).displayName);
   late final _phone = TextEditingController(text:(widget.repository as LiveRepository).phone);
-  final _newName = TextEditingController();
 
   final _smtpHost = TextEditingController();
   final _smtpUser = TextEditingController();
@@ -42,14 +40,175 @@ class _SetupScreenState extends State<SetupScreen> {
 
   @override
   void dispose() {
-    _name.dispose();
     _display.dispose();
     _phone.dispose();
-    _newName.dispose();
     for (final c in [_smtpHost, _smtpUser, _smtpPass, _smtpFrom, _smtpName]) {
       c.dispose();
     }
     super.dispose();
+  }
+
+  Future<void> _editVault(LiveRepository repo, {String? create}) async {
+    final rename = create == null;
+    final title = rename ? 'Rename vault' : create == 'company' ? 'Add business' : 'Add personal vault';
+    final id = repo.activeId;
+    var name = rename ? repo.workspace.name : '';
+    final form = GlobalKey<FormState>();
+    final result = await showDialog<String>(context: context, builder: (ctx) {
+      void save() {
+        if (form.currentState!.validate()) Navigator.pop(ctx, name.trim());
+      }
+      return AlertDialog(
+        title: Text(title),
+        scrollable: true,
+        content: Form(key: form, child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!rename) ...[
+              Text(create == 'company'
+                ? 'Personal-এর সব category, সঙ্গে Trade License, BIN ও অন্যান্য ব্যবসার কাগজ।'
+                : 'নিজের বা পরিবারের কাগজপত্র আলাদা রাখুন। Personal ব্যবহার বিনামূল্যে।'),
+              const SizedBox(height: 16),
+            ],
+            TextFormField(
+              initialValue: name, autofocus: true, maxLength: 64,
+              decoration: InputDecoration(labelText: create == 'company' ? 'Business name' : 'Vault name'),
+              textInputAction: TextInputAction.done,
+              onChanged: (value) => name = value,
+              onFieldSubmitted: (_) => save(),
+              validator: (raw) {
+                final clean = raw?.trim().toLowerCase() ?? '';
+                if (clean.isEmpty) return 'Enter a name';
+                if (repo.spaces.any((s) => (!rename || s.id != id) && s.name.toLowerCase() == clean)) {
+                  return 'A vault with this name already exists';
+                }
+                return null;
+              },
+            ),
+          ],
+        )),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: save, child: Text(rename ? 'Save' : 'Create vault')),
+        ],
+      );
+    });
+    if (result == null || !mounted) return;
+    widget.run(() async {
+      if (repo.busyMessage != null || repo.activeId != id) return 'Vault changed. Try again.';
+      if (create == null) {
+        repo.setWorkspace(name: result, kind: repo.workspace.kind);
+        return 'Renamed on this device. Drive copies are unchanged.';
+      }
+      repo.switchSpace(repo.ensureSpace(result, create).id);
+      return 'Opened $result';
+    });
+  }
+
+  Widget _navigation(List<String> tabs) {
+    final palette = Palette.of(context);
+    final theme = Theme.of(context).textTheme;
+    const icons = {
+      'Profile': Icons.person_outline, 'Workspace': Icons.folder_outlined,
+      'Appearance': Icons.contrast, 'Backup': Icons.backup_outlined,
+      'App': Icons.install_mobile_outlined, 'Storage': Icons.cloud_outlined,
+      'Import': Icons.file_download_outlined, 'Email': Icons.mail_outline,
+    };
+    void select(String next) {
+      setState(() => _tab = next);
+      widget.onTab(next);
+    }
+    return LayoutBuilder(builder: (ctx, constraints) {
+      final compact = constraints.maxWidth < 690 || MediaQuery.textScalerOf(ctx).scale(14) > 17;
+      if (compact) {
+        return PopupMenuButton<String>(
+          tooltip: 'Choose settings section',
+          position: PopupMenuPosition.under,
+          onSelected: select,
+          constraints: BoxConstraints.tightFor(width: constraints.maxWidth.clamp(200.0, 420.0).toDouble()),
+          itemBuilder: (_) => [
+            for (final tab in tabs)
+              PopupMenuItem(value: tab, child: Row(children: [
+                Icon(icons[tab], size: 20), const SizedBox(width: 12),
+                Expanded(child: Text(tab)),
+                if (_tab == tab) Icon(Icons.check, color: palette.green),
+              ])),
+          ],
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14,vertical: 12),
+            constraints: const BoxConstraints(minHeight: 48),
+            decoration: BoxDecoration(color: palette.panel,borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: palette.lineStrong)),
+            child: Row(children: [
+              Icon(icons[_tab],color: palette.cyan,size:20),
+              const SizedBox(width: 10),
+              Expanded(child: Text(_tab,style: theme.titleMedium)),
+              const Icon(Icons.keyboard_arrow_down_rounded),
+            ]),
+          ),
+        );
+      }
+      return Wrap(spacing: 6,runSpacing: 6,children: [
+        for (final tab in tabs)
+          Semantics(selected: _tab == tab, child: TextButton.icon(
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48,46),
+              foregroundColor: _tab == tab ? palette.cyan : palette.muted,
+              backgroundColor: _tab == tab ? palette.wash : null,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            onPressed: () => select(tab), icon: Icon(icons[tab], size:18), label: Text(tab),
+          )),
+      ]);
+    });
+  }
+
+  Widget _workspaces(LiveRepository repo) {
+    final palette = Palette.of(context);
+    final t = Theme.of(context).textTheme;
+    final busy = repo.busyMessage != null;
+    final spaces = repo.spaces;
+    final active = spaces.firstWhere((s) => s.id == repo.activeId);
+    final others = spaces.where((s) => s.id != active.id);
+    final company = active.kind == 'company';
+    Widget entry(IconData icon, String title, VoidCallback? action, {String? note}) => ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(icon, color: palette.cyan),
+      title: Text(title, style: t.titleMedium),
+      subtitle: note == null ? null : Text(note, style: t.bodySmall),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: action,
+    );
+    return GlassCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start,children: [
+      Text('Active vault', style:t.bodySmall),
+      const SizedBox(height: 8),
+      Row(children: [
+        Icon(company ? Icons.business_outlined : Icons.person_outline, color:palette.cyan,size:24),
+        const SizedBox(width:12),
+        Expanded(child: Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(active.name, style:t.titleLarge),
+          Text('${active.detail} · ${repo.documents().length} filed · ${repo.waitingCount} pending',style:t.bodySmall),
+        ])),
+        IconButton(tooltip: 'Rename vault', onPressed:busy ? null : () => _editVault(repo),
+          icon: const Icon(Icons.edit_outlined, size:20)),
+      ]),
+      if (others.isNotEmpty) ...[
+        const Divider(height: 26),
+        Text('Switch vault', style:t.bodySmall),
+        for (final s in others)
+          entry(s.kind == 'company' ? Icons.business_outlined : Icons.person_outline, s.name,
+            busy ? null : () => repo.switchSpace(s.id), note: s.detail),
+      ],
+      const Divider(height: 26),
+      entry(Icons.add_business_outlined,'Add business', busy ? null : () => _editVault(repo,create:'company'),
+        note:'Trade License বা BIN চিনতে পারলে আলাদা Business vault তৈরি হবে।'),
+      entry(Icons.create_new_folder_outlined,'Add personal vault',busy ? null : () => _editVault(repo,create:'personal'),
+        note:'নিজের বা পরিবারের জন্য বিনামূল্যে।'),
+      const Divider(height: 22),
+      entry(Icons.group_outlined,'Manage members', widget.onOpenMembers,
+        note:'Owner সহ ১০ জন। এই device-এর ফাইল কাউকে নিজে থেকে share করা হয় না।'),
+    ]));
   }
 
   Future<void> _confirmDrive(DocumentRepository repo) async {
@@ -204,12 +363,11 @@ class _SetupScreenState extends State<SetupScreen> {
     final s = repo.storage();
     final busy = repo.busyMessage != null;
 
-    Widget section(String kicker, String title, List<Widget> children) => GlassCard(
+    Widget section(String title, List<Widget> children) => GlassCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(kicker, style: t.labelSmall?.copyWith(color: Palette.of(context).cyan)),
-              const SizedBox(height: 4),
+
               Text(title, style: t.titleLarge),
               const SizedBox(height: 12),
               ...children,
@@ -246,19 +404,11 @@ class _SetupScreenState extends State<SetupScreen> {
             : 'App শুধু নিজের বানানো "RAR SmartDocs" folder আর তার ভেতরের file দেখতে পায়। আপনার Drive-এর বাকি কিছুতে হাত দেয় না।';
 
     return PageFrame(children: [
-      PageHeader(
-        kicker: widget.preferences ? 'PREFERENCES' : 'CONNECTIONS',
-        title: widget.preferences ? 'Settings & profile' : 'Storage & import',
-        actions: [if (repo.isSample) const SampleBanner()],
-      ),
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final tab in widget.preferences ? ['Profile','Workspace','Appearance','Backup','App'] : ['Storage', 'Import', if (_showEmailTab) 'Email'])
-          ChoiceChip(
-            label: Text(tab), selected: _tab == tab,
-            onSelected: (_) => setState(() => _tab = tab),
-          ),
-      ]),
-      if (_tab == 'Import') section('SOURCES', 'File কোথা থেকে আসবে', [
+      Text(widget.preferences ? 'Settings' : 'Sources & storage', style: t.headlineSmall),
+      _navigation(widget.preferences
+        ? ['Profile','Workspace','Appearance','Backup','App']
+        : ['Storage','Import',if (_showEmailTab) 'Email']),
+      if (_tab == 'Import') section('File কোথা থেকে আসবে', [
         line(Icons.upload_file_outlined, 'এই device থেকে file',
             'ছবি (JPG, PNG, WebP), VCF আর PDF, একবারে অনেকগুলো। Window-এ টেনে এনে ছাড়লেও হয়।',
             action: SecondaryButton(label: 'Add documents', onPressed: busy ? null : () => widget.run(() => repo.addFiles()))),
@@ -272,7 +422,7 @@ class _SetupScreenState extends State<SetupScreen> {
         line(Icons.phone_android_outlined, 'Phone (Android, iPhone)',
             'এখন phone-এর browser-এ এই site খুলে "Add documents" দিয়ে gallery বা camera থেকে file দেওয়া যায়। আলাদা app পরের ধাপে।'),
       ]),
-      if (_tab == 'Storage') section('STORAGE', 'File কোথায় থাকবে', [
+      if (_tab == 'Storage') section('File কোথায় থাকবে', [
         line(Icons.storage_outlined, 'এই browser', '${s.filesInVault}টা file · ${formatSize(s.bytesInVault)}। Browser-এর data মুছলে এটাও মুছবে, তাই Drive বা ZIP-এ copy রাখুন।',
             action: SecondaryButton(label: 'Export ZIP', icon: Icons.archive_outlined, onPressed: busy ? null : () => widget.run(repo.exportZip))),
         line(Icons.cloud_outlined, 'Google Drive (আপনার নিজের)', driveText,
@@ -298,10 +448,10 @@ class _SetupScreenState extends State<SetupScreen> {
       if (_tab == 'Email' && !repo.isSample && widget.cloud != null)
         ListenableBuilder(
           listenable: widget.cloud!,
-          builder: (context, _) => section('EMAIL', 'Email server (SMTP)', _mailServer(t)),
+          builder: (context, _) => section('Email server (SMTP)', _mailServer(t)),
         ),
       if (_tab == 'Profile' && repo is LiveRepository)
-        section('MY ACCOUNT', 'Profile information', [
+        section('Profile information', [
           Text(widget.cloud?.email ?? 'Guest · this browser', style: t.titleMedium),
           const SizedBox(height: 6),
           Text('নাম ও ফোন এই browser-এ এই profile-এর জন্য সংরক্ষিত থাকবে। Sign-in email অপরিবর্তিত থাকবে।', style: t.bodySmall),
@@ -317,7 +467,7 @@ class _SetupScreenState extends State<SetupScreen> {
             return 'Profile saved on this device.';
           })),
         ]),
-      if (_tab == 'Appearance') section('DISPLAY', 'Appearance', [
+      if (_tab == 'Appearance') section('Appearance', [
         Text('System default follows your device. Your selection is saved here.', style: t.bodySmall),
         const SizedBox(height: 14),
         for (final (value, label, icon) in [
@@ -332,7 +482,7 @@ class _SetupScreenState extends State<SetupScreen> {
             onTap: () => widget.onTheme(value)),
       ]),
       if (_tab == 'Backup' && repo is LiveRepository)
-        section('LOCAL VAULT', 'Backup & restore', [
+        section('Backup & restore', [
           Text('${repo.workspace.name} · ${repo.documents().length} filed · ${repo.waitingCount} pending'),
           line(Icons.download_outlined, 'Create backup',
             'Originals, OCR, categories, expiry and review status · 128 MiB maximum. Unencrypted .smartdocs file. Keep it private.',
@@ -353,7 +503,7 @@ class _SetupScreenState extends State<SetupScreen> {
             })))),
         ]),
       if (_tab == 'App' && repo is LiveRepository)
-        section('ABOUT', 'RAR SmartDocs · Web 0.3.0 Preview', [
+        section('RAR SmartDocs · Web 0.3.0 Preview', [
           line(Icons.install_desktop, 'Install SmartDocs',
             'Browser app · Chrome / Edge menu → Install app. iPhone or iPad → Share → Add to Home Screen.',
             action: PrimaryButton(label:'Install app', onPressed: () => widget.run(repo.bridge.installApp))),
@@ -364,43 +514,7 @@ class _SetupScreenState extends State<SetupScreen> {
               'https://github.com/ruhulaminrevens/RAR-SmartDocs/releases/download/web-v0.3.0/RAR-SmartDocs-Web-0.3.0.zip'))),
           TextButton(onPressed: () => repo.bridge.openLink('https://github.com/ruhulaminrevens/RAR-SmartDocs/releases'), child: const Text('Release history')),
         ]),
-      if (_tab == 'Workspace' && repo is LiveRepository) ...[
-        section('ON THIS DEVICE', 'Switch vault', [
-          for (final space in repo.spaces)
-            ListTile(contentPadding: EdgeInsets.zero,
-              leading: Icon(space.kind == 'personal' ? Icons.person_outline : Icons.business_outlined),
-              title: Text(space.name), subtitle: Text(space.label),
-              trailing: Icon(repo.activeId == space.id ? Icons.check_circle : Icons.chevron_right),
-              onTap: busy ? null : () => repo.switchSpace(space.id)),
-          const Divider(),
-          TextField(controller: _name, maxLength:64, decoration: const InputDecoration(labelText:'Current vault name')),
-          SecondaryButton(label: 'Rename vault', onPressed: busy ? null : () => widget.run(() async {
-            if (_name.text.trim().isEmpty) return 'Enter a name.';
-            if (repo.spaces.any((w) => w.id != repo.activeId && w.name.toLowerCase() == _name.text.trim().toLowerCase())) return 'Name already in use.';
-            repo.setWorkspace(name:_name.text,kind:repo.workspace.kind);
-            return 'Name updated locally. Existing Drive copies are unchanged.';
-          })),
-        ]),
-        section('WORKSPACE', 'Add a vault', [
-          Text('Personal is free. Business includes all Personal categories plus compliance folders. Trade License, BIN or registration documents can create a separate local Business vault. Check its name after import.',style:t.bodySmall),
-          const SizedBox(height:12),
-          Wrap(spacing:10,children:[
-            for (final kind in ['personal','company'])
-              ChoiceChip(label: Text(kind == 'personal' ? 'Personal · Free' : 'Business'), selected:_kind == kind, onSelected:(_)=>setState(()=>_kind=kind)),
-          ]),
-          const SizedBox(height:14),
-          TextField(controller:_newName,maxLength:64,decoration:const InputDecoration(labelText:'New vault name')),
-          PrimaryButton(label: _kind == 'company' ? 'Add business' : 'Add personal', icon:Icons.add, onPressed:busy ? null : () => widget.run(() async {
-            if (_newName.text.trim().isEmpty) return 'Enter a name.';
-            final created = repo.ensureSpace(_newName.text, _kind);
-            repo.switchSpace(created.id);
-            return 'Opened ${created.name}';
-          })),
-          const SizedBox(height:16),
-          Text('Team access is separate. Create a team under Members for up to 10 people including the owner. Local files stay private to this browser.', style:t.bodySmall),
-          TextButton(onPressed:widget.onOpenMembers,child:const Text('Manage members')),
-        ]),
-      ],
+      if (_tab == 'Workspace' && repo is LiveRepository) _workspaces(repo),
     ]);
   }
 }

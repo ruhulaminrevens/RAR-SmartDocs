@@ -3,7 +3,7 @@ import 'dart:ui' show Size, Offset;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart' show TextField;
+import 'package:flutter/material.dart' show TextField, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartdocs/app.dart';
 import 'package:smartdocs/cloud/cloud_account.dart';
@@ -275,22 +275,41 @@ void main() {
       await tester.pump(const Duration(milliseconds:450));
       expect(tester.takeException(),isNull);
     }
+    Future<void> choose(String label) async {
+      await tap(find.byTooltip('Choose settings section'));
+      await tap(find.text(label).last);
+    }
+    expect(tester.getSize(find.byKey(const ValueKey('workspace-header'))).height, lessThanOrEqualTo(58));
     await tap(find.byTooltip('Open menu'));
-    await tap(find.text('Settings'));
+    await tap(find.text('Settings').last);
     await tester.enterText(find.byType(TextField).first,'Test Owner');
     await tap(find.text('Save profile'));
     expect(bridge.settings.values, contains('Test Owner'));
-    await tap(find.text('Appearance'));
+    await choose('Appearance');
     for (final label in ['Light','Dark','System default']) {
       await tap(find.text(label));
       expect(bridge.settings['theme'],label.split(' ').first.toLowerCase());
     }
-    await tap(find.text('Backup'));
+    await choose('Backup');
     expect(find.text('Restore backup'),findsOneWidget);
-    await tap(find.text('App'));
+    await choose('App');
     expect(find.text('Install app'),findsOneWidget);
-    await tap(find.text('Workspace'));
+    await choose('Workspace');
     expect(find.text('Add business'),findsOneWidget);
+    expect(find.text('Personal · Free'),findsNothing);
+    expect(find.byType(TextField),findsNothing);
+    await tap(find.text('Add business'));
+    await tester.enterText(find.byType(TextField).first, 'Example Co');
+    await tap(find.text('Create vault'));
+    expect(find.text('Example Co'),findsWidgets);
+    expect(find.text('Active vault'),findsOneWidget);
+    await tap(find.text('Personal').last);
+    expect(find.text('Personal'),findsWidgets);
+    expect(find.text('Active vault'),findsOneWidget);
+    await tap(find.byTooltip('Rename vault'));
+    await tester.enterText(find.byType(TextField).first, 'Family');
+    await tap(find.text('Save'));
+    expect(find.text('Family'),findsWidgets);
   });
 
   testWidgets('a sign-in link in another tab closes Demo and clears on logout', (tester) async {

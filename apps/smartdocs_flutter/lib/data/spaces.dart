@@ -6,7 +6,12 @@ class VaultSpace {
   final String id;
   final String name;
   final String kind;
-  String get label => kind == 'personal' ? 'Personal · Free' : 'Business';
+  String get detail {
+    final personal = kind == 'personal';
+    final type = personal ? 'Personal' : 'Business';
+    if (name.trim().toLowerCase() == type.toLowerCase()) return personal ? 'Free' : 'Local vault';
+    return personal ? 'Personal · Free' : type;
+  }
 }
 
 extension VaultDirectory on LiveRepository {

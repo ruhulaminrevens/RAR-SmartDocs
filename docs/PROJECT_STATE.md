@@ -2,6 +2,12 @@
 
 Date: 2026-12-20. This is the initial documentation checkpoint, not a software release.
 
+## 21 December 2026 · current web handover
+
+Web 0.3.0 preview is on main. PR #6 follows main ceaf254 and adjusts mobile navigation, settings and vault editing. See [ADR 0008](adr/0008-personal-workspaces.md) and [PR checks](https://github.com/ruhulaminrevens/RAR-SmartDocs/pull/6/checks). Latest release ZIP is the earlier 0.3.0 preview. No change to stored document formats or permissions in this UI patch.
+
+The hosted ten_seats migration is present. Read-only inspection found default 10, no non-ten workspace rows and an enabled membership limit trigger. Membership is distinct from sharing files. Real email/OAuth, native installers and multi-device shared files are outside this UI check.
+
 ## Verified baseline
 - Working repository: https://github.com/ruhulaminrevens/RAR-SmartDocs
 - Existing default branch: main; initial README was present.
