@@ -1,5 +1,9 @@
 # RAR SmartDocs — Project State / Handover
 
+## OneDrive web backup · development
+
+Settings → Backup → Cloud backup → OneDrive, Google Drive or Both clouds. Selection and last verification persist per vault on this device. One snapshot, independent results, manual retry. Google restore uses a downloaded .smartdocs file via Restore backup. OneDrive restore uses Choose backup. Local vaults only, no background sync. Each operation uses an account picker with delegated Files.ReadWrite.AppFolder and PKCE. Unencrypted originals and metadata, 128 MiB cap. Upload is verified by readback. The digest detects damage, not malicious replacement. Personal and work account consent, upload and restore with synthetic data pending on the registered HTTPS origin. No changes to native PR #10.
+
 Date: 2026-12-20. This is the initial documentation checkpoint, not a software release.
 
 ## 21 December 2026 · filtered register (S620 web)
@@ -54,7 +58,7 @@ The hosted ten_seats migration is present. Read-only inspection found default 10
 | Windows scanner | NOT_STARTED | S100 series |
 | OCR/classification | Browser version done (see web vault row); desktop/Android adapters not started | S200 series |
 | Entities/categories/grants, documents, API | NOT_STARTED | S300 continuation, S320, S330 |
-| Cloud storage | Drive adapter written (browser); OneDrive not started | S400 series |
+| Cloud storage | Drive adapter written (browser); OneDrive manual backup in review | S400 series |
 | Android/WhatsApp | NOT_STARTED | S500 series |
 | Web app shell (Flutter) | Command center, Review, Vault, Sources & storage; demo data kept as a "Demo" switch | apps/smartdocs_flutter, docs/adr/0004-web-app-shell.md |
 | Web vault, local-first (S200–S220 web part) | Real intake (files, folder, drag-drop), SHA-256 dedupe, pdf.js text, tesseract.js OCR (ben+eng), rule classifier, auto-file ≥ 85 %, Review approve/change/reject, ZIP export; unit + widget tests | docs/adr/0005-local-first-web-vault.md |

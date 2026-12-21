@@ -26,6 +26,28 @@ void main() {
     repo.setWorkspace(name: 'My Company', kind: 'company');
   });
 
+  test('multi-cloud verifies each provider separately and isolates vault preferences', () async {
+    bridge.driveClientId = 'test';
+    await repo.connectCloud();
+    await repo.addPicked([file('photo.jpg','test')]);
+    repo.chooseBackupTarget(BackupTarget.both);
+    bridge.md5Override = 'wrong';
+    final result = await repo.backupToCloud((bytes) async => bytes.isNotEmpty);
+    expect(result,contains('checksum mismatch'));
+    expect(result,contains('OneDrive verified'));
+    expect(repo.lastVerified('google'),startsWith('No verified'));
+    bridge.md5Override = null;
+    final retry = await repo.backupToCloud((_) async => false);
+    expect(retry,contains('Google Drive verified'));
+    expect(retry,contains('OneDrive cancelled'));
+    expect(bridge.uploadedFolders.last,endsWith('Backups'));
+    expect(repo.lastVerified('google'),contains('bytes'));
+    final next = repo.ensureSpace('Elsewhere','company');
+    repo.switchSpace(next.id);
+    expect(repo.backupTarget,BackupTarget.microsoft);
+    expect(repo.lastVerified('google'),startsWith('No verified'));
+  });
+
   test('starts empty', () {
     expect(repo.isEmpty, isTrue);
     expect(repo.reviewQueue(), isEmpty);
@@ -234,6 +256,21 @@ void main() {
     r.activateAccount(null);
     expect(r.documents(),hasLength(2));
     expect(r.spaces,hasLength(2));
+  });
+
+  test('provider snapshot restores verified originals only after confirmation', () async {
+    await repo.addPicked([file('TIN.pdf','a')]);
+    Uint8List? snapshot;
+    await repo.backup(upload:(bytes) async { snapshot = bytes; return 'ok'; });
+    expect(snapshot,isNotNull);
+    final target = MemoryBridge();
+    final r = LiveRepository(target)..setWorkspace(name:'Target',kind:'company');
+    await r.restore((_,n) async => false,cloudPick:() async=>snapshot);
+    expect(target.originals,isEmpty);
+    await r.restore((_,n) async => n==1,cloudPick:() async=>snapshot);
+    expect(target.originals.length,1);
+    snapshot!.last ^= 1;
+    expect(await r.restore((_,n) async => true,cloudPick:() async=>snapshot),contains('damaged'));
   });
 
   test('local JSON transfer checks bytes and merges once', () async {

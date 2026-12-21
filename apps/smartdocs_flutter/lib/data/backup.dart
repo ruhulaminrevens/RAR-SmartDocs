@@ -5,10 +5,77 @@ const _metadataLimit = 8 * 1024 * 1024;
 
 /// Length-prefixed JSON followed by original bytes. No archive paths, executable
 /// links, session credentials or provider state are imported from backups.
+enum BackupTarget {
+  microsoft('OneDrive'), google('Google Drive'), both('Both clouds');
+  const BackupTarget(this.label);
+  final String label;
+}
+
 extension VaultBackup on LiveRepository {
-  Future<String?> backup({bool jsonFile = false}) async {
-    if (jsonFile && teamWorkspaceId != null) return 'Select a local vault for JSON export.';
+  BackupTarget get backupTarget => BackupTarget.values.where(
+    (t) => t.name == bridge.readSetting('${_prefix}backup.target')).firstOrNull ?? BackupTarget.microsoft;
+
+  void chooseBackupTarget(BackupTarget target) {
+    if (_busy != null || teamWorkspaceId != null) return;
+    bridge.writeSetting('${_prefix}backup.target',target.name);
+    _changed();
+  }
+
+  String lastVerified(String provider) =>
+      bridge.readSetting('${_prefix}backup.verified.$provider') ?? 'No verified snapshot yet';
+
+  Future<String?> backupToCloud(Future<bool> Function(Uint8List) microsoft) async {
+    final destination = backupTarget;
+    final google = destination != BackupTarget.microsoft;
+    final token = _token;
+    final source = _prefix;
+    if (google && token == null) return 'Connect Google Drive under Storage first.';
+    return backup(upload:(bytes) async {
+      final results = <String>[];
+      void record(String key,String name) {
+        try {
+          bridge.writeSetting('${source}backup.verified.$key',
+            '${_clock().toLocal().toString().split(".").first} · ${bytes.length} bytes');
+          results.add('$name verified');
+        } catch (_) {
+          results.add('$name verified (history unavailable)');
+        }
+      }
+      if (google && source == _prefix && token == _token) {
+        try {
+          final copy = await bridge.driveUpload(token:token!,
+            folders:['RAR SmartDocs',_wsName,'Backups'],
+            name:'SmartDocs-${_clock().millisecondsSinceEpoch}.smartdocs',
+            mime:'application/octet-stream',bytes:bytes);
+          if (copy.md5 != md5.convert(bytes).toString()) {
+            results.add('Google Drive checksum mismatch');
+          } else {
+            record('google','Google Drive');
+          }
+        } catch (_) {
+          results.add('Google Drive not verified. Reconnect and retry.');
+        }
+      }
+      if (source != _prefix) return 'Vault changed. Check backup history.';
+      if (destination != BackupTarget.google) {
+        try {
+          if (await microsoft(bytes)) {
+            record('microsoft','OneDrive');
+          } else {
+            results.add('OneDrive cancelled');
+          }
+        } catch (_) {
+          results.add('OneDrive not verified. Check consent, pop-ups and storage.');
+        }
+      }
+      return results.join(' · ');
+    });
+  }
+
+  Future<String?> backup({bool jsonFile = false, Future<String?> Function(Uint8List)? upload}) async {
+    if ((jsonFile || upload != null) && teamWorkspaceId != null) return 'Select a local vault for cloud or JSON backup.';
     if (_busy != null) return 'Please finish the current operation.';
+    final source = _prefix;
     final docs = _docs.where((d) => d.decision != Decision.rejected).toList();
     if (docs.isEmpty) return 'No documents to back up.';
     _setBusy('Preparing backup…');
@@ -26,12 +93,15 @@ extension VaultBackup on LiveRepository {
         return 'Backup exceeds 128 MiB or the metadata limit. Export smaller ZIP selections.';
       }
       for (final d in docs) {
+        if (source != _prefix) return 'Vault changed. Try again.';
         final bytes = await bridge.loadOriginal(_blob(d.id));
         if (bytes == null || bytes.length != d.size || sha256.convert(bytes).toString() != d.id) {
           return 'Missing or damaged original. No incomplete backup was saved.';
         }
         data.add(bytes);
       }
+      if (source != _prefix) return 'Vault changed. Try again.';
+      if (upload != null) return await upload(data.takeBytes());
       if (jsonFile) {
         if (data.length > 90 * 1024 * 1024) return 'Use the binary backup for large vaults.';
         final payload = data.takeBytes();
@@ -53,11 +123,14 @@ extension VaultBackup on LiveRepository {
     }
   }
 
-  Future<String?> restore(Future<bool> Function(String, int) confirm) async {
+  Future<String?> restore(Future<bool> Function(String, int) confirm, {Future<Uint8List?> Function()? cloudPick}) async {
     if (_busy != null) return 'Please finish the current operation.';
     _setBusy('Checking backup…');
     try {
-      final picked = await bridge.pickBackup();
+      final source = _prefix;
+      if (cloudPick != null && teamWorkspaceId != null) return 'Select a local vault.';
+      final picked = await (cloudPick ?? bridge.pickBackup)();
+      if (_prefix != source) return 'Vault changed. Try again.';
       if (picked == null) return null;
       var data = picked;
 
@@ -114,6 +187,7 @@ extension VaultBackup on LiveRepository {
       if (offset != data.length) throw const FormatException();
       if (pending.isEmpty) return 'All files already present. No changes.';
       if (!await confirm(header['name'] as String, pending.length)) return null;
+      if (source != _prefix) return 'Vault changed. Try again.';
       final saved = <String>[];
       try {
         for (final e in pending.entries) {
