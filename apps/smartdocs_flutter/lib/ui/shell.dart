@@ -210,6 +210,9 @@ class _AppShellState extends State<AppShell> {
       AppSection.review => ReviewScreen(key: key, target: _target, repository: repo, run: _run),
       AppSection.vault => VaultScreen(key: key, target: _target, repository: repo, run: _run),
       AppSection.setup || AppSection.settings => SetupScreen(
+          onTab: (tab) {
+            if (_section == AppSection.settings) _settingsTab = tab;
+          },
           preferences: _section == AppSection.settings,
           initialTab: _section == AppSection.settings ? _settingsTab : 'Storage',
           mode: widget.mode, onTheme: widget.onTheme,
@@ -252,7 +255,7 @@ class _AppShellState extends State<AppShell> {
         key: _scaffoldKey,
         backgroundColor: Palette.of(context).background,
         drawer: wide ? null : Drawer(backgroundColor: Palette.of(context).panel, child: SafeArea(child: sidebar)),
-        body: AppBackground(
+        body: ColoredBox(color: Palette.of(context).background,
           child: SafeArea(
             child: Column(
               children: [
@@ -326,7 +329,8 @@ class _TopBar extends StatelessWidget {
       ]),
     );
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 24, vertical: 12),
+      key: const ValueKey('workspace-header'),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 20, vertical: compact ? 3 : 8),
       decoration: BoxDecoration(
         color: Palette.of(context).panel,
         border: Border(bottom: BorderSide(color: Palette.of(context).line)),
@@ -341,13 +345,20 @@ class _TopBar extends StatelessWidget {
             ),
             const SizedBox(width: 4),
           ],
-          _Brand(compact: compact),
-          SizedBox(width: compact ? 8 : 20),
-          Expanded(child: compact ? Align(alignment: Alignment.centerRight,
-            child: IconButton(tooltip: 'Search documents', icon: const Icon(Icons.search_rounded), onPressed: onSearch))
-              : _SearchField(onTap: onSearch)),
-          const SizedBox(width: 10),
-          if (demo && MediaQuery.sizeOf(context).width < 370)
+          if (!compact || MediaQuery.sizeOf(context).width >= 360)
+            _Brand(compact: compact),
+          SizedBox(width: compact ? 6 : 20),
+          if (compact) ...[
+            Expanded(child: InkWell(
+              onTap: demo ? null : onWorkspace,
+              child: Container(alignment: Alignment.centerLeft, constraints: const BoxConstraints(minHeight: 46),
+                child: Text(demo ? 'Demo' : ws.name, maxLines:1, overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium)),
+            )),
+            IconButton(tooltip: 'Search documents', icon: const Icon(Icons.search_rounded), onPressed: onSearch),
+          ] else Expanded(child: _SearchField(onTap: onSearch)),
+          if (!compact) const SizedBox(width: 10),
+          if (demo && compact)
             TextButton(onPressed: () => onDemo(false),child: const Text('Exit'))
           else if (demo)
             TextButton.icon(onPressed: () => onDemo(false), icon: const Icon(Icons.close_rounded), label: const Text('My vault'))
@@ -357,11 +368,11 @@ class _TopBar extends StatelessWidget {
             if (full) ...[
               const SizedBox(width: 12),
               _WorkspaceButton(name: ws.name,
-                detail: ws.kind == 'personal' ? 'Personal · Free' : 'Business',
+                detail: VaultSpace(live.activeId, ws.name, ws.kind).detail,
                 onTap: onWorkspace),
             ],
           ],
-          const SizedBox(width: 6),
+          if (!compact) const SizedBox(width: 6),
           PopupMenuButton<String>(
             enabled: !busy,
             tooltip: 'Account & workspaces',
@@ -374,8 +385,8 @@ class _TopBar extends StatelessWidget {
                 const PopupMenuDivider(),
                 for (final space in live.spaces)
                   action(space.id == live.activeId ? Icons.check_circle_outline : Icons.folder_outlined,
-                    '${space.name} · ${space.label}', 'space/${space.id}'),
-                action(Icons.add_business_outlined, 'Add business', 'Workspace'),
+                    '${space.name} · ${space.detail}', 'space/${space.id}'),
+                action(Icons.add_business_outlined, 'Manage vaults', 'Workspace'),
                 const PopupMenuDivider(),
                 action(Icons.group_outlined, signed ? 'Members & teams' : 'Sign in & members', 'Members'),
                 action(Icons.backup_outlined, 'Backup & restore', 'Backup'),
@@ -434,8 +445,8 @@ class _Brand extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mark = Container(
-      width: 36,
-      height: 36,
+      width: compact ? 28 : 36,
+      height: compact ? 28 : 36,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(10),
         gradient: LinearGradient(
@@ -443,9 +454,9 @@ class _Brand extends StatelessWidget {
           end: Alignment.bottomRight,
           colors: [AppColors.violetDeep, Palette.of(context).cyan],
         ),
-        boxShadow: const [BoxShadow(color: Color(0x736D35FF), blurRadius: 24)],
+
       ),
-      child: const Icon(Icons.layers_rounded, color: Colors.white, size: 24),
+      child: Icon(Icons.layers_rounded, color: Colors.white, size: compact ? 18 : 24),
     );
     if (compact) return Semantics(label: 'SmartDocs', child: mark);
     return Row(
@@ -553,8 +564,8 @@ class _Avatar extends StatelessWidget {
     return Semantics(
       label: label,
       child: Container(
-        width: 42,
-        height: 42,
+        width: 32,
+        height: 32,
         padding: const EdgeInsets.all(2),
         decoration: BoxDecoration(
           shape: BoxShape.circle,
