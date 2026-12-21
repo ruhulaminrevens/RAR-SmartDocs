@@ -79,6 +79,9 @@ external JSPromise<JSString> _driveCode(JSString clientId);
 @JS('smartdocsPdfPages')
 external JSPromise<JSArray<JSUint8Array>> _pdfPages(JSUint8Array bytes, JSNumber maxPages, JSNumber width);
 
+@JS('smartdocsDriveTrash')
+external JSPromise<JSAny?> _driveTrash(JSString token, JSString fileId);
+
 @JS('smartdocsDriveMove')
 external JSPromise<JSAny?> _driveMove(JSString token, JSString fileId, JSString folders, JSString name);
 
@@ -280,6 +283,11 @@ class WebBridge implements PlatformBridge {
   Future<List<Uint8List>> renderPdfPages(Uint8List bytes, {int maxPages = 3, int width = 900}) async {
     final pages = await _pdfPages(bytes.toJS, maxPages.toJS, width.toJS).toDart;
     return [for (final p in pages.toDart) p.toDart];
+  }
+
+  @override
+  Future<void> driveTrash({required String token, required String fileId}) async {
+    await _driveTrash(token.toJS, fileId.toJS).toDart;
   }
 
   @override

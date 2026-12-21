@@ -32,6 +32,25 @@ class _ReviewScreenState extends State<ReviewScreen> {
   late int _selected = _initialIndex();
   final Set<String> _picked = {};
 
+  Future<void> _rejectPicked() async {
+    final ids = _picked.toList();
+    final ok = await showGlideDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        backgroundColor: Palette.of(context).panelRaised,
+        title: Text('${ids.length}টা file বাদ দেবেন?'),
+        content: const Text('এগুলো vault-এ রাখা হবে না, app থেকে সরে যাবে। আপনার computer বা phone-এর আসল file যেমন আছে তেমনই থাকবে।'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          SecondaryButton(label: 'Reject ${ids.length}', color: Palette.of(context).red, onPressed: () => Navigator.pop(c, true)),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(_picked.clear);
+    widget.run(() => widget.repository.rejectMany(ids));
+  }
+
   Future<void> _move(List<String> ids) async {
     final repo = widget.repository;
     final code = await showMoveDialog(context, repo, count: ids.length);
@@ -73,6 +92,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
       ]);
     }
     if (_selected >= queue.length) _selected = queue.length - 1;
+    // Ticks only stay on files that still wait for a decision.
+    _picked.retainWhere((id) => queue.any((q) => q.id == id && q.decision == Decision.waiting));
     final item = queue[_selected];
     final approved = item.decision != Decision.waiting;
     final approvedIds = {for (final q in queue) if (q.decision != Decision.waiting) q.id};
@@ -133,6 +154,13 @@ class _ReviewScreenState extends State<ReviewScreen> {
                     ? null
                     : () => _move(_picked.toList()),
               ),
+              if (_picked.isNotEmpty)
+                SecondaryButton(
+                  label: 'Reject',
+                  icon: Icons.block_rounded,
+                  color: Palette.of(context).red,
+                  onPressed: widget.repository.isSample || widget.repository.busyMessage != null ? null : _rejectPicked,
+                ),
             ],
           ),
         ),

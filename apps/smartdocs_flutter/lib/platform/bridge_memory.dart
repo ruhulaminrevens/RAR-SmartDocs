@@ -136,6 +136,15 @@ class MemoryBridge implements PlatformBridge {
   /// Files opened in the viewer, by name.
   final previews = <String>[];
 
+  /// Drive files sent to Drive's trash, by id.
+  final driveTrashed = <String>[];
+
+  @override
+  Future<void> driveTrash({required String token, required String fileId}) async {
+    if (failUploads) throw StateError('offline');
+    driveTrashed.add(fileId);
+  }
+
   @override
   Future<void> driveMove({
     required String token,

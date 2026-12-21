@@ -1302,7 +1302,8 @@ class LiveRepository extends DocumentRepository {
     if (!canEditVault) return viewerNote;
     d.decision = Decision.rejected;
     d.log('Rejected', 'Not added to the vault', _clock());
-    _decidedThisSession.add(id);
+    // A rejected file leaves the queue at once: its original is gone too.
+    _decidedThisSession.remove(id);
     await bridge.deleteOriginal(_blob(id));
     _save();
     notifyListeners();
@@ -1372,6 +1373,7 @@ class LiveRepository extends DocumentRepository {
             originalName: d.originalName,
             size: formatSize(d.size),
             mime: d.mime,
+            driveLink: d.cloudLink,
             history: const [],
             expiryDate: d.trashedAt,
           ),
@@ -1395,28 +1397,113 @@ class LiveRepository extends DocumentRepository {
   }
 
   @override
-  Future<String?> deleteForever(String id) async {
+  Future<String?> deleteForever(String id, {bool alsoCloud = false}) async {
     final d = _trash.where((t) => t.id == id).firstOrNull;
     if (d == null) return null;
     if (!canEditVault) return viewerNote;
-    final ws = teamWorkspaceId;
-    if (ws != null && _team != null) {
-      try {
-        await syncTeam(); // the server must see it in Trash first
-        await _team!.deleteDocument(ws, id);
-      } on TeamSyncDenied {
-        return 'শুধু owner, admin বা যিনি যোগ করেছেন তিনিই চিরতরে মুছতে পারেন।';
-      } catch (_) {
-        return 'Team vault-এ পৌঁছানো যায়নি। Internet দেখে আবার চেষ্টা করুন।';
-      }
-    }
+    final denied = await _deleteFromTeam(id);
+    if (denied != null) return denied;
+    final cloudGone = alsoCloud && await _trashInDrive(d);
     _trash.remove(d);
     if (!_docs.any((x) => x.id == id)) await bridge.deleteOriginal(_blob(id));
     _saveTrash();
     notifyListeners();
-    return d.cloudId == null
-        ? 'চিরতরে মুছে ফেলা হয়েছে।'
+    if (d.cloudId == null) return 'চিরতরে মুছে ফেলা হয়েছে।';
+    if (cloudGone) return 'চিরতরে মুছে ফেলা হয়েছে। Drive-এর copy Drive-এর Trash-এ গেছে, সেখান থেকে ৩০ দিন ফেরত আনা যাবে।';
+    return alsoCloud
+        ? 'এই browser থেকে মুছে ফেলা হয়েছে, কিন্তু Drive-এর copy মোছা যায়নি। Drive-এ গিয়ে নিজে মুছে দিন।'
         : 'এই browser থেকে চিরতরে মুছে ফেলা হয়েছে। Drive-এর copy আগের মতোই আছে।';
+  }
+
+  @override
+  Future<String?> emptyTrash({bool alsoCloud = false}) async {
+    if (_trash.isEmpty) return 'Trash খালি।';
+    if (!canEditVault) return viewerNote;
+    if (_busy != null) return 'An operation is already in progress.';
+    var gone = 0, kept = 0, driveGone = 0, driveFailed = 0;
+    for (final d in _trash.toList()) {
+      if (await _deleteFromTeam(d.id) != null) {
+        kept++;
+        continue;
+      }
+      if (alsoCloud && d.cloudId != null) {
+        if (await _trashInDrive(d)) {
+          driveGone++;
+        } else {
+          driveFailed++;
+        }
+      }
+      _trash.remove(d);
+      if (!_docs.any((x) => x.id == d.id)) await bridge.deleteOriginal(_blob(d.id));
+      gone++;
+    }
+    _saveTrash();
+    notifyListeners();
+    final parts = <String>['$goneটা নথি চিরতরে মুছে ফেলা হয়েছে'];
+    if (driveGone > 0) parts.add('$driveGoneটার Drive copy Drive-এর Trash-এ গেছে');
+    if (driveFailed > 0) parts.add('$driveFailedটার Drive copy মোছা যায়নি, Drive-এ গিয়ে নিজে মুছুন');
+    if (kept > 0) parts.add('$keptটা team নথি আপনার মোছার অনুমতি নেই বলে থেকে গেছে');
+    return '${parts.join('। ')}।';
+  }
+
+  /// In a team vault the server must delete it too. Null when allowed.
+  Future<String?> _deleteFromTeam(String id) async {
+    final ws = teamWorkspaceId;
+    if (ws == null || _team == null) return null;
+    try {
+      await syncTeam(); // the server must see it in Trash first
+      await _team!.deleteDocument(ws, id);
+      return null;
+    } on TeamSyncDenied {
+      return 'শুধু owner, admin বা যিনি যোগ করেছেন তিনিই চিরতরে মুছতে পারেন।';
+    } catch (_) {
+      return 'Team vault-এ পৌঁছানো যায়নি। Internet দেখে আবার চেষ্টা করুন।';
+    }
+  }
+
+  /// Sends the Drive copy to Drive's trash. False when it could not.
+  Future<bool> _trashInDrive(LocalDoc d) async {
+    final fileId = d.cloudId;
+    if (fileId == null) return true;
+    if (_token == null && !await _refreshDrive()) return false;
+    try {
+      await bridge.driveTrash(token: _token!, fileId: fileId);
+      return true;
+    } catch (e) {
+      if ('$e'.contains('401') && await _refreshDrive()) {
+        try {
+          await bridge.driveTrash(token: _token!, fileId: fileId);
+          return true;
+        } catch (_) {}
+      }
+      // Already gone from Drive counts as done.
+      return '$e'.contains('404');
+    }
+  }
+
+  @override
+  Future<String?> rejectMany(Iterable<String> ids) async {
+    if (!canEditVault) return viewerNote;
+    var n = 0;
+    for (final id in ids.toList()) {
+      final d = _find(id);
+      if (d == null || d.decision != Decision.waiting) continue;
+      await reject(id);
+      n++;
+    }
+    return '$nটা file vault-এ রাখা হয়নি। আপনার computer-এর আসল file যেমন ছিল তেমনই আছে।';
+  }
+
+  @override
+  Future<String?> removeMany(Iterable<String> ids) async {
+    if (!canEditVault) return viewerNote;
+    var n = 0;
+    for (final id in ids.toList()) {
+      if (_find(id) == null) continue;
+      await removeFromVault(id);
+      n++;
+    }
+    return '$nটা নথি Trash-এ সরানো হয়েছে। $trashDays দিনের মধ্যে ফেরত আনা যাবে।';
   }
 
   @override

@@ -15,9 +15,17 @@ class ReleaseNote {
   final List<String> highlights;
 }
 
-const currentAppVersion = '0.4.1';
+const currentAppVersion = '0.4.2';
 
 const releaseNotes = <ReleaseNote>[
+  ReleaseNote(
+    version: '0.4.2',
+    date: '2026-12-21',
+    highlights: [
+      'Unwanted files go in one step: tick several in the Review queue and Reject them together (they leave the list at once), or tick several in the Vault and send them to Trash together.',
+      'Trash can be emptied in one go, and Delete forever can also send the Google Drive copy to Drive\'s own trash (restorable there for 30 days).',
+    ],
+  ),
   ReleaseNote(
     version: '0.4.1',
     date: '2026-12-21',

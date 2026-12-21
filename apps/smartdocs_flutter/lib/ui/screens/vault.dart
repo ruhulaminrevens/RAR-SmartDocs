@@ -88,6 +88,25 @@ class _VaultScreenState extends State<VaultScreen> {
   bool _inFolder(VaultDocument d) => _group?.containsKey(d.folderKey) ??
       (_folder.isEmpty || d.folderKey == _folder || d.folderKey.startsWith('$_folder/'));
 
+  Future<void> _removePicked() async {
+    final ids = _picked.toList();
+    final ok = await showGlideDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        backgroundColor: Palette.of(context).panelRaised,
+        title: Text('${ids.length}টা নথি Trash-এ সরাবেন?'),
+        content: const Text('৩০ দিনের মধ্যে Trash থেকে ফেরত আনা যাবে। পুরো মুছতে চাইলে পরে Trash থেকে "Delete forever" বা "Trash খালি করুন" দিন।'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          SecondaryButton(label: 'Trash-এ সরান', color: Palette.of(context).red, onPressed: () => Navigator.pop(c, true)),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(_picked.clear);
+    widget.run(() => widget.repository.removeMany(ids));
+  }
+
   Future<void> _remove(VaultDocument doc) async {
     final ok = await showGlideDialog<bool>(
       context: context,
@@ -223,6 +242,7 @@ class _VaultScreenState extends State<VaultScreen> {
           onAll: () => setState(() => _picked.addAll(docs.map((d) => d.id))),
           onClear: () => setState(_picked.clear),
           onMove: busy || repo.isSample ? null : () => _move(_picked.toList()),
+          onRemove: busy || repo.isSample ? null : _removePicked,
         ),
       LayoutBuilder(builder: (context, c) {
         final tree = _FolderTree(
@@ -884,25 +904,56 @@ class _ThumbnailState extends State<_Thumbnail> {
 
 /// Removed documents, with Restore and Delete forever. Items leave on their
 /// own after 30 days.
-class _TrashDialog extends StatelessWidget {
+class _TrashDialog extends StatefulWidget {
   const _TrashDialog({required this.repository, required this.run});
 
   final DocumentRepository repository;
   final RunAction run;
 
   @override
+  State<_TrashDialog> createState() => _TrashDialogState();
+}
+
+class _TrashDialogState extends State<_TrashDialog> {
+  var _alsoDrive = false;
+
+  Future<bool> _confirm(String title, String body) async {
+    final p = Palette.of(context);
+    final ok = await showGlideDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        backgroundColor: p.panelRaised,
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          SecondaryButton(label: 'Delete forever', color: p.red, onPressed: () => Navigator.pop(c, true)),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  String get _driveNote => _alsoDrive
+      ? ' Google Drive-এর copy Drive-এর Trash-এ যাবে, সেখান থেকে ৩০ দিন ফেরত আনা যাবে।'
+      : ' Google Drive-এর copy থেকে যাবে।';
+
+  @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final t = Theme.of(context).textTheme;
+    final repository = widget.repository;
+    final run = widget.run;
     return ListenableBuilder(
       listenable: repository,
       builder: (context, _) {
         final items = repository.trash();
+        final inDrive = items.where((d) => d.driveLink != null).length;
         return AlertDialog(
           backgroundColor: p.panelRaised,
           title: const Text('Trash'),
           content: SizedBox(
-            width: 520,
+            width: 540,
             child: items.isEmpty
                 ? Text('Trash খালি।', style: t.bodyMedium)
                 : Column(
@@ -910,7 +961,17 @@ class _TrashDialog extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text('এখানে থাকা নথি ৩০ দিন পরে নিজে থেকে চিরতরে মুছে যায়।', style: t.bodySmall),
-                      const SizedBox(height: 12),
+                      if (inDrive > 0)
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          value: _alsoDrive,
+                          onChanged: (v) => setState(() => _alsoDrive = v ?? false),
+                          title: Text('মোছার সময় Google Drive-এর copy-ও মুছুন ($inDriveটা Drive-এ আছে)'),
+                          subtitle: const Text('Drive-এর Trash-এ যাবে, সেখান থেকে ৩০ দিন ফেরত আনা যায়।'),
+                        ),
+                      const SizedBox(height: 8),
                       Flexible(
                         child: ListView(
                           shrinkWrap: true,
@@ -929,7 +990,7 @@ class _TrashDialog extends StatelessWidget {
                                         children: [
                                           Text(d.fileName, maxLines: 1, overflow: TextOverflow.ellipsis,
                                               style: const TextStyle(fontWeight: FontWeight.w600)),
-                                          Text('${d.docType} · ${d.expires}', style: t.bodySmall),
+                                          Text('${d.docType} · ${d.expires}${d.driveLink != null ? ' · Drive-এ আছে' : ''}', style: t.bodySmall),
                                         ],
                                       ),
                                     ),
@@ -941,20 +1002,11 @@ class _TrashDialog extends StatelessWidget {
                                       tooltip: 'Delete forever',
                                       icon: Icon(Icons.delete_forever_outlined, color: p.red),
                                       onPressed: () async {
-                                        final ok = await showGlideDialog<bool>(
-                                          context: context,
-                                          builder: (c) => AlertDialog(
-                                            backgroundColor: p.panelRaised,
-                                            title: const Text('চিরতরে মুছবেন?'),
-                                            content: Text('${d.fileName} এই browser থেকে চিরতরে মুছে যাবে, আর ফেরত আনা যাবে না।'),
-                                            actions: [
-                                              TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-                                              SecondaryButton(label: 'Delete forever', color: p.red,
-                                                  onPressed: () => Navigator.pop(c, true)),
-                                            ],
-                                          ),
-                                        );
-                                        if (ok == true) run(() => repository.deleteForever(d.id));
+                                        final also = _alsoDrive && d.driveLink != null;
+                                        if (await _confirm('চিরতরে মুছবেন?',
+                                            '${d.fileName} এই app থেকে চিরতরে মুছে যাবে, আর ফেরত আনা যাবে না।${d.driveLink != null ? _driveNote : ''}')) {
+                                          run(() => repository.deleteForever(d.id, alsoCloud: also));
+                                        }
                                       },
                                     ),
                                   ],
@@ -966,7 +1018,21 @@ class _TrashDialog extends StatelessWidget {
                     ],
                   ),
           ),
-          actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+          actions: [
+            if (items.isNotEmpty)
+              SecondaryButton(
+                label: 'Trash খালি করুন (${items.length})',
+                icon: Icons.delete_sweep_outlined,
+                color: p.red,
+                onPressed: () async {
+                  if (await _confirm('Trash-এর ${items.length}টা নথি চিরতরে মুছবেন?',
+                      'এগুলো এই app থেকে চিরতরে মুছে যাবে, আর ফেরত আনা যাবে না।${inDrive > 0 ? _driveNote : ''}')) {
+                    run(() => repository.emptyTrash(alsoCloud: _alsoDrive));
+                  }
+                },
+              ),
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+          ],
         );
       },
     );
@@ -1028,12 +1094,13 @@ class _GlassIcon extends StatelessWidget {
 
 /// Shown while files are ticked: how many, and what can be done with them.
 class _SelectionBar extends StatelessWidget {
-  const _SelectionBar({required this.count, required this.onAll, required this.onClear, required this.onMove});
+  const _SelectionBar({required this.count, required this.onAll, required this.onClear, required this.onMove, this.onRemove});
 
   final int count;
   final VoidCallback onAll;
   final VoidCallback onClear;
   final VoidCallback? onMove;
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -1051,6 +1118,7 @@ class _SelectionBar extends StatelessWidget {
           TextButton(onPressed: onAll, child: const Text('এই page-এর সব')),
           TextButton(onPressed: onClear, child: const Text('Clear')),
           PrimaryButton(label: 'Move to…', icon: Icons.drive_file_move_outline, onPressed: onMove),
+          SecondaryButton(label: 'Trash-এ সরান', icon: Icons.delete_outline_rounded, color: p.red, onPressed: onRemove),
         ],
       ),
     );

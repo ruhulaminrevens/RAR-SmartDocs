@@ -1317,6 +1317,15 @@
     return JSON.stringify({ id: res.id, md5: res.md5Checksum || '', link: res.webViewLink || '' });
   }
 
+  // Sends a file this app made to Drive's trash (restorable there for 30 days).
+  window.smartdocsDriveTrash = async function (token, fileId) {
+    await api(token, DRIVE + '/' + encodeURIComponent(fileId) + '?fields=id', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+      body: JSON.stringify({ trashed: true }),
+    });
+  };
+
   // Moves a file this app made into another folder path and renames it.
   window.smartdocsDriveMove = async function (token, fileId, foldersJson, name) {
     let parent = 'root';

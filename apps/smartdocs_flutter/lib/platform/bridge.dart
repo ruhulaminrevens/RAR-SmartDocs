@@ -177,6 +177,10 @@ abstract class PlatformBridge {
     required String name,
   });
 
+  /// Sends a file this app created in Google Drive to Drive's trash, where
+  /// it can still be restored for 30 days.
+  Future<void> driveTrash({required String token, required String fileId});
+
   /// Opens the file in a viewer inside the app (PDF pages, photo, or the
   /// text read from a Word file). Returns false where no viewer exists.
   Future<bool> showPreview({

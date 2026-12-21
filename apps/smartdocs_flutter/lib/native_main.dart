@@ -325,6 +325,10 @@ class NativeVault implements PlatformBridge {
   Future<List<Uint8List>> renderPdfPages(Uint8List bytes, {int maxPages = 3, int width = 900}) async => const [];
 
   @override
+  Future<void> driveTrash({required String token, required String fileId}) async =>
+      throw UnsupportedError('Offline preview');
+
+  @override
   Future<void> driveMove({
     required String token,
     required String fileId,

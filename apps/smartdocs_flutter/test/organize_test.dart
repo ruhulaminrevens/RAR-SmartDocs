@@ -219,6 +219,40 @@ void main() {
     expect(doc.googleDriveVerified, isTrue);
   });
 
+  test('unwanted files: rejected together, trashed together, and emptied with their Drive copies', () async {
+    bridge.driveClientId = 'test';
+    repo.driveLink = FakeDriveLink();
+    await repo.connectCloud();
+    await repo.addPicked([file('scan one.pdf', 'a'), file('scan two.pdf', 'b'), file('scan three.pdf', 'c')]);
+    final ids = repo.reviewQueue().map((i) => i.id).toList();
+    await repo.rejectMany(ids.take(2));
+    expect(repo.reviewQueue().map((i) => i.id), [ids[2]]); // rejected ones leave the queue at once
+
+    await repo.approve(ids[2], categoryCode: 'deed');
+    final doc = repo.documents().single;
+    expect(doc.googleDriveVerified, isTrue);
+    await repo.removeMany([doc.id]);
+    expect(repo.documents(), isEmpty);
+    expect(repo.trash().single.driveLink, isNotNull);
+
+    final note = await repo.emptyTrash(alsoCloud: true);
+    expect(repo.trash(), isEmpty);
+    expect(bridge.driveTrashed, hasLength(1));
+    expect(note, contains('Drive-এর Trash'));
+  });
+
+  test('delete forever keeps the Drive copy unless asked', () async {
+    bridge.driveClientId = 'test';
+    repo.driveLink = FakeDriveLink();
+    await repo.connectCloud();
+    await repo.addPicked([file('PLOT 7 DEED.pdf', 'a')]);
+    await repo.approve(repo.reviewQueue().single.id, categoryCode: 'deed');
+    final id = repo.documents().single.id;
+    await repo.removeFromVault(id);
+    await repo.deleteForever(id);
+    expect(bridge.driveTrashed, isEmpty);
+  });
+
   test('cloud errors read as plain sentences', () {
     expect(cloudProblemText('Drive 401: x'), contains('অনুমতির সময়'));
     expect(cloudProblemText('Drive 403: storageQuotaExceeded'), contains('জায়গা নেই'));

@@ -63,7 +63,27 @@ abstract class DocumentRepository extends ChangeNotifier {
   /// Removed documents, kept for 30 days so a mistake can be undone.
   List<VaultDocument> trash() => const [];
   Future<String?> restoreFromTrash(String id) async => null;
-  Future<String?> deleteForever(String id) async => null;
+  Future<String?> deleteForever(String id, {bool alsoCloud = false}) async => null;
+
+  /// Deletes every Trash item for good; [alsoCloud] also sends their Google
+  /// Drive copies to Drive's own trash.
+  Future<String?> emptyTrash({bool alsoCloud = false}) async => null;
+
+  /// Leaves several waiting files out of the vault at once.
+  Future<String?> rejectMany(Iterable<String> ids) async {
+    for (final id in ids.toList()) {
+      await reject(id);
+    }
+    return null;
+  }
+
+  /// Moves several filed documents to Trash at once.
+  Future<String?> removeMany(Iterable<String> ids) async {
+    for (final id in ids.toList()) {
+      await removeFromVault(id);
+    }
+    return null;
+  }
 
   /// The first pages of a stored PDF as images (empty when it has none here).
   Future<List<Uint8List>> pdfPages(String id, {int maxPages = 3, int width = 900}) async => const [];
