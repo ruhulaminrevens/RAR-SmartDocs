@@ -39,7 +39,16 @@ extension TeamVault on LiveRepository {
   /// Whether this person may add or change documents in the active vault.
   bool get canEditVault => !isTeamSpace || (_teamSpace?.canEdit ?? false);
 
+  /// Only workspace owners and admins may view or manage sensitive/restricted
+  /// document categories (NID, Passport, Bank, Medical, Deed, Visa, Birth/Marriage)
+  /// in a team vault. Enforced at the database level via RLS & RPCs too.
+  bool get canAccessRestrictedInTeam =>
+      !isTeamSpace || teamRole == 'owner' || teamRole == 'admin';
+
   String get viewerNote => 'এই team vault-এ আপনি শুধু দেখতে পারেন (Viewer)। নথি যোগ বা বদলাতে owner-কে role বদলাতে বলুন।';
+
+  String get restrictedRoleNote =>
+      'সংবেদনশীল নথি (NID, Passport, Bank, Medical, Deed, Visa) শুধু Team Owner ও Admin দেখতে ও যোগ করতে পারেন।';
 
   /// Last sync problem in the active team vault, for a quiet note.
   String? get teamError => isTeamSpace ? _teamError : null;
@@ -331,15 +340,22 @@ extension TeamVault on LiveRepository {
       }
       for (final d in mine.values) {
         if (!seen.contains(d.id) && d.syncHash != null) {
-          // Deleted for good by a team member.
+          // If the user was demoted from owner/admin, RLS hides restricted rows;
+          // remove from team list without wiping local originals on their device.
           _docs.remove(d);
           _trash.remove(d);
-          if (d.local) await bridge.deleteOriginal(_blob(d.id));
+          if (d.local && (canAccessRestrictedInTeam || !_cat(d).restricted)) {
+            await bridge.deleteOriginal(_blob(d.id));
+          }
         }
       }
       if (canEditVault) {
         for (final d in [..._docs, ..._trash]) {
           if (d.syncHash != null && _hashOf(d) == d.syncHash) continue;
+          if (!canAccessRestrictedInTeam && _cat(d).restricted) {
+            denied++;
+            continue;
+          }
           try {
             final row = await team.saveDocument(ws, _payload(d));
             if (scope != _prefix) return null;

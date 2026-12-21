@@ -769,7 +769,13 @@ class _SetupScreenState extends State<SetupScreen> {
         ]),
         if (repo is LiveRepository) ...[
           const SizedBox(height: Space.lg),
-          section('Team Vault OCR Privacy', [
+          section('Team Vault Privacy & Access', [
+            line(
+              Icons.admin_panel_settings_outlined,
+              'Restricted categories · Owner & Admin only',
+              'Team Vault-এ NID, Passport, Bank, Medical, Deed, Visa, Birth/Marriage ও Identity নথি শুধু Owner ও Admin দেখতে ও যোগ করতে পারবেন (Supabase RLS দ্বারা সুরক্ষিত)। Uploader ও Viewer এগুলো দেখতে পারবেন না।',
+            ),
+            const Divider(),
             Text(
               'Team Vault-এ মূল ফাইল কখনোই Supabase-এ যায় না। নিচের policy ঠিক করে OCR থেকে পড়া লেখা (সর্বোচ্চ ৪,০০০ অক্ষর) Supabase-এ sync হবে কি না।',
               style: t.bodySmall,

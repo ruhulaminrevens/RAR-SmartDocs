@@ -87,3 +87,15 @@ test('safePathSegment keeps Bengali and blocks traversal and reserved names', ()
   assert.equal(safePathSegment('\u0000\u0001'), null);
   assert.equal(safePathSegment(42), null);
 });
+
+test('restricted category RLS helper matches contract templates', () => {
+  const m = sql.match(/is_restricted_category[\s\S]*?in\s*\(([^)]+)\)/);
+  assert.ok(m, 'missing app_private.is_restricted_category');
+  const dbRestricted = new Set(m[1].split(',').map((s) => s.trim().replace(/'/g, '')));
+  for (const id of ['bd-company-compliance', 'personal']) {
+    const templateRestricted = new Set(
+      loadTemplate(id).categories.filter((c) => c.restricted).map((c) => c.code),
+    );
+    assert.deepEqual(dbRestricted, templateRestricted, `restricted mismatch for ${id}`);
+  }
+});
