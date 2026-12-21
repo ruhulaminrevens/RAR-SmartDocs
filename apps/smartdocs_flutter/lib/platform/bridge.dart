@@ -206,6 +206,15 @@ abstract class PlatformBridge {
 
   /// Client-side authenticated decryption of an SDEC v1 encrypted backup.
   Future<Uint8List> decryptBackup(Uint8List ciphertext, String passphrase);
+
+  /// Emits the newly deployed version/build string whenever a live web update is detected.
+  Stream<String> get updates;
+
+  /// Manually checks for a newly deployed build; returns version/build label if available, else null.
+  Future<String?> checkForUpdate();
+
+  /// Clears app/service-worker HTTP caches (preserving vault files & settings) and reloads.
+  Future<void> clearCacheAndReload();
 }
 
 PlatformBridge createBridge() => impl.createPlatformBridge();

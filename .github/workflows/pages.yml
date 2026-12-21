@@ -50,6 +50,9 @@ jobs:
           # Same for the app itself, so a new release is not hidden behind a cached main.dart.js.
           sed -i "s#flutter_bootstrap.js\"#flutter_bootstrap.js?v=${SOURCE_SHA}\"#" index.html
           sed -i "s#\"mainJsPath\":\"main.dart.js\"#\"mainJsPath\":\"main.dart.js?v=${SOURCE_SHA}\"#" flutter_bootstrap.js
+          # Stamp version.json with the app version and commit SHA so open tabs detect updates immediately.
+          APP_VER=$(sed -n "s/.*currentAppVersion *= *'\([^']*\)'.*/\1/p" ../../lib/domain/releases.dart | head -n1)
+          printf '{"version":"%s","build":"%s"}\n' "${APP_VER:-0.3.5}" "${SOURCE_SHA}" > version.json
           touch .nojekyll
           # Keep the custom domain: a force-push without CNAME would remove it.
           echo "files.freebangla.com" > CNAME

@@ -1,5 +1,11 @@
 # RAR SmartDocs — Project State / Handover
 
+## 21 December 2026 · Auto-Update Popup, Clear Cache & Reload, and One-Time "What's new" Board (v0.3.5)
+
+- **Automatic release detection (`web/version.json`, `web/sw.js`, `web/smartdocs_bridge.js`, `.github/workflows/pages.yml`)**: Every GitHub Pages deploy stamps `version.json` with `currentAppVersion` + commit SHA (never cached by `sw.js`). Open tabs detect new deploys automatically on visibility return / 3-minute interval / SW updates and float a compact bottom **`Update & reload`** banner.
+- **Safe Clear Cache & Reload**: Clears only Service Worker / app HTTP caches (preserving `IndexedDB` vault originals, `localStorage` vault metadata/settings, and Android `smartdocs-share` cache), sets `whats_new.pending = 1`, unregisters stale SW, and reloads cleanly.
+- **One-Time "What's new" Board (`lib/domain/releases.dart`, `lib/ui/widgets/whats_new.dart`, `lib/ui/shell.dart`, `lib/ui/screens/setup.dart`)**: Opens automatically **once** after reload/upgrade with a gradient header, scrollable version cards, and `CURRENT` badge; also accessible anytime under **Settings → App** alongside **`Check for update`** and **`Clear cache & reload`**.
+
 ## 21 December 2026 · Smart Folder Importer v2 (Phase A + Phase B)
 
 Upgraded bulk folder scanning (`web/smartdocs_bridge.js`, `web/index.html`, `lib/platform/bridge*.dart`, `lib/data/local_vault.dart`, `lib/ui/shell.dart`) for 10,000+ file directories (e.g. `Downloads`):

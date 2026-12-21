@@ -221,4 +221,26 @@ class MemoryBridge implements PlatformBridge {
   @override
   Future<Uint8List> decryptBackup(Uint8List envelope, String passphrase) async =>
       sdecDecrypt(envelope, passphrase);
+
+  final _updates = StreamController<String>.broadcast();
+  String? nextUpdateVersion;
+  bool cacheClearedAndReloaded = false;
+
+  void emitUpdate(String version) => _updates.add(version);
+
+  @override
+  Stream<String> get updates => _updates.stream;
+
+  @override
+  Future<String?> checkForUpdate() async {
+    final v = nextUpdateVersion;
+    if (v != null && v.isNotEmpty) _updates.add(v);
+    return v;
+  }
+
+  @override
+  Future<void> clearCacheAndReload() async {
+    cacheClearedAndReloaded = true;
+    writeSetting('whats_new.pending', '1');
+  }
 }

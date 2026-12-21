@@ -192,6 +192,28 @@ def check(width):
         wait_for(lambda: script("return window.cryptoCheck !== null"))
         assert script("return window.cryptoCheck") == [True, True, True, True, True], script("return window.cryptoCheck")
         print("PASS Web Crypto AES-256-GCM backup encryption, AAD, tamper & Native->Web SDEC interop", width, flush=True)
+
+        # Live update manifest + safe Clear Cache & Reload (keeps smartdocs-share, marks What's new pending).
+        script("""
+          window.updateCheck = null;
+          (async () => {
+            const vRes = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+            const vJson = vRes.ok ? await vRes.json() : null;
+            await window.smartdocsClearCacheAndReload(true);
+            const keys = await caches.keys();
+            const pending = localStorage.getItem('smartdocs.whats_new.pending');
+            localStorage.removeItem('smartdocs.whats_new.pending');
+            window.updateCheck = [
+              Boolean(vJson && vJson.version),
+              !keys.includes('smartdocs-app-v1'),
+              keys.includes('smartdocs-share'),
+              pending === '1',
+            ];
+          })().catch(e => window.updateCheck = ['error', String(e)]);
+        """)
+        wait_for(lambda: script("return window.updateCheck !== null"))
+        assert script("return window.updateCheck") == [True, True, True, True], script("return window.updateCheck")
+        print("PASS version.json and safe Clear Cache & Reload", width, flush=True)
     finally:
         urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:9515" + root, method="DELETE"),timeout=15).close()
 

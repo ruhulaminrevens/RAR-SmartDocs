@@ -278,4 +278,13 @@ class NativeVault implements PlatformBridge {
   @override
   Future<Uint8List> decryptBackup(Uint8List ciphertext, String passphrase) =>
       Isolate.run(() => sdecDecrypt(ciphertext, passphrase));
+
+  @override
+  Stream<String> get updates => const Stream.empty();
+
+  @override
+  Future<String?> checkForUpdate() async => null;
+
+  @override
+  Future<void> clearCacheAndReload() async {}
 }
