@@ -251,6 +251,9 @@ class _VaultScreenState extends State<VaultScreen> {
           onOpen: () => widget.run(() => repo.openInCloud(doc.id)),
           onRemove: () => _remove(doc),
           onReminder: () => widget.run(() => repo.exportReminders(id: doc.id)),
+          onToggleOcrPrivate: repo is LiveRepository && repo.canEditVault
+              ? (value) => widget.run(() => repo.setDocumentOcrPrivate(doc.id, value))
+              : null,
         );
         if (c.maxWidth >= 1040) {
           return Row(
@@ -628,6 +631,7 @@ class _DetailPanel extends StatelessWidget {
     required this.onOpen,
     required this.onRemove,
     required this.onReminder,
+    this.onToggleOcrPrivate,
   });
 
   final VoidCallback onReminder;
@@ -636,6 +640,7 @@ class _DetailPanel extends StatelessWidget {
   final VoidCallback onDownload;
   final VoidCallback onOpen;
   final VoidCallback onRemove;
+  final ValueChanged<bool>? onToggleOcrPrivate;
 
   @override
   Widget build(BuildContext context) {
@@ -663,6 +668,13 @@ class _DetailPanel extends StatelessWidget {
           fact('Expires', doc.expires),
           fact('Original', doc.originalName, mono: true),
           fact('Size', doc.size),
+          if (!sample)
+            fact(
+              'OCR sync',
+              doc.ocrProtectedByPolicy
+                  ? (doc.ocrPrivate ? 'Local-only (locked)' : 'Local-only (policy)')
+                  : 'Syncs up to 4,000 chars',
+            ),
           const SizedBox(height: 6),
           Wrap(
             spacing: 8,
@@ -673,6 +685,12 @@ class _DetailPanel extends StatelessWidget {
                 SecondaryButton(label: 'Open in Drive', icon: Icons.open_in_new_rounded, onPressed: onOpen),
               if (!sample && doc.expiryDate != null)
                 SecondaryButton(label: 'Reminder', icon: Icons.event_available_outlined, onPressed: onReminder),
+              if (!sample && onToggleOcrPrivate != null)
+                SecondaryButton(
+                  label: doc.ocrPrivate ? 'Allow OCR sync' : 'Keep OCR local',
+                  icon: doc.ocrPrivate ? Icons.lock_open_outlined : Icons.lock_outline_rounded,
+                  onPressed: () => onToggleOcrPrivate!(!doc.ocrPrivate),
+                ),
               if (!sample) SecondaryButton(label: 'Remove', icon: Icons.delete_outline_rounded, color: Palette.of(context).red, onPressed: onRemove),
             ],
           ),

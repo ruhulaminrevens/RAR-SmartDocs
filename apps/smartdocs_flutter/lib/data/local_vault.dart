@@ -47,6 +47,7 @@ class LocalDoc {
     this.cloudError,
     this.trashedAt,
     this.local = true,
+    this.ocrPrivate = false,
     this.syncHash,
     List<Map<String, String>>? history,
   }) : history = history ?? [];
@@ -75,6 +76,9 @@ class LocalDoc {
   /// The file's bytes are kept on this device. False for documents a team
   /// member added on another device.
   bool local;
+
+  /// When true, OCR text is never sent to Supabase during team vault sync.
+  bool ocrPrivate;
 
   /// Team vault: fingerprint of the details last agreed with the server, or
   /// null when this document was never synced.
@@ -106,6 +110,7 @@ class LocalDoc {
         'cloudError': cloudError,
         if (trashedAt != null) 'trashedAt': trashedAt!.toIso8601String(),
         if (!local) 'local': false,
+        if (ocrPrivate) 'ocrPrivate': true,
         if (syncHash != null) 'syncHash': syncHash,
         'history': history,
       };
@@ -132,6 +137,7 @@ class LocalDoc {
         cloudError: j['cloudError'] as String?,
         trashedAt: j['trashedAt'] == null ? null : DateTime.tryParse(j['trashedAt'] as String),
         local: (j['local'] as bool?) ?? true,
+        ocrPrivate: (j['ocrPrivate'] as bool?) ?? false,
         syncHash: j['syncHash'] as String?,
         history: [
           for (final h in (j['history'] as List? ?? const []))
@@ -554,6 +560,9 @@ class LiveRepository extends DocumentRepository {
           size: formatSize(d.size),
           mime: d.mime,
           driveLink: d.cloudLink,
+          googleDriveVerified: d.cloudVerified,
+          ocrPrivate: d.ocrPrivate,
+          ocrProtectedByPolicy: isOcrPrivateForTeam(d),
           hasOriginal: d.local,
           history: [
             for (final h in d.history)

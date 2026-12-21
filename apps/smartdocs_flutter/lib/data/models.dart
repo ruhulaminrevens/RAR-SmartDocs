@@ -161,6 +161,45 @@ class HistoryEvent {
   final String when;
 }
 
+enum OcrSyncPolicy {
+  nonSensitiveOnly(
+    'Sensitive docs local-only',
+    'NID, Passport, Bank, Medical, Deed ও Visa-এর OCR লেখা Supabase-এ যাবে না (Recommended)।',
+  ),
+  none(
+    'Never sync OCR text',
+    'কোনো নথিরই OCR লেখা Supabase-এ যাবে না; শুধু নাম, ধরন ও মেয়াদ sync হবে।',
+  ),
+  all(
+    'All documents',
+    'প্রতিটি নথির সর্বোচ্চ ৪,০০০ অক্ষর OCR লেখা team search-এর জন্য sync হবে (আলাদা করে বন্ধ না করলে)।',
+  );
+
+  const OcrSyncPolicy(this.label, this.note);
+  final String label;
+  final String note;
+}
+
+enum CloudProvider {
+  local('Local only'),
+  googleDrive('Google Drive'),
+  oneDrive('OneDrive');
+
+  const CloudProvider(this.label);
+  final String label;
+}
+
+enum BackupSchedule {
+  manual('Manual only', 0),
+  daily('Daily', 1),
+  weekly('Weekly', 7),
+  monthly('Monthly', 30);
+
+  const BackupSchedule(this.label, this.days);
+  final String label;
+  final int days;
+}
+
 class VaultDocument {
   const VaultDocument({
     required this.fileName,
@@ -175,6 +214,11 @@ class VaultDocument {
     this.folderKey = '',
     this.mime = '',
     this.driveLink,
+    this.oneDriveLink,
+    this.googleDriveVerified = false,
+    this.oneDriveVerified = false,
+    this.ocrPrivate = false,
+    this.ocrProtectedByPolicy = false,
     this.hasOriginal = false,
     this.searchText = '',
     this.expiryDate,
@@ -184,6 +228,11 @@ class VaultDocument {
   final String folderKey;
   final String mime;
   final String? driveLink;
+  final String? oneDriveLink;
+  final bool googleDriveVerified;
+  final bool oneDriveVerified;
+  final bool ocrPrivate;
+  final bool ocrProtectedByPolicy;
 
   /// The original bytes are kept in this browser and can be downloaded.
   final bool hasOriginal;
@@ -208,6 +257,12 @@ class StorageStatus {
     required this.bytesInVault,
     required this.waitingForCloud,
     required this.inCloud,
+    this.oneDriveConfigured = false,
+    this.oneDriveConnected = false,
+    this.inOneDrive = 0,
+    this.waitingForOneDrive = 0,
+    this.primaryProvider = CloudProvider.googleDrive,
+    this.secondaryProvider = CloudProvider.local,
   });
 
   final String provider;
@@ -215,12 +270,18 @@ class StorageStatus {
   /// The build has a Google OAuth Client ID.
   final bool configured;
 
-  /// Signed in during this session.
+  /// Signed in to Google Drive (or primary cloud) during this session.
   final bool connected;
   final int filesInVault;
   final int bytesInVault;
   final int waitingForCloud;
   final int inCloud;
+  final bool oneDriveConfigured;
+  final bool oneDriveConnected;
+  final int inOneDrive;
+  final int waitingForOneDrive;
+  final CloudProvider primaryProvider;
+  final CloudProvider secondaryProvider;
 }
 
 /// Bytes for a preview, or null when the original is not on this device.
