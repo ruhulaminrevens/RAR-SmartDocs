@@ -121,6 +121,31 @@ def check(width):
         wait_for(lambda: script("return window.shareDone !== null"))
         assert script("return window.shareDone") == [1, "shared.pdf"], script("return window.shareDone")
         print("PASS service worker and share target", width, flush=True)
+
+        # Web Crypto SDEC v1 backup encryption: roundtrip, wrong passphrase & tamper rejection.
+        script("""
+          window.cryptoCheck = null;
+          (async () => {
+            const plain = new TextEncoder().encode('SmartDocs-secret-payload-2026');
+            const enc = await window.smartdocsEncrypt(plain, 'StrongPass#2026');
+            const dec = await window.smartdocsDecrypt(enc, 'StrongPass#2026');
+            const roundtripOk = new TextDecoder().decode(dec) === 'SmartDocs-secret-payload-2026';
+            let wrongRejected = false;
+            try { await window.smartdocsDecrypt(enc, 'WrongPass#0000'); } catch (_) { wrongRejected = true; }
+            const tampered = new Uint8Array(enc);
+            tampered[tampered.length - 5] ^= 1;
+            let tamperRejected = false;
+            try { await window.smartdocsDecrypt(tampered, 'StrongPass#2026'); } catch (_) { tamperRejected = true; }
+            const badHeader = new Uint8Array(enc);
+            badHeader[12] ^= 1;
+            let aadRejected = false;
+            try { await window.smartdocsDecrypt(badHeader, 'StrongPass#2026'); } catch (_) { aadRejected = true; }
+            window.cryptoCheck = [roundtripOk, wrongRejected, tamperRejected, aadRejected];
+          })().catch(e => window.cryptoCheck = ['error', String(e)]);
+        """)
+        wait_for(lambda: script("return window.cryptoCheck !== null"))
+        assert script("return window.cryptoCheck") == [True, True, True, True], script("return window.cryptoCheck")
+        print("PASS Web Crypto AES-256-GCM backup encryption, AAD and tamper checks", width, flush=True)
     finally:
         urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:9515" + root, method="DELETE"),timeout=15).close()
 

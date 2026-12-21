@@ -26,6 +26,28 @@ void main() {
     repo.setWorkspace(name: 'My Company', kind: 'company');
   });
 
+  test('multi-cloud verifies each provider separately and isolates vault preferences', () async {
+    bridge.driveClientId = 'test';
+    await repo.connectCloud();
+    await repo.addPicked([file('photo.jpg','test')]);
+    repo.chooseBackupTarget(BackupTarget.both);
+    bridge.md5Override = 'wrong';
+    final result = await repo.backupToCloud((bytes) async => bytes.isNotEmpty);
+    expect(result,contains('checksum mismatch'));
+    expect(result,contains('OneDrive verified'));
+    expect(repo.lastVerified('google'),startsWith('No verified'));
+    bridge.md5Override = null;
+    final retry = await repo.backupToCloud((_) async => false);
+    expect(retry,contains('Google Drive verified'));
+    expect(retry,contains('OneDrive cancelled'));
+    expect(bridge.uploadedFolders.last,endsWith('Backups'));
+    expect(repo.lastVerified('google'),contains('bytes'));
+    final next = repo.ensureSpace('Elsewhere','company');
+    repo.switchSpace(next.id);
+    expect(repo.backupTarget,BackupTarget.microsoft);
+    expect(repo.lastVerified('google'),startsWith('No verified'));
+  });
+
   test('starts empty', () {
     expect(repo.isEmpty, isTrue);
     expect(repo.reviewQueue(), isEmpty);
@@ -236,6 +258,21 @@ void main() {
     expect(r.spaces,hasLength(2));
   });
 
+  test('provider snapshot restores verified originals only after confirmation', () async {
+    await repo.addPicked([file('TIN.pdf','a')]);
+    Uint8List? snapshot;
+    await repo.backup(upload:(bytes) async { snapshot = bytes; return 'ok'; });
+    expect(snapshot,isNotNull);
+    final target = MemoryBridge();
+    final r = LiveRepository(target)..setWorkspace(name:'Target',kind:'company');
+    await r.restore((_,n) async => false,cloudPick:() async=>snapshot);
+    expect(target.originals,isEmpty);
+    await r.restore((_,n) async => n==1,cloudPick:() async=>snapshot);
+    expect(target.originals.length,1);
+    snapshot!.last ^= 1;
+    expect(await r.restore((_,n) async => true,cloudPick:() async=>snapshot),contains('damaged'));
+  });
+
   test('local JSON transfer checks bytes and merges once', () async {
     await repo.addPicked([file('TIN.pdf','a'),file('photo.jpg','b')]);
     await repo.backup(jsonFile:true);
@@ -284,5 +321,178 @@ void main() {
     await r.addPicked([source]);
     expect(r.spaces.length,2);
     expect(r.documents(),hasLength(1));
+  });
+
+  group('OneDrive individual filing and dual-cloud sync', () {
+    test('OneDrive uploads files into Workspace/Category/Year folders with SHA-256 verification', () async {
+      repo.setPrimaryStorage(CloudProvider.oneDrive);
+      await repo.addPicked([file('Trade_License_2026.pdf', 'tl-content')]);
+      final msg = await repo.connectOneDrive();
+      expect(msg, contains('SHA-256 যাচাই'));
+      expect(bridge.oneDriveUploadedFolders.single, 'My Company/Trade License/2026');
+      final doc = repo.documents().single;
+      expect(doc.status, DocStatus.verified);
+      expect(doc.oneDriveVerified, isTrue);
+      expect(doc.oneDriveLink, contains('onedrive'));
+      expect(repo.storage().inOneDrive, 1);
+      expect(repo.vaultHealthPercent(), 100);
+    });
+
+    test('OneDrive checksum mismatch is reported as failed', () async {
+      repo.setPrimaryStorage(CloudProvider.oneDrive);
+      bridge.oneDriveShaOverride = '0' * 64;
+      await repo.addPicked([file('TIN_certificate.pdf', 'tin')]);
+      await repo.connectOneDrive();
+      expect(repo.documents().single.status, DocStatus.failed);
+      expect(repo.documents().single.oneDriveVerified, isFalse);
+      expect(repo.vaultHealthPercent(), 0);
+    });
+
+    test('dual-cloud primary Google Drive + secondary OneDrive syncs new and approved docs to both', () async {
+      bridge.driveClientId = 'test';
+      repo.setPrimaryStorage(CloudProvider.googleDrive);
+      repo.setSecondaryStorage(CloudProvider.oneDrive);
+      await repo.connectCloud();
+      await repo.connectOneDrive();
+
+      await repo.addPicked([file('BIN_certificate.pdf', 'bin-bytes'), file('unknown.pdf', 'rev-bytes')]);
+      expect(bridge.uploads, 1);
+      expect(bridge.oneDriveUploads, 1);
+      expect(bridge.uploadedFolders.single, 'RAR SmartDocs/My Company/BIN (VAT)');
+      expect(bridge.oneDriveUploadedFolders.single, 'My Company/BIN (VAT)');
+
+      final reviewId = repo.reviewQueue().single.id;
+      await repo.approve(reviewId, categoryCode: 'tin');
+      expect(bridge.uploads, 2);
+      expect(bridge.oneDriveUploads, 2);
+      expect(repo.documents().every((d) => d.googleDriveVerified && d.oneDriveVerified), isTrue);
+    });
+
+    test('disabling autoSync keeps filings local until syncAllClouds is triggered', () async {
+      bridge.driveClientId = 'test';
+      repo.setPrimaryStorage(CloudProvider.googleDrive);
+      repo.setSecondaryStorage(CloudProvider.oneDrive);
+      await repo.connectCloud();
+      await repo.connectOneDrive();
+      repo.setAutoSync(false);
+
+      await repo.addPicked([file('TIN_certificate.pdf', 'manual-sync')]);
+      expect(bridge.uploads, 0);
+      expect(bridge.oneDriveUploads, 0);
+
+      final result = await repo.syncAllClouds();
+      expect(result, isNotNull);
+      expect(bridge.uploads, 1);
+      expect(bridge.oneDriveUploads, 1);
+    });
+
+    test('switching primary provider migrates existing documents on syncAllClouds', () async {
+      bridge.driveClientId = 'test';
+      await repo.connectCloud();
+      await repo.addPicked([file('Trade_License_2026.pdf', 'migrate-me')]);
+      expect(repo.storage().inCloud, 1);
+      expect(repo.storage().inOneDrive, 0);
+
+      repo.setPrimaryStorage(CloudProvider.oneDrive);
+      await repo.connectOneDrive();
+      expect(repo.storage().inOneDrive, 1);
+      expect(repo.documents().single.googleDriveVerified, isTrue);
+      expect(repo.documents().single.oneDriveVerified, isTrue);
+    });
+  });
+
+  group('encrypted backups, Google Drive in-app restore and schedule', () {
+    test('encrypted backup requires 8+ char passphrase, rejects wrong passphrase and tampering, and restores cleanly', () async {
+      await repo.addPicked([file('TIN.pdf', 'secret-tin'), file('photo.jpg', 'secret-img', mime: 'image/jpeg')]);
+      expect(await repo.backup(passphrase: 'short'), contains('at least 8'));
+
+      final msg = await repo.backup(passphrase: 'StrongPass#2026');
+      expect(msg, contains('Encrypted backup prepared'));
+      expect(bridge.downloads.last, endsWith('.smartdocs.enc'));
+      final encrypted = Uint8List.fromList(bridge.lastDownload!);
+      expect(isEncryptedBackup(encrypted), isTrue);
+
+      final targetBridge = MemoryBridge()..backupInput = encrypted;
+      final restored = LiveRepository(targetBridge, clock: () => now)..setWorkspace(name: 'Restored', kind: 'company');
+
+      // Wrong passphrase must fail cleanly and import nothing
+      expect(
+        await restored.restore((_, __) async => true, askPassphrase: () async => 'WrongPass#9999'),
+        contains('Wrong passphrase'),
+      );
+      expect(targetBridge.originals, isEmpty);
+
+      // Single-bit tamper on ciphertext must fail authentication
+      final tamperedBody = Uint8List.fromList(encrypted);
+      tamperedBody[tamperedBody.length - 20] ^= 1;
+      targetBridge.backupInput = tamperedBody;
+      expect(
+        await restored.restore((_, __) async => true, askPassphrase: () async => 'StrongPass#2026'),
+        contains('Wrong passphrase or damaged'),
+      );
+
+      // Single-bit tamper on header (AAD) must fail authentication
+      final tamperedHeader = Uint8List.fromList(encrypted);
+      tamperedHeader[10] ^= 1;
+      targetBridge.backupInput = tamperedHeader;
+      expect(
+        await restored.restore((_, __) async => true, askPassphrase: () async => 'StrongPass#2026'),
+        contains('Wrong passphrase or damaged'),
+      );
+
+      // Valid passphrase restores all originals verified by SHA-256
+      targetBridge.backupInput = encrypted;
+      final ok = await restored.restore((_, n) async => n == 2, askPassphrase: () async => 'StrongPass#2026');
+      expect(ok, contains('Restored 2'));
+      expect(targetBridge.originals, hasLength(2));
+      expect(restored.waitingCount, 1);
+    });
+
+    test('encrypted Google Drive cloud backup can be listed and restored in-app', () async {
+      bridge.driveClientId = 'test';
+      await repo.connectCloud();
+      await repo.addPicked([file('BIN_certificate.pdf', 'bin-data')]);
+      repo.chooseBackupTarget(BackupTarget.google);
+      final up = await repo.backupToCloud((_) async => true, passphrase: 'CloudSecret#2026');
+      expect(up, contains('Google Drive verified'));
+      expect(repo.lastVerified('google'), contains('encrypted'));
+
+      final versions = await repo.listGoogleDriveBackups();
+      expect(versions, hasLength(1));
+      expect(versions.single.encrypted, isTrue);
+
+      // Restore from Drive into a fresh vault sharing the same Drive backend
+      final fresh = LiveRepository(bridge, clock: () => now);
+      final other = fresh.ensureSpace('Clean Target', 'company');
+      fresh.switchSpace(other.id);
+      await fresh.connectCloud();
+      final res = await fresh.restoreFromGoogleDrive(
+        versions.single,
+        (_, n) async => n == 1,
+        askPassphrase: () async => 'CloudSecret#2026',
+      );
+      expect(res, contains('Restored 1'));
+      expect(fresh.documents().single.docType, 'BIN (VAT)');
+    });
+
+    test('backup schedule tracks overdue reminders accurately', () async {
+      var currentTime = DateTime(2026, 12, 20, 10);
+      final timedRepo = LiveRepository(bridge, clock: () => currentTime)
+        ..setWorkspace(name: 'Timed Co', kind: 'company');
+      await timedRepo.addPicked([file('TIN.pdf', 'abc')]);
+      expect(timedRepo.isBackupDue, isFalse);
+
+      timedRepo.setBackupSchedule(BackupSchedule.daily);
+      expect(timedRepo.isBackupDue, isTrue);
+      expect(timedRepo.backupScheduleStatus, contains('Backup due now'));
+
+      await timedRepo.backup(passphrase: 'DailyPass#2026');
+      expect(timedRepo.isBackupDue, isFalse);
+      expect(timedRepo.backupScheduleStatus, contains('Next reminder in 1d'));
+
+      currentTime = currentTime.add(const Duration(days: 2));
+      expect(timedRepo.isBackupDue, isTrue);
+      expect(timedRepo.backupScheduleStatus, contains('Overdue'));
+    });
   });
 }

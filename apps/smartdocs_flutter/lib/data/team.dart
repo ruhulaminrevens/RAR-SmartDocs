@@ -165,6 +165,51 @@ extension TeamVault on LiveRepository {
     return VaultSpace(id, best.name, best.kind, role: best.role);
   }
 
+  /// Vault-level policy controlling whether OCR text is synced to Supabase.
+  /// Defaults to [OcrSyncPolicy.nonSensitiveOnly] so restricted categories
+  /// (NID, Passport, Bank, Medical, Deed, Visa, Birth/Marriage) stay local.
+  OcrSyncPolicy get ocrSyncPolicy => OcrSyncPolicy.values
+      .where((p) => p.name == bridge.readSetting('${_prefix}privacy.ocr_sync'))
+      .firstOrNull ??
+      OcrSyncPolicy.nonSensitiveOnly;
+
+  void setOcrSyncPolicy(OcrSyncPolicy policy) {
+    if (_busy != null) return;
+    bridge.writeSetting('${_prefix}privacy.ocr_sync', policy.name);
+    _teamChangedLocally();
+    _changed();
+  }
+
+  /// True when [d]'s OCR text must stay on this device and NOT be sent to Supabase.
+  bool isOcrPrivateForTeam(LocalDoc d) {
+    if (d.ocrPrivate) return true;
+    return switch (ocrSyncPolicy) {
+      OcrSyncPolicy.none => true,
+      OcrSyncPolicy.nonSensitiveOnly => _cat(d).restricted,
+      OcrSyncPolicy.all => false,
+    };
+  }
+
+  /// Toggles per-document OCR privacy. When enabled, OCR text stays local and
+  /// is scrubbed from Supabase on the next team sync.
+  Future<String?> setDocumentOcrPrivate(String id, bool keepLocal) async {
+    final d = _find(id);
+    if (d == null) return null;
+    if (!canEditVault) return viewerNote;
+    if (d.ocrPrivate == keepLocal) return null;
+    d.ocrPrivate = keepLocal;
+    d.log(
+      keepLocal ? 'OCR kept local-only' : 'OCR sharing allowed',
+      keepLocal ? 'Extracted text will not be synced to Supabase' : 'Follows vault OCR privacy policy',
+      _clock(),
+    );
+    _save();
+    _changed();
+    return keepLocal
+        ? 'এই নথির OCR লেখা শুধু এই device-এ থাকবে; Supabase-এ sync হবে না।'
+        : 'এই নথির OCR privacy vault-এর নিয়ম অনুযায়ী চলবে।';
+  }
+
   Map<String, Object?> _payload(LocalDoc d) {
     String cut(String s, int n) => s.length <= n ? s : s.substring(0, n);
     String day(DateTime t) =>
@@ -181,7 +226,7 @@ extension TeamVault on LiveRepository {
       'status': d.decision.name,
       'confidence': d.confidence.clamp(0, 100),
       'source': d.source.name,
-      'ocr_text': cut(d.text, 4000),
+      'ocr_text': isOcrPrivateForTeam(d) ? '' : cut(d.text, 4000),
       'drive_file_id': d.cloudId ?? '',
       'drive_link': d.cloudLink ?? '',
       'drive_verified': d.cloudVerified,
@@ -199,7 +244,10 @@ extension TeamVault on LiveRepository {
     d.expiry = exp == null ? null : DateTime.tryParse(exp);
     d.decision = Decision.values.firstWhere((x) => x.name == r['status'], orElse: () => d.decision);
     d.confidence = (r['confidence'] as num?)?.toInt() ?? d.confidence;
-    d.text = (r['ocr_text'] as String?) ?? d.text;
+    final remoteText = r['ocr_text'] as String?;
+    if (remoteText != null && (remoteText.isNotEmpty || !d.local || !isOcrPrivateForTeam(d))) {
+      d.text = remoteText;
+    }
     final link = r['drive_link'] as String?;
     if (link != null && link.isNotEmpty) {
       d.cloudLink = link;

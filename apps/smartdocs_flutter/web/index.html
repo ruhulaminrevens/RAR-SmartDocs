@@ -81,6 +81,14 @@
     // starts, so the app reads this copy instead. The tokens and invite code
     // leave the address bar straight away.
     (function () {
+      const args = new URLSearchParams(location.hash.slice(1));
+      const state = args.get('state');
+      if (state?.startsWith('sd1.') && window.opener) {
+        history.replaceState(null,'',location.pathname);
+        window.opener.postMessage({state,code:args.get('code')},location.origin);
+        window.close();
+        return;
+      }
       window.smartdocsLandingUrl = location.href;
       if (/(^#|&)(access_token|error_description|error_code)=/.test(location.hash) ||
           /[?&](invite|signin|share)=/.test(location.search)) {

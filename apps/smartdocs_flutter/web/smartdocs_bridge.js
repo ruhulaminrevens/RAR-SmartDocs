@@ -537,6 +537,17 @@
     return id;
   }
 
+  async function findFolder(token, name, parent) {
+    const key = JSON.stringify([parent, name]);
+    if (folderCache.has(key)) return folderCache.get(key);
+    const safe = name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const q = "mimeType='application/vnd.google-apps.folder' and trashed=false and name='" + safe + "' and '" + parent + "' in parents";
+    const found = await api(token, DRIVE + '?fields=files(id)&spaces=drive&q=' + encodeURIComponent(q));
+    const id = found.files && found.files[0] && found.files[0].id;
+    if (id) folderCache.set(key, id);
+    return id || null;
+  }
+
   window.smartdocsDriveUpload = async function (token, foldersJson, name, type, bytes) {
     let parent = 'root';
     for (const f of JSON.parse(foldersJson)) parent = await ensureFolder(token, f, parent);
@@ -554,5 +565,330 @@
       body,
     });
     return JSON.stringify({ id: res.id, md5: res.md5Checksum || '', link: res.webViewLink || '' });
+  };
+
+  window.smartdocsDriveListBackups = async function (token, foldersJson) {
+    let parent = 'root';
+    for (const f of JSON.parse(foldersJson)) {
+      parent = await findFolder(token, f, parent);
+      if (!parent) return '[]';
+    }
+    const q = "trashed=false and '" + parent + "' in parents";
+    const res = await api(
+      token,
+      DRIVE + '?fields=files(id,name,size,modifiedTime,md5Checksum)&orderBy=modifiedTime%20desc&pageSize=30&spaces=drive&q=' + encodeURIComponent(q),
+    );
+    const limit = 128 * 1024 * 1024;
+    const out = [];
+    for (const f of (res.files || [])) {
+      const name = String(f.name || '');
+      const size = Number(f.size || 0);
+      if ((name.endsWith('.smartdocs') || name.endsWith('.smartdocs.enc')) && size > 0 && size <= limit) {
+        out.push({
+          id: f.id,
+          name,
+          size,
+          modifiedTime: f.modifiedTime || '',
+          md5: f.md5Checksum || '',
+          encrypted: name.endsWith('.smartdocs.enc'),
+        });
+      }
+    }
+    return JSON.stringify(out);
+  };
+
+  window.smartdocsDriveDownload = async function (token, fileId, maxBytes) {
+    if (!/^[A-Za-z0-9_-]{10,200}$/.test(String(fileId || ''))) throw new Error('Invalid Drive file id');
+    const res = await fetch(DRIVE + '/' + encodeURIComponent(fileId) + '?alt=media', {
+      headers: { Authorization: 'Bearer ' + token },
+      cache: 'no-store',
+    });
+    if (!res.ok) throw new Error('Drive download ' + res.status);
+    const chunks = [];
+    let total = 0;
+    const reader = res.body.getReader();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error('Backup exceeds size limit');
+      }
+      chunks.push(value);
+    }
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const c of chunks) {
+      out.set(c, offset);
+      offset += c.length;
+    }
+    return out;
+  };
+
+  window.smartdocsStorageQuota = async function () {
+    if (!(navigator.storage && navigator.storage.estimate)) return '';
+    try {
+      const est = await navigator.storage.estimate();
+      return JSON.stringify({ used: Number(est.usage || 0), quota: Number(est.quota || 0) });
+    } catch (_) {
+      return '';
+    }
+  };
+
+  // ---- Client-side SDEC v1 Backup Encryption (PBKDF2-HMAC-SHA256 + AES-256-GCM) ----
+  const SDEC_MAGIC = [0x53, 0x44, 0x45, 0x43]; // "SDEC"
+  const SDEC_HEADER = 37;
+  const SDEC_ITERS = 310000;
+
+  async function deriveAesKey(passphrase, salt, iterations) {
+    const baseKey = await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(passphrase),
+      'PBKDF2',
+      false,
+      ['deriveKey'],
+    );
+    return crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
+      baseKey,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt'],
+    );
+  }
+
+  window.smartdocsEncrypt = async function (plaintext, passphrase) {
+    if (!passphrase || passphrase.length < 8) throw new Error('Passphrase must be at least 8 characters');
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const header = new Uint8Array(SDEC_HEADER);
+    header.set(SDEC_MAGIC, 0);
+    header[4] = 1;
+    new DataView(header.buffer).setUint32(5, SDEC_ITERS, false);
+    header.set(salt, 9);
+    header.set(iv, 25);
+    const key = await deriveAesKey(passphrase, salt, SDEC_ITERS);
+    const cipherBuf = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv, additionalData: header, tagLength: 128 },
+      key,
+      plaintext,
+    );
+    const out = new Uint8Array(SDEC_HEADER + cipherBuf.byteLength);
+    out.set(header, 0);
+    out.set(new Uint8Array(cipherBuf), SDEC_HEADER);
+    return out;
+  };
+
+  window.smartdocsDecrypt = async function (envelope, passphrase) {
+    if (!envelope || envelope.length <= SDEC_HEADER + 16) throw new Error('Invalid encrypted backup');
+    for (let i = 0; i < 4; i++) if (envelope[i] !== SDEC_MAGIC[i]) throw new Error('Not an encrypted backup');
+    if (envelope[4] !== 1) throw new Error('Unsupported encryption version');
+    const header = envelope.subarray(0, SDEC_HEADER);
+    const iterations = new DataView(envelope.buffer, envelope.byteOffset, SDEC_HEADER).getUint32(5, false);
+    if (iterations < 10000 || iterations > 2000000) throw new Error('Invalid key parameters');
+    const salt = envelope.subarray(9, 25);
+    const iv = envelope.subarray(25, 37);
+    const ciphertext = envelope.subarray(SDEC_HEADER);
+    const key = await deriveAesKey(passphrase, salt, iterations);
+    const plainBuf = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv, additionalData: header, tagLength: 128 },
+      key,
+      ciphertext,
+    );
+    return new Uint8Array(plainBuf);
+  };
+})();
+
+;(() => {
+  const redirect = 'https://files.freebangla.com/';
+  const client_id = '823f6126-28bb-4a67-b4e4-f4d4efe7ebd5';
+  const authority = 'https://login.microsoftonline.com/common/oauth2/v2.0/';
+  const graph = 'https://graph.microsoft.com/v1.0';
+  const scope = 'https://graph.microsoft.com/Files.ReadWrite.AppFolder';
+  const limit = 128 * 1024 * 1024;
+  const encode = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/, '');
+  const random = () => encode(crypto.getRandomValues(new Uint8Array(32)));
+  const digest = async bytes => encode(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+  const sha256Hex = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('');
+  const isEncryptedBytes = bytes => bytes && bytes.length >= 5 && bytes[0] === 0x53 && bytes[1] === 0x44 && bytes[2] === 0x45 && bytes[3] === 0x43;
+  const safeSegment = s => {
+    const clean = String(s || '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim().replace(/[. ]+$/g, '');
+    return (!clean || clean === '.' || clean === '..') ? '_' : clean;
+  };
+  function choose(title, entries) {
+    return new Promise(resolve => {
+      const modal = document.createElement('dialog');
+      modal.className = 'sd-import';
+      const h = document.createElement('h2');
+      h.textContent = title;
+      modal.append(h);
+      let choice = null;
+      for (const [label,value] of [...entries,['Cancel',null]]) {
+        const button = document.createElement('button');
+        button.style.cssText = 'display:block;margin:12px 0;overflow-wrap:anywhere;width:100%';
+        button.textContent = label;
+        button.onclick = () => {
+          choice = typeof value === 'function' ? value() : value;
+          modal.close();
+        };
+        modal.append(button);
+      }
+      modal.onclose = () => { modal.remove(); resolve(choice); };
+      document.body.append(modal);
+      modal.showModal();
+    });
+  }
+  function makeApi(token) {
+    return async (path, options={}) => {
+      if (!path.startsWith(graph+'/me/drive/')) throw Error('Invalid Graph URL');
+      const res = await fetch(path,{...options,redirect:'error',cache:'no-store',
+        headers:{Authorization:'Bearer '+token,...options.headers}});
+      if (!res.ok) throw Error('OneDrive '+res.status);
+      return res.json();
+    };
+  }
+  async function requestToken() {
+    if (location.origin + '/' !== redirect) throw Error('OneDrive sign-in requires ' + redirect);
+    const code_verifier = random(), state = 'sd1.' + random();
+    const challenge = await digest(new TextEncoder().encode(code_verifier));
+    const query = new URLSearchParams({client_id,scope,state,redirect_uri:redirect,
+      response_type:'code',response_mode:'fragment',prompt:'select_account',
+      code_challenge:challenge,code_challenge_method:'S256'});
+    const popup = await choose('OneDrive · allow pop-ups', [
+      ['Choose Microsoft account', () => window.open(authority+'authorize?'+query,'_blank','popup,width=520,height=690')]
+    ]);
+    if (!popup) throw Error('Pop-up blocked or cancelled');
+    const code = await new Promise((resolve,reject) => {
+      const finish = value => {
+        clearInterval(check);
+        window.removeEventListener('message',receive);
+        popup.close();
+        if (value) resolve(value); else reject(Error('Sign-in cancelled'));
+      };
+      const receive = event => {
+        if (event.origin===location.origin && event.source===popup && event.data?.state===state) finish(event.data.code);
+      };
+      window.addEventListener('message',receive);
+      const end = Date.now()+180000;
+      const check = setInterval(()=>{ if (popup.closed || Date.now()>end) finish(null); },800);
+    });
+    const response = await fetch(authority+'token',{method:'POST',redirect:'error',
+      body:new URLSearchParams({client_id,code_verifier,code,scope,redirect_uri:redirect,grant_type:'authorization_code'})});
+    if (!response.ok) throw Error('Token exchange failed');
+    const token = (await response.json()).access_token;
+    if (!token) throw Error('No OneDrive token');
+    return token;
+  }
+  async function signIn() {
+    return makeApi(await requestToken());
+  }
+  const item = id => graph+'/me/drive/items/'+encodeURIComponent(id);
+  async function readBackBytes(api,file) {
+    const meta = await api(item(file.id)+'?$select=id,size,@microsoft.graph.downloadUrl');
+    const url = meta['@microsoft.graph.downloadUrl'];
+    if (!url || new URL(url).protocol!=='https:' || meta.size!==file.size || meta.size>limit) throw Error();
+    const response = await fetch(url,{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'});
+    if (!response.ok) throw Error();
+    const bytes = new Uint8Array(meta.size);
+    const reader = response.body.getReader();
+    let offset = 0;
+    while(true) {
+      const {done,value} = await reader.read();
+      if(done) break;
+      if(offset+value.length>bytes.length) { await reader.cancel(); throw Error(); }
+      bytes.set(value,offset);
+      offset+=value.length;
+    }
+    if(offset!==bytes.length) throw Error();
+    return bytes;
+  }
+  async function verified(api,file,hash) {
+    const bytes = await readBackBytes(api,file);
+    if(await digest(bytes)!==hash) throw Error();
+    return bytes;
+  }
+  async function uploadToPath(api, root, encodedPath, mime, bytes, conflictBehavior) {
+    if (bytes.length <= 4 * 1024 * 1024) {
+      return api(root+':/'+encodedPath+':/content?@microsoft.graph.conflictBehavior='+conflictBehavior,
+        {method:'PUT',body:bytes,headers:{'Content-Type':mime || 'application/octet-stream'}});
+    }
+    const session = await api(root+':/'+encodedPath+':/createUploadSession', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({item:{'@microsoft.graph.conflictBehavior':conflictBehavior}}),
+    });
+    const uploadUrl = session.uploadUrl;
+    if (!uploadUrl || new URL(uploadUrl).protocol !== 'https:') throw Error('Invalid upload session');
+    const chunkSize = 3276800; // 10 * 320 KiB (Graph API multiple requirement)
+    let saved = null;
+    for (let start = 0; start < bytes.length; start += chunkSize) {
+      const end = Math.min(start + chunkSize, bytes.length);
+      const chunk = bytes.subarray(start, end);
+      const res = await fetch(uploadUrl, {
+        method:'PUT',
+        credentials:'omit',
+        cache:'no-store',
+        headers:{'Content-Range':'bytes '+start+'-'+(end-1)+'/'+bytes.length},
+        body:chunk,
+      });
+      if (!res.ok) throw Error('Chunk upload failed: '+res.status);
+      if (end === bytes.length) saved = await res.json();
+    }
+    if (!saved) throw Error('Upload session did not complete');
+    return saved;
+  }
+
+  window.smartdocsOneDriveToken = () => requestToken();
+
+  window.smartdocsOneDriveUpload = async function (token, foldersJson, name, mime, bytes) {
+    if (bytes.length > limit) throw Error('File exceeds 128 MiB limit');
+    const api = makeApi(token);
+    const root = item((await api(graph+'/me/drive/special/approot')).id);
+    const segments = [...JSON.parse(foldersJson), name].map(safeSegment);
+    const encodedPath = segments.map(encodeURIComponent).join('/');
+    const saved = await uploadToPath(api, root, encodedPath, mime, bytes, 'replace');
+    if (saved.size !== bytes.length) throw Error('Size mismatch');
+    let remoteSha = saved.file && saved.file.hashes && saved.file.hashes.sha256Hash
+      ? String(saved.file.hashes.sha256Hash).toLowerCase()
+      : '';
+    if (!remoteSha) {
+      const back = await readBackBytes(api, saved);
+      remoteSha = await sha256Hex(back);
+    }
+    return JSON.stringify({ id: saved.id, sha256: remoteSha, link: saved.webUrl || '' });
+  };
+
+  window.sdOneDrive = async bytes => {
+    const api = await signIn();
+    const root = item((await api(graph+'/me/drive/special/approot')).id);
+    if (bytes) {
+      const encrypted = isEncryptedBytes(bytes);
+      const promptTitle = encrypted
+        ? 'Upload an encrypted SmartDocs backup to the selected OneDrive?'
+        : 'Upload an unencrypted copy with originals and OCR to the selected OneDrive?';
+      if (!await choose(promptTitle, [['Upload backup',true]])) return null;
+      const hash = await digest(bytes);
+      const ext = encrypted ? '.smartdocs.enc' : '.smartdocs';
+      const name = 'SmartDocs-'+Date.now()+'-'+hash+ext;
+      const saved = await uploadToPath(api, root, encodeURIComponent(name), 'application/octet-stream', bytes, 'fail');
+      if (saved.size!==bytes.length) throw Error();
+      await verified(api,saved,hash);
+      return new Uint8Array(0);
+    }
+    let next = root+'/children?$select=id,name,size,file';
+    const choices = [];
+    while(next) {
+      const page = await api(next);
+      for(const f of page.value) {
+        const match = /^SmartDocs-(\d{13})-([\w-]{43})\.smartdocs(\.enc)?$/.exec(f.name);
+        if (match && f.file && f.size>0 && f.size<=limit) choices.push([Number(match[1]),f,match[2],Boolean(match[3])]);
+      }
+      next = page['@odata.nextLink'];
+    }
+    choices.sort((a,b)=>b[0]-a[0]);
+    const pick = await choose(choices.length?'Select a backup':'No SmartDocs backups found',
+      choices.map(([date,file,hash,enc])=>[(enc?'🔒 ':'')+new Date(date).toLocaleString()+' · '+file.size+' bytes · '+hash.slice(0,6),[file,hash]]));
+    return pick ? verified(api,...pick) : null;
   };
 })();

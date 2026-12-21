@@ -249,8 +249,12 @@ class _VaultScreenState extends State<VaultScreen> {
           sample: repo.isSample,
           onDownload: () => widget.run(() => repo.downloadOriginal(doc.id)),
           onOpen: () => widget.run(() => repo.openInCloud(doc.id)),
+          onOpenOneDrive: repo is LiveRepository ? () => widget.run(() => repo.openInOneDrive(doc.id)) : null,
           onRemove: () => _remove(doc),
           onReminder: () => widget.run(() => repo.exportReminders(id: doc.id)),
+          onToggleOcrPrivate: repo is LiveRepository && repo.canEditVault
+              ? (value) => widget.run(() => repo.setDocumentOcrPrivate(doc.id, value))
+              : null,
         );
         if (c.maxWidth >= 1040) {
           return Row(
@@ -626,8 +630,10 @@ class _DetailPanel extends StatelessWidget {
     required this.sample,
     required this.onDownload,
     required this.onOpen,
+    this.onOpenOneDrive,
     required this.onRemove,
     required this.onReminder,
+    this.onToggleOcrPrivate,
   });
 
   final VoidCallback onReminder;
@@ -635,11 +641,17 @@ class _DetailPanel extends StatelessWidget {
   final bool sample;
   final VoidCallback onDownload;
   final VoidCallback onOpen;
+  final VoidCallback? onOpenOneDrive;
   final VoidCallback onRemove;
+  final ValueChanged<bool>? onToggleOcrPrivate;
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
+    final clouds = <String>[
+      if (doc.googleDriveVerified) 'Google Drive',
+      if (doc.oneDriveVerified) 'OneDrive',
+    ];
     Widget fact(String k, String v, {bool mono = false}) => Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Row(
@@ -663,16 +675,32 @@ class _DetailPanel extends StatelessWidget {
           fact('Expires', doc.expires),
           fact('Original', doc.originalName, mono: true),
           fact('Size', doc.size),
+          if (!sample) fact('Cloud', clouds.isEmpty ? 'Local device only' : clouds.join(' + ')),
+          if (!sample)
+            fact(
+              'OCR sync',
+              doc.ocrProtectedByPolicy
+                  ? (doc.ocrPrivate ? 'Local-only (locked)' : 'Local-only (policy)')
+                  : 'Syncs up to 4,000 chars',
+            ),
           const SizedBox(height: 6),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
               SecondaryButton(label: 'Download', icon: Icons.download_rounded, onPressed: onDownload),
-              if (doc.status == DocStatus.verified && doc.driveLink != null)
+              if (doc.googleDriveVerified && doc.driveLink != null)
                 SecondaryButton(label: 'Open in Drive', icon: Icons.open_in_new_rounded, onPressed: onOpen),
+              if (doc.oneDriveVerified && doc.oneDriveLink != null && onOpenOneDrive != null)
+                SecondaryButton(label: 'Open in OneDrive', icon: Icons.open_in_new_rounded, onPressed: onOpenOneDrive),
               if (!sample && doc.expiryDate != null)
                 SecondaryButton(label: 'Reminder', icon: Icons.event_available_outlined, onPressed: onReminder),
+              if (!sample && onToggleOcrPrivate != null)
+                SecondaryButton(
+                  label: doc.ocrPrivate ? 'Allow OCR sync' : 'Keep OCR local',
+                  icon: doc.ocrPrivate ? Icons.lock_open_outlined : Icons.lock_outline_rounded,
+                  onPressed: () => onToggleOcrPrivate!(!doc.ocrPrivate),
+                ),
               if (!sample) SecondaryButton(label: 'Remove', icon: Icons.delete_outline_rounded, color: Palette.of(context).red, onPressed: onRemove),
             ],
           ),

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartdocs/data/local_vault.dart';
+import 'package:smartdocs/data/models.dart';
 import 'package:smartdocs/data/team_sync.dart';
 import 'package:smartdocs/platform/bridge.dart';
 import 'package:smartdocs/platform/bridge_memory.dart';
@@ -347,5 +348,56 @@ void main() {
     await tester.tap(find.text('Trade License 2026 with a long name.pdf'));
     expect(opened, 'cloud:ws3/${'c' * 64}');
     expect(tester.takeException(), isNull);
+  });
+
+  group('sensitive document OCR privacy', () {
+    test('default policy keeps restricted category OCR local while syncing metadata', () async {
+      final a = device(FakeTeam(server, 'alice', 'owner'));
+      final b = device(FakeTeam(server, 'bob', 'viewer'));
+      (a.bridge as MemoryBridge).texts['NID_card.pdf'] = 'National ID 1990123456789 confidential';
+      await a.addPicked([file('NID_card.pdf', 'nid-bytes')]);
+      final id = a.reviewQueue().single.id;
+      await a.approve(id, categoryCode: 'nid');
+      await a.syncTeam();
+
+      expect(server.rows[id]!['ocr_text'], '');
+      expect(a.documents().single.searchText, contains('1990123456789'));
+      expect(a.documents().single.ocrProtectedByPolicy, isTrue);
+
+      await b.syncTeam();
+      expect(b.documents().single.fileName, a.documents().single.fileName);
+      expect(b.documents().single.searchText, isNot(contains('1990123456789')));
+    });
+
+    test('per-document keep OCR local scrubs previously synced text on next sync', () async {
+      final a = device(FakeTeam(server, 'alice', 'owner'));
+      final b = device(FakeTeam(server, 'bob', 'viewer'));
+      (a.bridge as MemoryBridge).texts['Trade_License_2026.pdf'] = 'Trade License secret clause 9988';
+      await a.addPicked([file('Trade_License_2026.pdf', 'tl-bytes')]);
+      await a.syncTeam();
+      final id = a.documents().single.id;
+      expect(server.rows[id]!['ocr_text'], contains('9988'));
+
+      final msg = await a.setDocumentOcrPrivate(id, true);
+      expect(msg, contains('device-এ থাকবে'));
+      await a.syncTeam();
+      expect(server.rows[id]!['ocr_text'], '');
+      expect(a.documents().single.searchText, contains('9988'));
+
+      await b.syncTeam();
+      expect(b.documents().single.searchText, isNot(contains('9988')));
+    });
+
+    test('vault-level OcrSyncPolicy.none prevents all OCR text sync and persists', () async {
+      final a = device(FakeTeam(server, 'alice', 'owner'));
+      a.setOcrSyncPolicy(OcrSyncPolicy.none);
+      (a.bridge as MemoryBridge).texts['BIN_certificate.pdf'] = 'BIN 112233445';
+      await a.addPicked([file('BIN_certificate.pdf', 'bin-bytes')]);
+      await a.syncTeam();
+      final id = a.documents().single.id;
+      expect(server.rows[id]!['ocr_text'], '');
+      expect(a.documents().single.searchText, contains('112233445'));
+      expect(a.ocrSyncPolicy, OcrSyncPolicy.none);
+    });
   });
 }

@@ -1,8 +1,11 @@
+import '../../platform/onedrive.dart' if (dart.library.js_interop) '../../platform/onedrive_web.dart' as one;
 import 'package:flutter/material.dart';
 
 import '../../cloud/cloud_account.dart';
 import '../../data/local_vault.dart';
+import '../../data/models.dart';
 import '../../data/repository.dart';
+import '../../platform/bridge.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../widgets/common.dart';
@@ -234,6 +237,155 @@ class _SetupScreenState extends State<SetupScreen> {
     if (mounted && connect == true) widget.run(repo.connectCloud);
   }
 
+  Future<void> _confirmOneDrive(LiveRepository repo) async {
+    final count = repo.storage().waitingForOneDrive;
+    final connect = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Connect OneDrive?'),
+        content: Text('$count filed documents are waiting. SmartDocs uses least-scope AppFolder access (Apps/RAR SmartDocs) and checks SHA-256 after upload.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          PrimaryButton(label: 'Continue to Microsoft', onPressed: () => Navigator.pop(ctx, true)),
+        ],
+      ),
+    );
+    if (mounted && connect == true) widget.run(repo.connectOneDrive);
+  }
+
+  Future<String?> _askNewPassphrase({required String title}) async {
+    var pass = '';
+    final form = GlobalKey<FormState>();
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) {
+        void submit() {
+          if (form.currentState!.validate()) Navigator.pop(ctx, pass);
+        }
+        return AlertDialog(
+          title: Text(title),
+          scrollable: true,
+          content: Form(
+            key: form,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('AES-256-GCM encryption (PBKDF2-SHA256). আপনার passphrase কোথাও সংরক্ষণ করা হয় না — ভুলে গেলে এই backup খোলা যাবে না।'),
+                const SizedBox(height: 14),
+                TextFormField(
+                  obscureText: true,
+                  autofocus: true,
+                  decoration: const InputDecoration(labelText: 'Backup passphrase (min 8 chars)'),
+                  onChanged: (v) => pass = v,
+                  validator: (v) => (v == null || v.length < 8) ? 'Use at least 8 characters' : null,
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'Confirm passphrase'),
+                  onFieldSubmitted: (_) => submit(),
+                  validator: (v) => v != pass ? 'Passphrases do not match' : null,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(onPressed: submit, child: const Text('Encrypt & continue')),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<String?> _askUnlockPassphrase() async {
+    if (!mounted) return null;
+    var pass = '';
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Encrypted backup'),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('এই backup-টি encrypted (.smartdocs.enc)। খুলতে আপনার passphrase দিন।'),
+            const SizedBox(height: 12),
+            TextField(
+              obscureText: true,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: 'Passphrase'),
+              onChanged: (v) => pass = v,
+              onSubmitted: (_) => Navigator.pop(ctx, pass),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, pass), child: const Text('Unlock')),
+        ],
+      ),
+    );
+  }
+
+  Future<bool> _confirmRestore(LiveRepository repo, String source, int count) async {
+    if (!mounted) return false;
+    return await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Restore $count files?'),
+        content: Text('From $source to ${repo.workspace.name}. Only restore your own backups. Reconnect cloud storage after review.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Restore')),
+        ],
+      ),
+    ) ?? false;
+  }
+
+  Future<void> _restoreFromGoogleDrive(LiveRepository repo) async {
+    widget.run(() async {
+      final versions = await repo.listGoogleDriveBackups();
+      if (!mounted) return null;
+      if (versions.isEmpty) {
+        return 'Google Drive-এ RAR SmartDocs → ${repo.workspace.name} → Backups ফোল্ডারে কোনো backup পাওয়া যায়নি।';
+      }
+      final picked = await showDialog<CloudBackupEntry>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Select Google Drive backup'),
+          content: SizedBox(
+            width: 440,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final entry in versions)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(entry.encrypted ? Icons.lock_outline_rounded : Icons.backup_outlined),
+                    title: Text(entry.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle: Text('${formatWhen(entry.modifiedAt.toLocal())} · ${formatSize(entry.size)}${entry.encrypted ? " · Encrypted" : " · Unencrypted"}'),
+                    onTap: () => Navigator.pop(ctx, entry),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ],
+        ),
+      );
+      if (picked == null || !mounted) return null;
+      return repo.restoreFromGoogleDrive(
+        picked,
+        (source, count) => _confirmRestore(repo, source, count),
+        askPassphrase: _askUnlockPassphrase,
+      );
+    });
+  }
+
   void _fillFrom(MailSettings? m) {
     if (m == null || identical(m, _shown)) return;
     _shown = m;
@@ -431,29 +583,215 @@ class _SetupScreenState extends State<SetupScreen> {
         line(Icons.phone_android_outlined, 'Phone (Android, iPhone)',
             'Phone-এর browser-এ এই site খুলে Add documents বা Camera scan ব্যবহার করুন। Install করলে app-এর মতো আলাদা window-এ খোলে, internet না থাকলেও খোলে। iPhone-এ Share → Add to Home Screen।'),
       ]),
-      if (_tab == 'Storage') section('File কোথায় থাকবে', [
-        line(Icons.storage_outlined, 'এই browser', '${s.filesInVault}টা file · ${formatSize(s.bytesInVault)}। Browser-এর data মুছলে এটাও মুছবে, তাই Drive বা ZIP-এ copy রাখুন।',
-            action: SecondaryButton(label: 'Export ZIP', icon: Icons.archive_outlined, onPressed: busy ? null : () => widget.run(repo.exportZip))),
-        line(Icons.cloud_outlined, 'Google Drive (আপনার নিজের)', driveText,
-            action: s.configured
-                ? PrimaryButton(
-                    label: s.connected ? 'Sync now' : 'Connect Google Drive',
-                    icon: Icons.cloud_upload_outlined,
-                    onPressed: busy || repo.isSample ? null : () {
-                      if (s.connected) {
-                        widget.run(repo.syncToCloud);
-                      } else {
-                        _confirmDrive(repo);
-                      }
+      if (_tab == 'Storage') ...[
+        section('Storage & Sync', [
+          line(
+            Icons.storage_outlined,
+            'এই browser (Offline copy)',
+            '${s.filesInVault}টা file · ${formatSize(s.bytesInVault)}। Browser-এর data মুছলে এটাও মুছবে, তাই cloud বা encrypted backup রাখুন।',
+            action: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (repo is LiveRepository)
+                  FutureBuilder<StorageQuota?>(
+                    future: repo.localStorageQuota(),
+                    builder: (ctx, snap) {
+                      final q = snap.data;
+                      if (q == null || q.quotaBytes <= 0) return const SizedBox.shrink();
+                      final ratio = (q.usedBytes / q.quotaBytes).clamp(0.0, 1.0);
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Browser storage: ${formatSize(q.usedBytes)} used of ${formatSize(q.quotaBytes)}',
+                              style: t.bodySmall,
+                            ),
+                            const SizedBox(height: 6),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: LinearProgressIndicator(value: ratio, minHeight: 5),
+                            ),
+                          ],
+                        ),
+                      );
                     },
+                  ),
+                SecondaryButton(
+                  label: 'Export ZIP',
+                  icon: Icons.archive_outlined,
+                  onPressed: busy ? null : () => widget.run(repo.exportZip),
+                ),
+              ],
+            ),
+          ),
+          if (repo is LiveRepository) ...[
+            const Divider(),
+            line(
+              Icons.hub_outlined,
+              'Primary storage & Secondary backup cloud',
+              'প্রতিটি vault-এর জন্য Primary ও Secondary cloud আলাদাভাবে বেছে নিন। Provider বদলালে Sync & Migrate চাপলেই সব নথি নতুন cloud-এ চলে যাবে।',
+              action: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Primary storage', style: t.labelMedium),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (final p in CloudProvider.values)
+                        ChoiceChip(
+                          label: Text(p.label),
+                          selected: repo.primaryStorage == p,
+                          onSelected: busy ? null : (_) => repo.setPrimaryStorage(p),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text('Secondary backup cloud', style: t.labelMedium),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('None'),
+                        selected: repo.secondaryStorage == CloudProvider.local,
+                        onSelected: busy ? null : (_) => repo.setSecondaryStorage(CloudProvider.local),
+                      ),
+                      for (final p in CloudProvider.values.where((c) => c != CloudProvider.local && c != repo.primaryStorage))
+                        ChoiceChip(
+                          label: Text(p.label),
+                          selected: repo.secondaryStorage == p,
+                          onSelected: busy ? null : (_) => repo.setSecondaryStorage(p),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Auto-sync new filings'),
+                    subtitle: Text(
+                      'চালু থাকলে নতুন file approve বা auto-file হলেই connected cloud-গুলোতে folder অনুযায়ী sync হবে।',
+                      style: t.bodySmall,
+                    ),
+                    value: repo.autoSync,
+                    onChanged: busy ? null : repo.setAutoSync,
+                  ),
+                  if (s.connected || s.oneDriveConnected) ...[
+                    const SizedBox(height: 6),
+                    PrimaryButton(
+                      label: 'Sync & migrate all clouds',
+                      icon: Icons.sync_rounded,
+                      onPressed: busy ? null : () => widget.run(repo.syncAllClouds),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+          const Divider(),
+          line(
+            Icons.cloud_outlined,
+            'Google Drive (আপনার নিজের)',
+            driveText,
+            action: s.configured
+                ? Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      PrimaryButton(
+                        label: s.connected ? 'Sync now' : 'Connect Google Drive',
+                        icon: Icons.cloud_upload_outlined,
+                        onPressed: busy || repo.isSample
+                            ? null
+                            : () {
+                                if (s.connected) {
+                                  widget.run(repo.syncToCloud);
+                                } else {
+                                  _confirmDrive(repo);
+                                }
+                              },
+                      ),
+                      if (repo is LiveRepository && s.connected)
+                        SecondaryButton(
+                          label: 'Disconnect this session',
+                          icon: Icons.link_off_rounded,
+                          onPressed: busy ? null : () => widget.run(repo.disconnectCloud),
+                        ),
+                    ],
                   )
-                : null),
-        if (repo is LiveRepository && s.connected)
-          SecondaryButton(label: 'Disconnect this session', icon: Icons.link_off_rounded,
-            onPressed: busy ? null : () => widget.run(repo.disconnectCloud)),
-        const Divider(),
-        Text('Drive connect করলে filed documents আপলোড হবে। নতুন filed documents-ও এই session-এ sync হবে।', style: t.bodySmall),
-      ]),
+                : null,
+          ),
+          if (repo is LiveRepository) ...[
+            const Divider(),
+            line(
+              Icons.cloud_queue_outlined,
+              'Microsoft OneDrive (AppFolder)',
+              !s.oneDriveConfigured
+                  ? 'OneDrive integration এই environment-এ চালু নেই।'
+                  : s.oneDriveConnected
+                      ? 'যুক্ত। ${s.inOneDrive}টা file OneDrive-এ SHA-256 যাচাই করা, ${s.waitingForOneDrive}টা বাকি (Apps/RAR SmartDocs/${repo.workspace.name})।'
+                      : 'App শুধু Apps/RAR SmartDocs ফোল্ডারে category ও year অনুযায়ী নথি সাজিয়ে রাখে। আপনার OneDrive-এর বাকি ফাইলে হাত দেয় না।',
+              action: s.oneDriveConfigured
+                  ? Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        PrimaryButton(
+                          label: s.oneDriveConnected ? 'Sync OneDrive' : 'Connect OneDrive',
+                          icon: Icons.cloud_upload_outlined,
+                          onPressed: busy
+                              ? null
+                              : () {
+                                  if (s.oneDriveConnected) {
+                                    widget.run(repo.syncToOneDrive);
+                                  } else {
+                                    _confirmOneDrive(repo);
+                                  }
+                                },
+                        ),
+                        if (s.oneDriveConnected)
+                          SecondaryButton(
+                            label: 'Disconnect OneDrive',
+                            icon: Icons.link_off_rounded,
+                            onPressed: busy ? null : () => widget.run(repo.disconnectOneDrive),
+                          ),
+                      ],
+                    )
+                  : null,
+            ),
+          ],
+          const Divider(),
+          Text('Cloud connect করলে filed documents category অনুযায়ী upload ও checksum যাচাই হবে।', style: t.bodySmall),
+        ]),
+        if (repo is LiveRepository) ...[
+          const SizedBox(height: Space.lg),
+          section('Team Vault OCR Privacy', [
+            Text(
+              'Team Vault-এ মূল ফাইল কখনোই Supabase-এ যায় না। নিচের policy ঠিক করে OCR থেকে পড়া লেখা (সর্বোচ্চ ৪,০০০ অক্ষর) Supabase-এ sync হবে কি না।',
+              style: t.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final policy in OcrSyncPolicy.values)
+                  ChoiceChip(
+                    label: Text(policy.label),
+                    selected: repo.ocrSyncPolicy == policy,
+                    onSelected: busy ? null : (_) => repo.setOcrSyncPolicy(policy),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(repo.ocrSyncPolicy.note, style: t.bodySmall),
+          ]),
+        ],
+      ],
       if (_tab == 'Email' && !repo.isSample && widget.cloud != null)
         ListenableBuilder(
           listenable: widget.cloud!,
@@ -493,27 +831,149 @@ class _SetupScreenState extends State<SetupScreen> {
       if (_tab == 'Backup' && repo is LiveRepository)
         section('Backup & restore', [
           Text('${repo.workspace.name} · ${repo.documents().length} filed · ${repo.waitingCount} pending'),
-          line(Icons.download_outlined, 'Create backup',
-            'Originals, OCR, categories, expiry and review status · 128 MiB maximum. Unencrypted .smartdocs file. Keep it private.',
-            action: SecondaryButton(label: 'Download backup', onPressed: busy ? null : () => widget.run(() => repo.backup()))),
+          const SizedBox(height: 10),
+          line(
+            Icons.schedule_outlined,
+            'Backup schedule reminder',
+            repo.backupScheduleStatus,
+            action: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final sched in BackupSchedule.values)
+                  ChoiceChip(
+                    label: Text(sched.label),
+                    selected: repo.backupSchedule == sched,
+                    onSelected: busy ? null : (_) => repo.setBackupSchedule(sched),
+                  ),
+              ],
+            ),
+          ),
+          const Divider(),
+          line(
+            Icons.enhanced_encryption_outlined,
+            'Encrypted backup (Recommended)',
+            'AES-256-GCM encrypted .smartdocs.enc · Originals, OCR, categories, expiry & review status (128 MiB max). Protected by your passphrase.',
+            action: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                PrimaryButton(
+                  label: 'Download encrypted',
+                  icon: Icons.lock_outline_rounded,
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          final pass = await _askNewPassphrase(title: 'Create encrypted backup');
+                          if (pass != null && mounted) {
+                            widget.run(() => repo.backup(passphrase: pass));
+                          }
+                        },
+                ),
+                SecondaryButton(
+                  label: 'Download backup',
+                  onPressed: busy ? null : () => widget.run(() => repo.backup()),
+                ),
+              ],
+            ),
+          ),
           const Divider(),
           if (repo.teamWorkspaceId == null)
             line(Icons.data_object, 'Vault database · JSON',
               'Local vault only. Includes originals and OCR. Unencrypted. Import on another device using Restore backup. Use binary backup above 90 MiB.',
               action: SecondaryButton(label: 'Export JSON', onPressed: busy ? null : () => widget.run(() => repo.backup(jsonFile: true)))),
+          if (repo.teamWorkspaceId == null) ...[
+            const Divider(),
+            line(Icons.cloud_upload_outlined, 'Cloud backup',
+              'Originals and OCR · 128 MiB maximum. Use encrypted backup for sensitive documents. Google Drive uses the connected account; Microsoft OneDrive opens account picker.',
+              action: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Wrap(spacing: 8, runSpacing: 6, children: [
+                  for (final target in BackupTarget.values)
+                    ChoiceChip(label: Text(target.label), selected: repo.backupTarget == target,
+                      onSelected: busy ? null : (_) => repo.chooseBackupTarget(target)),
+                ]),
+                const SizedBox(height: 12),
+                Text('Last verified on this device',style:t.bodySmall),
+                Text('Google Drive · ${repo.lastVerified("google")}'),
+                Text('OneDrive · ${repo.lastVerified("microsoft")}'),
+                const SizedBox(height: 12),
+                if (!s.connected && repo.backupTarget != BackupTarget.microsoft)
+                  Text('Connect Google Drive in Sources & storage first.',style:t.bodySmall),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (one.available || repo.backupTarget == BackupTarget.google)
+                      PrimaryButton(
+                        label: 'Encrypted cloud backup',
+                        icon: Icons.lock_outline_rounded,
+                        onPressed: busy || (!s.connected && repo.backupTarget != BackupTarget.microsoft)
+                            ? null
+                            : () async {
+                                final name = repo.workspace.name;
+                                final target = repo.backupTarget;
+                                final pass = await _askNewPassphrase(title: 'Encrypted backup to ${target.label}');
+                                if (pass != null && mounted && repo.workspace.name == name && repo.backupTarget == target) {
+                                  widget.run(() => repo.backupToCloud(one.upload, passphrase: pass));
+                                }
+                              },
+                      ),
+                    if (one.available || repo.backupTarget == BackupTarget.google)
+                      SecondaryButton(
+                        label: 'Back up now',
+                        onPressed: busy || (!s.connected && repo.backupTarget != BackupTarget.microsoft)
+                            ? null
+                            : () async {
+                                final name = repo.workspace.name;
+                                final target = repo.backupTarget;
+                                final ok = await showDialog<bool>(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    title: Text('Back up $name?'),
+                                    content: Text('Upload unencrypted originals, pending files and OCR to ${target.label}? Only use accounts you trust.'),
+                                    actions: [
+                                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                                      FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Back up')),
+                                    ],
+                                  ),
+                                );
+                                if (ok == true && mounted && repo.workspace.name == name && repo.backupTarget == target) {
+                                  widget.run(() => repo.backupToCloud(one.upload));
+                                }
+                              },
+                      ),
+                  ],
+                ),
+              ])),
+            line(
+              Icons.folder_outlined,
+              'Restore from Google Drive',
+              s.connected
+                  ? 'RAR SmartDocs → ${repo.workspace.name} → Backups থেকে যেকোনো আগের version বেছে সরাসরি restore করুন (encrypted ও unencrypted উভয়ই)।'
+                  : 'সরাসরি restore করতে আগে Sources & storage-এ Google Drive connect করুন, অথবা Drive থেকে .smartdocs/.smartdocs.enc ফাইল ডাউনলোড করে নিচের Restore backup ব্যবহার করুন।',
+              action: s.connected
+                  ? SecondaryButton(
+                      label: 'Choose Drive backup',
+                      icon: Icons.history_rounded,
+                      onPressed: busy ? null : () => _restoreFromGoogleDrive(repo),
+                    )
+                  : null,
+            ),
+            if (one.available)
+              line(Icons.cloud_download_outlined, 'Restore from OneDrive',
+                'Select a verified backup (.smartdocs or .smartdocs.enc). Existing documents stay unchanged.',
+                action: SecondaryButton(label: 'Choose backup', onPressed: busy ? null : () => widget.run(() => repo.restore(
+                  (source, count) => _confirmRestore(repo, source, count),
+                  cloudPick: one.pick,
+                  askPassphrase: _askUnlockPassphrase,
+                )))),
+          ],
           line(Icons.restore_rounded, 'Restore from this device',
-            'Local vault-এ .json অথবা .smartdocs বেছে নিন। একই ধরনের vault বাছুন। যাচাই শেষে নতুন file যোগ হবে। পুরোনো file বদলাবে না। ZIP files can be extracted and imported separately.',
-            action: SecondaryButton(label: 'Restore backup', onPressed: busy ? null : () => widget.run(() => repo.restore((source, count) async {
-              if (!mounted) return false;
-              return await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-                title: Text('Restore $count files?'),
-                content: Text('From $source to ${repo.workspace.name}. Use only your own backup. Drive will be disconnected until you reconnect.'),
-                actions: [
-                  TextButton(onPressed: () => Navigator.pop(ctx,false), child: const Text('Cancel')),
-                  FilledButton(onPressed: () => Navigator.pop(ctx,true), child: const Text('Restore')),
-                ],
-              )) ?? false;
-            })))),
+            'Local vault-এ .smartdocs, .smartdocs.enc (encrypted) অথবা .json বেছে নিন। একই ধরনের vault বাছুন। যাচাই শেষে নতুন file যোগ হবে। পুরোনো file বদলাবে না।',
+            action: SecondaryButton(label: 'Restore backup', onPressed: busy ? null : () => widget.run(() => repo.restore(
+              (source, count) => _confirmRestore(repo, source, count),
+              askPassphrase: _askUnlockPassphrase,
+            )))),
         ]),
       if (_tab == 'App' && repo is LiveRepository)
         section('RAR SmartDocs · Web 0.3.0 Preview', [
