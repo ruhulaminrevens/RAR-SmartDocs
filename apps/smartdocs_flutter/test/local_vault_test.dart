@@ -3,6 +3,9 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:smartdocs/cloud/storage_providers.dart';
 import 'package:smartdocs/data/local_vault.dart';
 import 'package:smartdocs/data/models.dart';
 import 'package:smartdocs/platform/bridge.dart';
@@ -493,6 +496,89 @@ void main() {
       currentTime = currentTime.add(const Duration(days: 2));
       expect(timedRepo.isBackupDue, isTrue);
       expect(timedRepo.backupScheduleStatus, contains('Overdue'));
+    });
+  });
+
+  group('WebDAV / Nextcloud and Dropbox LiveRepository multi-cloud integration', () {
+    test('connects WebDAV and Dropbox, mirrors new filings via dual-cloud, and never persists secrets', () async {
+      final davFiles = <String, Uint8List>{};
+      final dbxPaths = <String>[];
+      final davMock = MockClient((req) async {
+        if (req.method == 'OPTIONS') return http.Response('', 200);
+        if (req.method == 'MKCOL') return http.Response('', 201);
+        if (req.method == 'PUT') {
+          davFiles[req.url.path] = Uint8List.fromList(req.bodyBytes);
+          return http.Response('', 201);
+        }
+        if (req.method == 'GET') {
+          final b = davFiles[req.url.path];
+          return b == null ? http.Response('', 404) : http.Response.bytes(b, 200);
+        }
+        return http.Response('', 405);
+      });
+      final dbxMock = MockClient((req) async {
+        if (req.url.path.endsWith('/get_current_account')) {
+          return http.Response(jsonEncode({'email': 'office@example.test'}), 200);
+        }
+        final arg = jsonDecode(req.headers['Dropbox-API-Arg']!) as Map<String, dynamic>;
+        final p = arg['path'] as String;
+        dbxPaths.add(p);
+        return http.Response.bytes(
+          utf8.encode(jsonEncode({
+            'id': 'id:dbx_${dbxPaths.length}',
+            'content_hash': dropboxContentHash(Uint8List.fromList(req.bodyBytes)),
+            'path_display': p,
+          })),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+
+      final multi = LiveRepository(
+        bridge,
+        clock: () => now,
+        webDavClient: WebDavClient(httpClient: davMock),
+        dropboxClient: DropboxClient(httpClient: dbxMock),
+      )..setWorkspace(name: 'Office Vault', kind: 'company');
+
+      multi.setPrimaryStorage(CloudProvider.webDav);
+      multi.setSecondaryStorage(CloudProvider.dropbox);
+      await multi.addPicked([file('TIN_2026.pdf', 'tin-bytes-1')]);
+
+      final davMsg = await multi.connectWebDav(
+        serverUrl: 'https://nas.example.test/remote.php/dav/files/admin',
+        username: 'admin',
+        password: 'super-secret-app-password',
+      );
+      expect(davMsg, contains('WebDAV'));
+      expect(multi.webDavConnected, isTrue);
+      expect(multi.storage().inWebDav, 1);
+
+      final dbxMsg = await multi.connectDropbox('sl.super_secret_dropbox_token_12345');
+      expect(dbxMsg, contains('Dropbox'));
+      expect(multi.dropboxConnected, isTrue);
+      expect(multi.dropboxAccountLabel, 'office@example.test');
+      expect(multi.storage().inDropbox, 1);
+
+      // Verify credentials are NEVER persisted in bridge.settings (only URL + username hint)
+      final allSettingsValues = bridge.settings.values.join(' ');
+      expect(allSettingsValues, isNot(contains('super-secret-app-password')));
+      expect(allSettingsValues, isNot(contains('sl.super_secret_dropbox_token_12345')));
+      expect(multi.webDavSavedUrl, 'https://nas.example.test/remote.php/dav/files/admin/');
+      expect(multi.webDavSavedUser, 'admin');
+
+      // New auto-filed document automatically mirrors to both Primary (WebDAV) and Secondary (Dropbox)
+      await multi.addPicked([file('BIN_certificate.pdf', 'bin-bytes-2')]);
+      expect(multi.storage().inWebDav, 2);
+      expect(multi.storage().inDropbox, 2);
+      expect(multi.documents().every((d) => d.webDavVerified && d.dropboxVerified), isTrue);
+      expect(dbxPaths.any((p) => p.contains('/RAR SmartDocs/Office Vault/BIN (VAT)/')), isTrue);
+
+      // Disconnect clears sessions cleanly
+      await multi.disconnectWebDav();
+      await multi.disconnectDropbox();
+      expect(multi.webDavConnected, isFalse);
+      expect(multi.dropboxConnected, isFalse);
     });
   });
 }

@@ -140,12 +140,16 @@ def check(width):
             badHeader[12] ^= 1;
             let aadRejected = false;
             try { await window.smartdocsDecrypt(badHeader, 'StrongPass#2026'); } catch (_) { aadRejected = true; }
-            window.cryptoCheck = [roundtripOk, wrongRejected, tamperRejected, aadRejected];
+            const nativeB64 = 'U0RFQwEAACcQAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaG8wk2sI+5e1dV3/eawSihqg+8d2mjuvp6zKVW+pnhJN3htr3NY6+fIOgQyZpapeCGN2VC38=';
+            const nativeBytes = Uint8Array.from(atob(nativeB64), c => c.charCodeAt(0));
+            const nativePlain = new TextDecoder().decode(await window.smartdocsDecrypt(nativeBytes, 'NativeToWeb#2026'));
+            const nativeInteropOk = nativePlain === 'RAR SmartDocs Native->Web SDEC v1 OK';
+            window.cryptoCheck = [roundtripOk, wrongRejected, tamperRejected, aadRejected, nativeInteropOk];
           })().catch(e => window.cryptoCheck = ['error', String(e)]);
         """)
         wait_for(lambda: script("return window.cryptoCheck !== null"))
-        assert script("return window.cryptoCheck") == [True, True, True, True], script("return window.cryptoCheck")
-        print("PASS Web Crypto AES-256-GCM backup encryption, AAD and tamper checks", width, flush=True)
+        assert script("return window.cryptoCheck") == [True, True, True, True, True], script("return window.cryptoCheck")
+        print("PASS Web Crypto AES-256-GCM backup encryption, AAD, tamper & Native->Web SDEC interop", width, flush=True)
     finally:
         urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:9515" + root, method="DELETE"),timeout=15).close()
 

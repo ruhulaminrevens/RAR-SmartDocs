@@ -253,6 +253,120 @@ class _SetupScreenState extends State<SetupScreen> {
     if (mounted && connect == true) widget.run(repo.connectOneDrive);
   }
 
+  Future<void> _connectWebDavDialog(LiveRepository repo) async {
+    var url = repo.webDavSavedUrl;
+    var user = repo.webDavSavedUser;
+    var pass = '';
+    final form = GlobalKey<FormState>();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        void submit() {
+          if (form.currentState!.validate()) Navigator.pop(ctx, true);
+        }
+        return AlertDialog(
+          title: const Text('Connect WebDAV / Nextcloud'),
+          scrollable: true,
+          content: Form(
+            key: form,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('নিজস্ব Nextcloud বা অফিস NAS-এর HTTPS WebDAV ঠিকানা দিন। Password শুধু এই session-এর memory-তে থাকে, কোথাও save হয় না।'),
+                const SizedBox(height: 14),
+                TextFormField(
+                  initialValue: url,
+                  autofocus: url.isEmpty,
+                  keyboardType: TextInputType.url,
+                  autocorrect: false,
+                  decoration: const InputDecoration(
+                    labelText: 'WebDAV HTTPS URL',
+                    hintText: 'https://cloud.example.com/remote.php/dav/files/user/',
+                  ),
+                  onChanged: (v) => url = v,
+                  validator: (v) {
+                    final s = v?.trim() ?? '';
+                    if (s.isEmpty) return 'Enter your WebDAV HTTPS URL';
+                    if (!s.startsWith('https://')) return 'Use an https:// URL';
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  initialValue: user,
+                  autocorrect: false,
+                  decoration: const InputDecoration(labelText: 'Username (optional)'),
+                  onChanged: (v) => user = v,
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  obscureText: true,
+                  autofocus: url.isNotEmpty,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: const InputDecoration(labelText: 'App Password (session only)'),
+                  onChanged: (v) => pass = v,
+                  onFieldSubmitted: (_) => submit(),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            PrimaryButton(label: 'Verify & sync', onPressed: submit),
+          ],
+        );
+      },
+    );
+    if (!mounted || ok != true) return;
+    widget.run(() => repo.connectWebDav(serverUrl: url, username: user, password: pass));
+  }
+
+  Future<void> _connectDropboxDialog(LiveRepository repo) async {
+    var token = '';
+    final form = GlobalKey<FormState>();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        void submit() {
+          if (form.currentState!.validate()) Navigator.pop(ctx, true);
+        }
+        return AlertDialog(
+          title: const Text('Connect Dropbox'),
+          scrollable: true,
+          content: Form(
+            key: form,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Dropbox App Console থেকে পাওয়া scoped Access Token দিন। Token শুধু এই session-এর memory-তে থাকে এবং প্রতিটি file Dropbox content_hash দিয়ে যাচাই করা হয়।'),
+                const SizedBox(height: 14),
+                TextFormField(
+                  obscureText: true,
+                  autofocus: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: const InputDecoration(labelText: 'Dropbox Access Token (session only)'),
+                  onChanged: (v) => token = v,
+                  onFieldSubmitted: (_) => submit(),
+                  validator: (v) => (v == null || v.trim().length < 16) ? 'Enter a valid Dropbox access token' : null,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            PrimaryButton(label: 'Verify & sync', onPressed: submit),
+          ],
+        );
+      },
+    );
+    if (!mounted || ok != true) return;
+    widget.run(() => repo.connectDropbox(token));
+  }
+
   Future<String?> _askNewPassphrase({required String title}) async {
     var pass = '';
     final form = GlobalKey<FormState>();
@@ -680,7 +794,7 @@ class _SetupScreenState extends State<SetupScreen> {
                     value: repo.autoSync,
                     onChanged: busy ? null : repo.setAutoSync,
                   ),
-                  if (s.connected || s.oneDriveConnected) ...[
+                  if (s.connected || s.oneDriveConnected || s.webDavConnected || s.dropboxConnected) ...[
                     const SizedBox(height: 6),
                     PrimaryButton(
                       label: 'Sync & migrate all clouds',
@@ -762,6 +876,72 @@ class _SetupScreenState extends State<SetupScreen> {
                       ],
                     )
                   : null,
+            ),
+            const Divider(),
+            line(
+              Icons.dns_outlined,
+              'WebDAV / Nextcloud (Self-hosted / Office NAS)',
+              s.webDavConnected
+                  ? 'যুক্ত। ${s.inWebDav}টা file WebDAV-এ SHA-256 যাচাই করা, ${s.waitingForWebDav}টা বাকি (RAR SmartDocs/${repo.workspace.name})।'
+                  : 'নিজস্ব অফিস সার্ভার, NAS বা Nextcloud-এ HTTPS দিয়ে category অনুযায়ী নথি সংরক্ষণ ও SHA-256 readback যাচাই করুন। Password save করা হয় না।',
+              action: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  PrimaryButton(
+                    label: s.webDavConnected ? 'Sync WebDAV' : 'Connect WebDAV',
+                    icon: Icons.cloud_upload_outlined,
+                    onPressed: busy
+                        ? null
+                        : () {
+                            if (s.webDavConnected) {
+                              widget.run(repo.syncToWebDav);
+                            } else {
+                              _connectWebDavDialog(repo);
+                            }
+                          },
+                  ),
+                  if (s.webDavConnected)
+                    SecondaryButton(
+                      label: 'Disconnect WebDAV',
+                      icon: Icons.link_off_rounded,
+                      onPressed: busy ? null : () => widget.run(repo.disconnectWebDav),
+                    ),
+                ],
+              ),
+            ),
+            const Divider(),
+            line(
+              Icons.cloud_done_outlined,
+              'Dropbox (Alternative Cloud)',
+              s.dropboxConnected
+                  ? 'যুক্ত (${repo.dropboxAccountLabel})। ${s.inDropbox}টা file Dropbox-এ content_hash যাচাই করা, ${s.waitingForDropbox}টা বাকি (/RAR SmartDocs/${repo.workspace.name})।'
+                  : 'Dropbox-এ category ও year অনুযায়ী folder করে নথি sync করুন। প্রতিটি file Dropbox content_hash দিয়ে যাচাই হয়; token শুধু এই session-এ থাকে।',
+              action: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  PrimaryButton(
+                    label: s.dropboxConnected ? 'Sync Dropbox' : 'Connect Dropbox',
+                    icon: Icons.cloud_upload_outlined,
+                    onPressed: busy
+                        ? null
+                        : () {
+                            if (s.dropboxConnected) {
+                              widget.run(repo.syncToDropbox);
+                            } else {
+                              _connectDropboxDialog(repo);
+                            }
+                          },
+                  ),
+                  if (s.dropboxConnected)
+                    SecondaryButton(
+                      label: 'Disconnect Dropbox',
+                      icon: Icons.link_off_rounded,
+                      onPressed: busy ? null : () => widget.run(repo.disconnectDropbox),
+                    ),
+                ],
+              ),
             ),
           ],
           const Divider(),

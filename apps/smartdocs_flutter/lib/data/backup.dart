@@ -132,7 +132,7 @@ extension VaultBackup on LiveRepository {
       final header = utf8.encode(jsonEncode({
         'format': 'SmartDocs/1', 'kind': _wsKind, 'name': _wsName,
         'files': [for (final d in docs) d.toJson()
-          ..removeWhere((k, _) => k.startsWith('cloud') || k.startsWith('oneDrive') || k == 'syncHash' || k == 'history' || k == 'path')]
+          ..removeWhere((k, _) => k.startsWith('cloud') || k.startsWith('oneDrive') || k.startsWith('webDav') || k.startsWith('dropbox') || k == 'syncHash' || k == 'history' || k == 'path')]
       }));
       final data = BytesBuilder(copy: false);
       data.add((ByteData(4)..setUint32(0, header.length)).buffer.asUint8List());
@@ -239,7 +239,7 @@ extension VaultBackup on LiveRepository {
       final seen = {..._docs.map((d) => d.id), ..._trash.map((d) => d.id)};
       for (final file in files) {
         final clean = Map<String, dynamic>.from(file as Map)
-          ..removeWhere((k, _) => const {'local','syncHash','trashedAt','path','history'}.contains(k) || k.startsWith('cloud') || k.startsWith('oneDrive'));
+          ..removeWhere((k, _) => const {'local','syncHash','trashedAt','path','history'}.contains(k) || k.startsWith('cloud') || k.startsWith('oneDrive') || k.startsWith('webDav') || k.startsWith('dropbox'));
         final d = LocalDoc.fromJson(clean);
         if (d.size < 1 || d.size > 50 * 1024 * 1024 || offset + d.size > data.length ||
             d.originalName.length > 512 || d.originalName.isEmpty ||
@@ -260,6 +260,10 @@ extension VaultBackup on LiveRepository {
           d.cloudVerified = false;
           d.oneDriveId = d.oneDriveLink = d.oneDriveError = null;
           d.oneDriveVerified = false;
+          d.webDavLink = d.webDavError = null;
+          d.webDavVerified = false;
+          d.dropboxPath = d.dropboxError = null;
+          d.dropboxVerified = false;
           d.history.clear();
           d.log('Restored', 'Local copy · SHA-256 checked', _clock());
           d.newName = _name(d, _cat(d));
@@ -280,6 +284,8 @@ extension VaultBackup on LiveRepository {
         _save();
         _token = null;
         _oneDriveToken = null;
+        _webDavSession = null;
+        _dropboxToken = null;
       } catch (_) {
         _docs.removeWhere(pending.containsKey);
         for (final id in saved) {

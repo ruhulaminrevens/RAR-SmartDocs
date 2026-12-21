@@ -11,6 +11,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 
+import '../cloud/storage_providers.dart';
 import '../domain/calendar.dart';
 import '../domain/categories.dart';
 import '../domain/classifier.dart';
@@ -50,6 +51,12 @@ class LocalDoc {
     this.oneDriveLink,
     this.oneDriveVerified = false,
     this.oneDriveError,
+    this.webDavLink,
+    this.webDavVerified = false,
+    this.webDavError,
+    this.dropboxPath,
+    this.dropboxVerified = false,
+    this.dropboxError,
     this.trashedAt,
     this.local = true,
     this.ocrPrivate = false,
@@ -80,6 +87,12 @@ class LocalDoc {
   String? oneDriveLink;
   bool oneDriveVerified;
   String? oneDriveError;
+  String? webDavLink;
+  bool webDavVerified;
+  String? webDavError;
+  String? dropboxPath;
+  bool dropboxVerified;
+  String? dropboxError;
   DateTime? trashedAt;
 
   /// The file's bytes are kept on this device. False for documents a team
@@ -121,6 +134,12 @@ class LocalDoc {
         if (oneDriveLink != null) 'oneDriveLink': oneDriveLink,
         if (oneDriveVerified) 'oneDriveVerified': true,
         if (oneDriveError != null) 'oneDriveError': oneDriveError,
+        if (webDavLink != null) 'webDavLink': webDavLink,
+        if (webDavVerified) 'webDavVerified': true,
+        if (webDavError != null) 'webDavError': webDavError,
+        if (dropboxPath != null) 'dropboxPath': dropboxPath,
+        if (dropboxVerified) 'dropboxVerified': true,
+        if (dropboxError != null) 'dropboxError': dropboxError,
         if (trashedAt != null) 'trashedAt': trashedAt!.toIso8601String(),
         if (!local) 'local': false,
         if (ocrPrivate) 'ocrPrivate': true,
@@ -152,6 +171,12 @@ class LocalDoc {
         oneDriveLink: j['oneDriveLink'] as String?,
         oneDriveVerified: (j['oneDriveVerified'] as bool?) ?? false,
         oneDriveError: j['oneDriveError'] as String?,
+        webDavLink: j['webDavLink'] as String?,
+        webDavVerified: (j['webDavVerified'] as bool?) ?? false,
+        webDavError: j['webDavError'] as String?,
+        dropboxPath: j['dropboxPath'] as String?,
+        dropboxVerified: (j['dropboxVerified'] as bool?) ?? false,
+        dropboxError: j['dropboxError'] as String?,
         trashedAt: j['trashedAt'] == null ? null : DateTime.tryParse(j['trashedAt'] as String),
         local: (j['local'] as bool?) ?? true,
         ocrPrivate: (j['ocrPrivate'] as bool?) ?? false,
@@ -181,7 +206,14 @@ String formatSize(int bytes) {
 }
 
 class LiveRepository extends DocumentRepository {
-  LiveRepository(this.bridge, {DateTime Function()? clock}) : _clock = clock ?? DateTime.now {
+  LiveRepository(
+    this.bridge, {
+    DateTime Function()? clock,
+    WebDavClient? webDavClient,
+    DropboxClient? dropboxClient,
+  })  : _clock = clock ?? DateTime.now,
+        _webDavClient = webDavClient,
+        _dropboxClient = dropboxClient {
     _space = bridge.readSetting(_selectionKey) ?? 'home';
     _load();
     _drops = bridge.drops.listen((files) async {
@@ -254,6 +286,17 @@ class LiveRepository extends DocumentRepository {
   String? _busy;
   String? _token;
   String? _oneDriveToken;
+  WebDavSession? _webDavSession;
+  String? _dropboxToken;
+  String? _dropboxAccount;
+  WebDavClient? _webDavClient;
+  DropboxClient? _dropboxClient;
+
+  WebDavClient get webDavClient => _webDavClient ??= WebDavClient();
+  set webDavClient(WebDavClient client) => _webDavClient = client;
+
+  DropboxClient get dropboxClient => _dropboxClient ??= DropboxClient();
+  set dropboxClient(DropboxClient client) => _dropboxClient = client;
 
   // ---- persistence --------------------------------------------------------
 
@@ -373,13 +416,21 @@ class LiveRepository extends DocumentRepository {
     return c.perYear && d.year != null ? '${c.code}/${d.year}' : c.code;
   }
 
+  bool _anyCloudVerified(LocalDoc d) =>
+      d.cloudVerified || d.oneDriveVerified || d.webDavVerified || d.dropboxVerified;
+
   DocStatus _status(LocalDoc d) {
     if (d.decision == Decision.waiting) return DocStatus.review;
-    if (d.cloudError != null || (d.oneDriveError != null && (_usesOneDrive || !d.cloudVerified))) {
+    if (d.cloudError != null ||
+        (d.oneDriveError != null && (_usesOneDrive || !_anyCloudVerified(d))) ||
+        (d.webDavError != null && (_usesWebDav || !_anyCloudVerified(d))) ||
+        (d.dropboxError != null && (_usesDropbox || !_anyCloudVerified(d)))) {
       return DocStatus.failed;
     }
-    if (d.cloudVerified || d.oneDriveVerified) return DocStatus.verified;
-    return (_token != null || _oneDriveToken != null) ? DocStatus.uploading : DocStatus.filed;
+    if (_anyCloudVerified(d)) return DocStatus.verified;
+    return (_token != null || _oneDriveToken != null || _webDavSession != null || _dropboxToken != null)
+        ? DocStatus.uploading
+        : DocStatus.filed;
   }
 
   String _sourceLabel(LocalDoc d) {
@@ -408,7 +459,7 @@ class LiveRepository extends DocumentRepository {
 
   @override
   List<PipelineStage> pipeline() {
-    final cloudOn = storage().connected || oneDriveConnected;
+    final cloudOn = storage().connected || oneDriveConnected || webDavConnected || dropboxConnected;
     return [
       PipelineStage(label: 'Capture', count: _docs.length, note: 'files added'),
       PipelineStage(label: 'Read (OCR)', count: _docs.where((d) => d.text.trim().isNotEmpty).length, note: 'বাংলা + English'),
@@ -416,7 +467,7 @@ class LiveRepository extends DocumentRepository {
       PipelineStage(label: 'Review', count: _waiting.length, note: 'needs you', needsUser: _waiting.isNotEmpty),
       PipelineStage(
         label: 'Verify & file',
-        count: cloudOn ? _filed.where((d) => d.cloudVerified || d.oneDriveVerified).length : _filed.length,
+        count: cloudOn ? _filed.where(_anyCloudVerified).length : _filed.length,
         note: cloudOn ? 'in cloud' : 'filed here',
       ),
     ];
@@ -495,15 +546,15 @@ class LiveRepository extends DocumentRepository {
   int vaultHealthPercent() {
     final filed = _filed.length;
     if (filed == 0) return 0;
-    return (_filed.where((d) => d.cloudVerified || d.oneDriveVerified).length * 100 / filed).round();
+    return (_filed.where(_anyCloudVerified).length * 100 / filed).round();
   }
 
   @override
   String vaultHealthNote() {
     final filed = _filed.length;
-    final ok = _filed.where((d) => d.cloudVerified || d.oneDriveVerified).length;
+    final ok = _filed.where(_anyCloudVerified).length;
     if (filed == 0) return 'File যোগ করলে এখানে দেখাবে কতগুলোর copy cloud-এ যাচাই হয়েছে।';
-    if (!storage().configured && !bridge.oneDriveConfigured) {
+    if (!storage().configured && !bridge.oneDriveConfigured && !webDavConnected && !dropboxConnected) {
       return '$filed files are filed on this device. Cloud যুক্ত হলে প্রতিটার copy যাচাই হবে।';
     }
     return '$ok of $filed files have a verified copy and checksum in cloud storage.';
@@ -535,10 +586,18 @@ class LiveRepository extends DocumentRepository {
       destination: [
         if (primaryStorage == CloudProvider.oneDrive && _oneDriveToken != null)
           'OneDrive'
+        else if (primaryStorage == CloudProvider.webDav && _webDavSession != null)
+          'WebDAV'
+        else if (primaryStorage == CloudProvider.dropbox && _dropboxToken != null)
+          'Dropbox'
         else if (_token != null)
           'Google Drive'
         else if (_oneDriveToken != null)
           'OneDrive'
+        else if (_webDavSession != null)
+          'WebDAV'
+        else if (_dropboxToken != null)
+          'Dropbox'
         else
           'Browser',
         ..._folders(d),
@@ -593,8 +652,12 @@ class LiveRepository extends DocumentRepository {
           mime: d.mime,
           driveLink: d.cloudLink,
           oneDriveLink: d.oneDriveLink,
+          webDavLink: d.webDavLink,
+          dropboxPath: d.dropboxPath,
           googleDriveVerified: d.cloudVerified,
           oneDriveVerified: d.oneDriveVerified,
+          webDavVerified: d.webDavVerified,
+          dropboxVerified: d.dropboxVerified,
           ocrPrivate: d.ocrPrivate,
           ocrProtectedByPolicy: isOcrPrivateForTeam(d),
           hasOriginal: d.local,
@@ -614,7 +677,7 @@ class LiveRepository extends DocumentRepository {
   StorageStatus storage() {
     final filed = _filed.toList();
     return StorageStatus(
-      provider: primaryStorage == CloudProvider.oneDrive ? 'OneDrive' : 'Google Drive',
+      provider: primaryStorage == CloudProvider.local ? 'Google Drive' : primaryStorage.label,
       configured: bridge.driveClientId.isNotEmpty,
       connected: _token != null,
       filesInVault: filed.length,
@@ -625,6 +688,12 @@ class LiveRepository extends DocumentRepository {
       oneDriveConnected: _oneDriveToken != null,
       inOneDrive: filed.where((d) => d.oneDriveVerified).length,
       waitingForOneDrive: filed.where((d) => !d.oneDriveVerified).length,
+      webDavConnected: _webDavSession != null,
+      inWebDav: filed.where((d) => d.webDavVerified).length,
+      waitingForWebDav: filed.where((d) => !d.webDavVerified).length,
+      dropboxConnected: _dropboxToken != null,
+      inDropbox: filed.where((d) => d.dropboxVerified).length,
+      waitingForDropbox: filed.where((d) => !d.dropboxVerified).length,
       primaryProvider: primaryStorage,
       secondaryProvider: secondaryStorage,
     );
@@ -762,8 +831,7 @@ class LiveRepository extends DocumentRepository {
     if (_prefix != scope) return null;
     if (routed.length == 1 && added == 0 && dup == 0) switchSpace(routed.keys.single);
     if (autoSync && auto > 0) {
-      if (_token != null && (_usesGoogleDrive || !_usesOneDrive)) await syncToCloud();
-      if (_oneDriveToken != null && (_usesOneDrive || !_usesGoogleDrive)) await syncToOneDrive();
+      await _autoSyncConnectedClouds();
     }
     final parts = <String>[
       if (routed.isNotEmpty) 'Business → ${routed.values.join(", ")} · Open from your profile',
@@ -802,19 +870,8 @@ class LiveRepository extends DocumentRepository {
     _save();
     notifyListeners();
     if (autoSync) {
-      final wantDrive = _token != null && (_usesGoogleDrive || !_usesOneDrive);
-      final wantOne = _oneDriveToken != null && (_usesOneDrive || !_usesGoogleDrive);
-      if (wantDrive || wantOne) {
-        final failures = <String>[];
-        _setBusy(wantDrive && wantOne ? 'Verifying cloud copies…' : (wantOne ? 'Verifying OneDrive copy…' : 'Verifying Drive copy…'));
-        try {
-          if (wantDrive && !await _upload(d)) failures.add('Drive');
-          if (wantOne && !await _uploadOneDrive(d)) failures.add('OneDrive');
-        } finally {
-          _setBusy(null);
-        }
-        if (failures.isNotEmpty) return 'Saved locally. ${failures.join(" & ")} verification failed.';
-      }
+      final failure = await _uploadToConnectedClouds(d);
+      if (failure != null) return failure;
     }
     return null;
   }

@@ -1,11 +1,10 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
 import '../domain/scan_pdf.dart';
+import '../domain/sdec_cipher.dart';
 import 'bridge.dart';
 
 PlatformBridge createPlatformBridge() => MemoryBridge();
@@ -197,87 +196,11 @@ class MemoryBridge implements PlatformBridge {
   @override
   Future<StorageQuota?> storageQuota() async => quotaOverride;
 
-  // ---- SDEC v1 test cipher (real PBKDF2-HMAC-SHA256 + SHA-256 CTR + HMAC-SHA256) ----
-  static const _magic = [0x53, 0x44, 0x45, 0x43];
-  static const _headerLen = 37;
-  final _rng = Random.secure();
-
-  Uint8List _deriveKey(String passphrase, Uint8List salt, int iterations) {
-    final hmac = Hmac(sha256, utf8.encode(passphrase));
-    final block = Uint8List(salt.length + 4)..setAll(0, salt);
-    block[salt.length + 3] = 1;
-    var u = Uint8List.fromList(hmac.convert(block).bytes);
-    final out = Uint8List.fromList(u);
-    for (var i = 1; i < iterations; i++) {
-      u = Uint8List.fromList(hmac.convert(u).bytes);
-      for (var j = 0; j < out.length; j++) {
-        out[j] ^= u[j];
-      }
-    }
-    return out;
-  }
-
-  Uint8List _xorStream(Uint8List key, Uint8List iv, Uint8List input) {
-    final out = Uint8List(input.length);
-    var offset = 0;
-    var counter = 0;
-    while (offset < input.length) {
-      final ctr = ByteData(4)..setUint32(0, counter++, Endian.big);
-      final block = Hmac(sha256, key).convert([...iv, ...ctr.buffer.asUint8List()]).bytes;
-      for (var i = 0; i < block.length && offset < input.length; i++, offset++) {
-        out[offset] = input[offset] ^ block[i];
-      }
-    }
-    return out;
-  }
-
-  Uint8List _tag(Uint8List key, Uint8List header, Uint8List cipher) {
-    final macKey = Hmac(sha256, key).convert(utf8.encode('mac')).bytes;
-    final full = Hmac(sha256, macKey).convert([...header, ...cipher]).bytes;
-    return Uint8List.fromList(full.sublist(0, 16));
-  }
+  @override
+  Future<Uint8List> encryptBackup(Uint8List plaintext, String passphrase) async =>
+      sdecEncrypt(plaintext, passphrase, iterations: 10000);
 
   @override
-  Future<Uint8List> encryptBackup(Uint8List plaintext, String passphrase) async {
-    if (passphrase.length < 8) throw ArgumentError('Passphrase too short');
-    const iters = 1000;
-    final salt = Uint8List.fromList([for (var i = 0; i < 16; i++) _rng.nextInt(256)]);
-    final iv = Uint8List.fromList([for (var i = 0; i < 12; i++) _rng.nextInt(256)]);
-    final header = Uint8List(_headerLen)
-      ..setAll(0, _magic)
-      ..[4] = 1;
-    ByteData.sublistView(header).setUint32(5, iters, Endian.big);
-    header.setAll(9, salt);
-    header.setAll(25, iv);
-    final key = _deriveKey(passphrase, salt, iters);
-    final cipher = _xorStream(key, iv, plaintext);
-    final mac = _tag(key, header, cipher);
-    return Uint8List(_headerLen + cipher.length + 16)
-      ..setAll(0, header)
-      ..setAll(_headerLen, cipher)
-      ..setAll(_headerLen + cipher.length, mac);
-  }
-
-  @override
-  Future<Uint8List> decryptBackup(Uint8List envelope, String passphrase) async {
-    if (envelope.length <= _headerLen + 16) throw const FormatException('Invalid encrypted backup');
-    for (var i = 0; i < 4; i++) {
-      if (envelope[i] != _magic[i]) throw const FormatException('Invalid magic');
-    }
-    if (envelope[4] != 1) throw const FormatException('Unsupported version');
-    final header = Uint8List.sublistView(envelope, 0, _headerLen);
-    final iters = ByteData.sublistView(header).getUint32(5, Endian.big);
-    final salt = Uint8List.sublistView(header, 9, 25);
-    final iv = Uint8List.sublistView(header, 25, 37);
-    final cipher = Uint8List.sublistView(envelope, _headerLen, envelope.length - 16);
-    final gotTag = Uint8List.sublistView(envelope, envelope.length - 16);
-    final key = _deriveKey(passphrase, salt, iters);
-    final expectedTag = _tag(key, header, cipher);
-    var diff = 0;
-    for (var i = 0; i < 16; i++) {
-      diff |= gotTag[i] ^ expectedTag[i];
-    }
-    if (diff != 0) throw const FormatException('Wrong passphrase or damaged backup');
-    return _xorStream(key, iv, cipher);
-  }
+  Future<Uint8List> decryptBackup(Uint8List envelope, String passphrase) async =>
+      sdecDecrypt(envelope, passphrase);
 }
