@@ -3,7 +3,7 @@ import 'dart:ui' show Size, Offset;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart' show TextField, ValueKey;
+import 'package:flutter/material.dart' show Material, SnackBar, TextField, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartdocs/app.dart';
 import 'package:smartdocs/ui/widgets/smart_folders.dart';
@@ -449,5 +449,24 @@ void main() {
     await tester.pump(const Duration(milliseconds:400));
     expect(find.text('Sign in'),findsOneWidget);
     expect(tester.takeException(),isNull);
+  });
+
+  testWidgets('desktop toast stays compact instead of spanning full viewport width', (tester) async {
+    tester.view.physicalSize = const Size(1440, 920);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final bridge = MemoryBridge();
+    await tester.pumpWidget(SmartDocsApp(bridge: bridge));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Sources & storage'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('Export ZIP'));
+    await tester.pump(const Duration(milliseconds: 300));
+    final snack = find.byType(SnackBar);
+    expect(snack, findsOneWidget);
+    final surface = find.descendant(of: snack, matching: find.byType(Material)).first;
+    final box = tester.getSize(surface);
+    expect(box.width, lessThanOrEqualTo(480));
+    expect(tester.takeException(), isNull);
   });
 }

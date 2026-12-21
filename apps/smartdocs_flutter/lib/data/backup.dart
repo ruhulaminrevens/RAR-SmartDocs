@@ -3,6 +3,10 @@ part of 'local_vault.dart';
 const _limit = 128 * 1024 * 1024;
 const _metadataLimit = 8 * 1024 * 1024;
 
+/// True when [data] starts with the SDEC v1 encrypted backup magic header.
+bool isEncryptedBackup(Uint8List data) =>
+    data.length >= 5 && data[0] == 0x53 && data[1] == 0x44 && data[2] == 0x45 && data[3] == 0x43;
+
 /// Length-prefixed JSON followed by original bytes. No archive paths, executable
 /// links, session credentials or provider state are imported from backups.
 enum BackupTarget {
@@ -24,18 +28,50 @@ extension VaultBackup on LiveRepository {
   String lastVerified(String provider) =>
       bridge.readSetting('${_prefix}backup.verified.$provider') ?? 'No verified snapshot yet';
 
-  Future<String?> backupToCloud(Future<bool> Function(Uint8List) microsoft) async {
+  Future<List<CloudBackupEntry>> listGoogleDriveBackups() async {
+    if (_token == null) return const [];
+    return bridge.driveListBackups(
+      token: _token!,
+      folders: ['RAR SmartDocs', _wsName, 'Backups'],
+    );
+  }
+
+  Future<String?> restoreFromGoogleDrive(
+    CloudBackupEntry entry,
+    Future<bool> Function(String, int) confirm, {
+    Future<String?> Function()? askPassphrase,
+  }) async {
+    if (teamWorkspaceId != null) return 'Select a local vault.';
+    final token = _token;
+    if (token == null) return 'Connect Google Drive under Storage first.';
+    return restore(
+      confirm,
+      askPassphrase: askPassphrase,
+      cloudPick: () async {
+        final bytes = await bridge.driveDownloadFile(token: token, fileId: entry.id, maxBytes: _limit);
+        if (entry.md5.isNotEmpty && md5.convert(bytes).toString() != entry.md5) {
+          throw const FormatException('Drive checksum mismatch');
+        }
+        return bytes;
+      },
+    );
+  }
+
+  Future<String?> backupToCloud(Future<bool> Function(Uint8List) microsoft, {String? passphrase}) async {
     final destination = backupTarget;
     final google = destination != BackupTarget.microsoft;
     final token = _token;
     final source = _prefix;
     if (google && token == null) return 'Connect Google Drive under Storage first.';
-    return backup(upload:(bytes) async {
+    final encrypted = passphrase != null && passphrase.isNotEmpty;
+    return backup(passphrase: passphrase, upload:(bytes) async {
       final results = <String>[];
+      var anyVerified = false;
       void record(String key,String name) {
+        anyVerified = true;
         try {
           bridge.writeSetting('${source}backup.verified.$key',
-            '${_clock().toLocal().toString().split(".").first} · ${bytes.length} bytes');
+            '${_clock().toLocal().toString().split(".").first} · ${bytes.length} bytes${encrypted ? " · encrypted" : ""}');
           results.add('$name verified');
         } catch (_) {
           results.add('$name verified (history unavailable)');
@@ -43,9 +79,10 @@ extension VaultBackup on LiveRepository {
       }
       if (google && source == _prefix && token == _token) {
         try {
+          final ext = encrypted ? '.smartdocs.enc' : '.smartdocs';
           final copy = await bridge.driveUpload(token:token!,
             folders:['RAR SmartDocs',_wsName,'Backups'],
-            name:'SmartDocs-${_clock().millisecondsSinceEpoch}.smartdocs',
+            name:'SmartDocs-${_clock().millisecondsSinceEpoch}$ext',
             mime:'application/octet-stream',bytes:bytes);
           if (copy.md5 != md5.convert(bytes).toString()) {
             results.add('Google Drive checksum mismatch');
@@ -68,22 +105,34 @@ extension VaultBackup on LiveRepository {
           results.add('OneDrive not verified. Check consent, pop-ups and storage.');
         }
       }
+      if (anyVerified && source == _prefix) _recordBackupTimestamp();
       return results.join(' · ');
     });
   }
 
-  Future<String?> backup({bool jsonFile = false, Future<String?> Function(Uint8List)? upload}) async {
+  Future<String?> backup({
+    bool jsonFile = false,
+    String? passphrase,
+    Future<String?> Function(Uint8List)? upload,
+  }) async {
     if ((jsonFile || upload != null) && teamWorkspaceId != null) return 'Select a local vault for cloud or JSON backup.';
     if (_busy != null) return 'Please finish the current operation.';
+    final wantEncrypt = passphrase != null && passphrase.isNotEmpty;
+    if (wantEncrypt && passphrase.length < 8) {
+      return 'Use a passphrase of at least 8 characters.';
+    }
+    if (wantEncrypt && jsonFile) {
+      return 'Encrypted backups use the .smartdocs.enc binary format.';
+    }
     final source = _prefix;
     final docs = _docs.where((d) => d.decision != Decision.rejected).toList();
     if (docs.isEmpty) return 'No documents to back up.';
-    _setBusy('Preparing backup…');
+    _setBusy(wantEncrypt ? 'Encrypting backup…' : 'Preparing backup…');
     try {
       final header = utf8.encode(jsonEncode({
         'format': 'SmartDocs/1', 'kind': _wsKind, 'name': _wsName,
         'files': [for (final d in docs) d.toJson()
-          ..removeWhere((k, _) => k.startsWith('cloud') || k == 'syncHash' || k == 'history' || k == 'path')]
+          ..removeWhere((k, _) => k.startsWith('cloud') || k.startsWith('oneDrive') || k == 'syncHash' || k == 'history' || k == 'path')]
       }));
       final data = BytesBuilder(copy: false);
       data.add((ByteData(4)..setUint32(0, header.length)).buffer.asUint8List());
@@ -101,10 +150,16 @@ extension VaultBackup on LiveRepository {
         data.add(bytes);
       }
       if (source != _prefix) return 'Vault changed. Try again.';
-      if (upload != null) return await upload(data.takeBytes());
+      var payload = data.takeBytes();
+      if (wantEncrypt) {
+        payload = await bridge.encryptBackup(payload, passphrase);
+        if (payload.length > _limit) {
+          return 'Encrypted backup exceeds 128 MiB. Export smaller ZIP selections.';
+        }
+      }
+      if (upload != null) return await upload(payload);
       if (jsonFile) {
-        if (data.length > 90 * 1024 * 1024) return 'Use the binary backup for large vaults.';
-        final payload = data.takeBytes();
+        if (payload.length > 90 * 1024 * 1024) return 'Use the binary backup for large vaults.';
         final output = utf8.encode(jsonEncode({
           'schema': 'SmartDocs-JSON/1',
           'database': jsonDecode(utf8.decode(header)),
@@ -113,17 +168,26 @@ extension VaultBackup on LiveRepository {
         if (output.length > _limit) return 'JSON exceeds 128 MiB.';
         bridge.download('SmartDocs-${_clock().millisecondsSinceEpoch}.json',
           Uint8List.fromList(output), 'application/json');
+        _recordBackupTimestamp();
         return 'Exported ${docs.length} documents. Keep this JSON private.';
       }
-      bridge.download('SmartDocs-${_safeSegment(_wsName)}-${_clock().millisecondsSinceEpoch}.smartdocs',
-        data.takeBytes(), 'application/octet-stream');
-      return 'Backup prepared · ${docs.length} files. Keep this unencrypted file private.';
+      final ext = wantEncrypt ? '.smartdocs.enc' : '.smartdocs';
+      bridge.download('SmartDocs-${_safeSegment(_wsName)}-${_clock().millisecondsSinceEpoch}$ext',
+        payload, 'application/octet-stream');
+      _recordBackupTimestamp();
+      return wantEncrypt
+          ? 'Encrypted backup prepared · ${docs.length} files. Keep your passphrase safe — it is never saved.'
+          : 'Backup prepared · ${docs.length} files. Keep this unencrypted file private.';
     } finally {
       _setBusy(null);
     }
   }
 
-  Future<String?> restore(Future<bool> Function(String, int) confirm, {Future<Uint8List?> Function()? cloudPick}) async {
+  Future<String?> restore(
+    Future<bool> Function(String, int) confirm, {
+    Future<Uint8List?> Function()? cloudPick,
+    Future<String?> Function()? askPassphrase,
+  }) async {
     if (_busy != null) return 'Please finish the current operation.';
     _setBusy('Checking backup…');
     try {
@@ -134,6 +198,22 @@ extension VaultBackup on LiveRepository {
       if (picked == null) return null;
       var data = picked;
 
+      if (data.length < 5 || data.length > _limit) throw const FormatException();
+      if (isEncryptedBackup(data)) {
+        if (askPassphrase == null) {
+          return 'This backup is encrypted. Enter its passphrase to restore.';
+        }
+        final passphrase = await askPassphrase();
+        if (_prefix != source) return 'Vault changed. Try again.';
+        if (passphrase == null || passphrase.isEmpty) return null;
+        _setBusy('Decrypting backup…');
+        try {
+          data = await bridge.decryptBackup(data, passphrase);
+        } catch (_) {
+          return 'Wrong passphrase or damaged encrypted backup. No documents imported.';
+        }
+        _setBusy('Checking backup…');
+      }
       if (data.length < 5 || data.length > _limit) throw const FormatException();
       if (data.first == 123) {
         if (teamWorkspaceId != null) return 'Select a local vault for JSON import.';
@@ -159,7 +239,7 @@ extension VaultBackup on LiveRepository {
       final seen = {..._docs.map((d) => d.id), ..._trash.map((d) => d.id)};
       for (final file in files) {
         final clean = Map<String, dynamic>.from(file as Map)
-          ..removeWhere((k, _) => const {'local','syncHash','trashedAt','path','history'}.contains(k));
+          ..removeWhere((k, _) => const {'local','syncHash','trashedAt','path','history'}.contains(k) || k.startsWith('cloud') || k.startsWith('oneDrive'));
         final d = LocalDoc.fromJson(clean);
         if (d.size < 1 || d.size > 50 * 1024 * 1024 || offset + d.size > data.length ||
             d.originalName.length > 512 || d.originalName.isEmpty ||
@@ -178,6 +258,8 @@ extension VaultBackup on LiveRepository {
         if (seen.add(d.id)) {
           d.cloudId = d.cloudLink = d.cloudError = null;
           d.cloudVerified = false;
+          d.oneDriveId = d.oneDriveLink = d.oneDriveError = null;
+          d.oneDriveVerified = false;
           d.history.clear();
           d.log('Restored', 'Local copy · SHA-256 checked', _clock());
           d.newName = _name(d, _cat(d));
@@ -197,6 +279,7 @@ extension VaultBackup on LiveRepository {
         _docs.addAll(pending.keys);
         _save();
         _token = null;
+        _oneDriveToken = null;
       } catch (_) {
         _docs.removeWhere(pending.containsKey);
         for (final id in saved) {
@@ -204,7 +287,7 @@ extension VaultBackup on LiveRepository {
         }
         return 'Restore failed. Check browser storage.';
       }
-      return 'Restored ${pending.length} · skipped ${files.length - pending.length}. Reconnect Drive after review.';
+      return 'Restored ${pending.length} · skipped ${files.length - pending.length}. Reconnect cloud storage after review.';
     } catch (_) {
       return 'Invalid or damaged backup. No documents imported.';
     } finally {
