@@ -1,0 +1,419 @@
+// Browser side of lib/platform/bridge_web.dart. Everything here runs in the
+// user's own browser: files are read locally, text is extracted locally
+// (pdf.js, tesseract.js served from this site), originals are kept in
+// IndexedDB, and Google Drive is called directly with a token that only
+// reaches files this app creates (drive.file scope).
+(function () {
+  'use strict';
+
+  let installEvent;
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    installEvent = event;
+  });
+  window.smartdocsInstall = async () => {
+    if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) return 'Running as installed app';
+    if (!installEvent) return 'Chrome or Edge menu → Install app. On iPhone use Share → Add to Home Screen.';
+    const prompt = installEvent;
+    installEvent = null;
+    await prompt.prompt();
+    return (await prompt.userChoice).outcome === 'accepted' ? 'Installation requested' : 'Install cancelled';
+  };
+  window.smartdocsBackup = () => new Promise((resolve, reject) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.smartdocs';
+    input.oncancel = () => resolve(null);
+    input.onchange = async () => {
+      const file = input.files[0];
+      if (!file) return resolve(null);
+      if (file.size > 128 * 1024 * 1024) return reject(new Error('Backup too large'));
+      try { resolve(new Uint8Array(await file.arrayBuffer())); } catch (error) { reject(error); }
+    };
+    input.click();
+  });
+
+  const ACCEPT = /^(image\/(jpeg|png|webp|gif|bmp|tiff|heic|heif)|application\/pdf|text\/vcard)$/i;
+  const EXT = /\.(jpe?g|png|webp|gif|bmp|tiff?|heic|heif|pdf)$/i;
+  const MAX_BYTES = 50 * 1024 * 1024;
+  const base = (p) => new URL(p, document.baseURI).href;
+
+  function mimeOf(file) {
+    if (/\.vcf$/i.test(file.name)) return 'text/vcard';
+    if (file.type && file.type !== 'application/octet-stream') return file.type;
+    const n = file.name.toLowerCase();
+    if (n.endsWith('.pdf')) return 'application/pdf';
+    if (/\.jpe?g$/.test(n)) return 'image/jpeg';
+    if (n.endsWith('.png')) return 'image/png';
+    if (n.endsWith('.webp')) return 'image/webp';
+    if (/\.hei[cf]$/.test(n)) return 'image/heic';
+    return 'application/octet-stream';
+  }
+
+  function wanted(file) {
+    return (ACCEPT.test(mimeOf(file)) || ((!file.type || file.type === 'application/octet-stream') && EXT.test(file.name))) && file.size > 0 && file.size <= MAX_BYTES;
+  }
+
+  // Review directory contents before allocating buffers or running OCR.
+  const batchLimit = 128 * 1024 * 1024;
+  const relativeName = (entry) => entry.path || entry.file.webkitRelativePath || entry.file.name;
+  function confirmBatch(entries, skipped) {
+    return new Promise((resolve) => {
+      const dialog = document.createElement('dialog');
+      dialog.className = 'sd-import';
+      const mode = localStorage.getItem('smartdocs.theme') || 'system';
+      if (mode === 'light' || (mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches)) {
+        dialog.classList.add('light');
+      }
+      dialog.setAttribute('aria-labelledby', 'import-title');
+      dialog.innerHTML = `
+        <h2 id="import-title">Choose documents</h2>
+        <p>Local copies · Connected Drive sessions also sync filed items. Originals stay unchanged.</p>
+        <input type="search" placeholder="Filter by filename or folder" aria-label="Filter files">
+        <div class="sd-tools"><button data-all>Select visible</button><button data-none>Clear visible</button></div>
+        <div class="sd-files"></div>
+        <span class="sd-summary" role="status"></span>
+        <div class="sd-tools"><button data-back>Cancel</button><button data-import>Import selected</button></div>`;
+      const find = (selector) => dialog.querySelector(selector);
+      const selected = new Set();
+      let total = 0;
+      for (const entry of entries) {
+        if (total + entry.file.size <= batchLimit && selected.size < 100) {
+          selected.add(entry);
+          total += entry.file.size;
+        }
+      }
+      function update() {
+        const tooLarge = total > batchLimit || selected.size > 100;
+        find('[data-import]').disabled = tooLarge || !selected.size;
+        find('.sd-summary').textContent = selected.size + ' / ' + entries.length + ' selected · ' +
+          (total / 1048576).toFixed(1) + ' MiB · Limit 100 files / 128 MiB' +
+          (skipped ? ' · ' + skipped + ' unsupported, empty or over 50 MiB' : '') +
+          (tooLarge ? ' · Reduce selection to continue' : '');
+      }
+      const query = find('input');
+      const filtered = () => entries.filter((e) => relativeName(e).toLowerCase().includes(query.value.trim().toLowerCase()));
+      const select = (e, value) => {
+        if (selected.has(e) === value) return;
+        if (value) selected.add(e); else selected.delete(e);
+        total += value ? e.file.size : -e.file.size;
+      };
+      let page = 0;
+      function render() {
+        const list = find('.sd-files');
+        list.replaceChildren();
+        const all = filtered();
+        const current = all.slice(page * 50, (page + 1) * 50);
+        if (!current.length) list.textContent = 'No matching files';
+        for (const entry of current) {
+          const row = document.createElement('label');
+          const check = document.createElement('input');
+          check.type = 'checkbox';
+          check.checked = selected.has(entry);
+          check.onchange = () => { select(entry, check.checked); update(); };
+          row.append(check, document.createTextNode(relativeName(entry)));
+          list.append(row);
+        }
+        for (const delta of [-1, 1]) {
+          if (page + delta < 0 || (page + delta) * 50 >= all.length) continue;
+          const control = document.createElement('button');
+          control.textContent = delta < 0 ? 'Previous' : 'Next';
+          control.onclick = () => { page += delta; render(); list.scrollTop = 0; };
+          list.append(control);
+        }
+        update();
+      }
+      query.oninput = () => { page = 0; render(); };
+      for (const on of [true, false]) {
+        find(on ? '[data-all]' : '[data-none]').onclick = () => {
+          for (const entry of filtered().slice(page * 50, (page + 1) * 50)) select(entry, on);
+          render();
+        };
+      }
+      find('[data-back]').onclick = () => dialog.close();
+      find('[data-import]').onclick = () => dialog.close('ok');
+      dialog.onclose = () => {
+        dialog.remove();
+        resolve(dialog.returnValue === 'ok' ? entries.filter((e) => selected.has(e)) : []);
+      };
+      document.body.append(dialog);
+      render();
+      dialog.showModal();
+    });
+  }
+
+  async function toRecords(files, review) {
+    const valid = files.filter((e) => wanted(e.file) &&
+      !/(^|\/)(?:\.git|\.ssh|\.aws|AppData|Windows|System Volume Information|node_modules)(?:\/|$)/i.test(relativeName(e)));
+    if (!valid.length) {
+      if (files.length) window.alert('No supported images or PDFs up to 50 MiB.');
+      return [];
+    }
+    const chosen = review || files.length > 1
+      ? await confirmBatch(valid, files.length - valid.length) : valid;
+    const out = [];
+    let failed = 0;
+    for (const f of chosen) {
+      try {
+        out.push({ name: f.file.name, path: relativeName(f), type: mimeOf(f.file),
+          bytes: new Uint8Array(await f.file.arrayBuffer()) });
+      } catch (_) { failed++; }
+    }
+    if (failed) window.alert(failed + ' unreadable file(s) skipped.');
+    return out;
+  }
+
+  // ---- Picking -----------------------------------------------------------
+  window.smartdocsPick = function (folder) {
+    return new Promise((resolve) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.multiple = true;
+      if (folder) {
+        input.webkitdirectory = true;
+      } else {
+        input.accept = 'image/*,application/pdf,.pdf,.vcf,text/vcard';
+      }
+      input.style.display = 'none';
+      let done = false;
+      const finish = async () => {
+        if (done) return;
+        done = true;
+        const files = Array.from(input.files || []).map((file) => ({ file }));
+        input.remove();
+        resolve(await toRecords(files, folder));
+      };
+      input.addEventListener('change', finish);
+      input.addEventListener('cancel', () => { done = true; input.remove(); resolve([]); });
+      document.body.appendChild(input);
+      input.click();
+    });
+  };
+
+  // ---- Drag and drop (files and whole folders) ----------------------------
+  function readEntry(entry, prefix) {
+    return new Promise((resolve) => {
+      if (entry.isFile) {
+        entry.file((file) => resolve([{ file, path: prefix + file.name }]), () => resolve([]));
+      } else if (entry.isDirectory) {
+        const reader = entry.createReader();
+        const all = [];
+        const next = () => reader.readEntries(async (batch) => {
+          if (!batch.length) {
+            const nested = await Promise.all(all.map((e) => readEntry(e, prefix + entry.name + '/')));
+            resolve(nested.flat());
+          } else {
+            all.push(...batch);
+            next();
+          }
+        }, () => resolve([]));
+        next();
+      } else {
+        resolve([]);
+      }
+    });
+  }
+
+  window.smartdocsOnDrop = function (callback) {
+    window.addEventListener('dragover', (e) => { e.preventDefault(); }, false);
+    window.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      const items = Array.from((e.dataTransfer && e.dataTransfer.items) || []);
+      let files = [];
+      if (items.length && items[0].webkitGetAsEntry) {
+        const entries = items.map((i) => i.webkitGetAsEntry()).filter(Boolean);
+        files = (await Promise.all(entries.map((en) => readEntry(en, '')))).flat();
+      } else {
+        files = Array.from((e.dataTransfer && e.dataTransfer.files) || []).map((file) => ({ file }));
+      }
+      const records = await toRecords(files, true);
+      if (records.length) callback(records);
+    }, false);
+  };
+
+  // ---- Text: PDF text layer, OCR for images --------------------------------
+  let pdfjs = null;
+  async function loadPdfJs() {
+    if (!pdfjs) {
+      pdfjs = await import(base('vendor/pdfjs/pdf.min.js'));
+      pdfjs.GlobalWorkerOptions.workerSrc = base('vendor/pdfjs/pdf.worker.min.js');
+    }
+    return pdfjs;
+  }
+
+  window.smartdocsPdfText = async function (bytes) {
+    let task = null;
+    try {
+      const lib = await loadPdfJs();
+      task = lib.getDocument({ data: bytes.slice(), isEvalSupported: false, enableXfa: false });
+      const doc = await task.promise;
+      const pages = Math.min(doc.numPages, 5);
+      let text = '';
+      for (let i = 1; i <= pages; i++) {
+        const page = await doc.getPage(i);
+        const content = await page.getTextContent();
+        let pageText = content.items.map((it) => it.str || '').join(' ');
+        if (!pageText.trim() && i <= 2) {
+          const size = page.getViewport({scale: 1});
+          const viewport = page.getViewport({scale: Math.min(2, 1800 / Math.max(size.width, size.height))});
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.ceil(viewport.width);
+          canvas.height = Math.ceil(viewport.height);
+          try {
+            await page.render({canvasContext: canvas.getContext('2d'), viewport}).promise;
+            const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+            if (blob) pageText = await window.smartdocsOcr(new Uint8Array(await blob.arrayBuffer()), 'image/png');
+          } finally { canvas.width = canvas.height = 0; }
+        }
+        text += pageText + '\n';
+        page.cleanup();
+      }
+      window.smartdocsLastTextError = '';
+      return text;
+    } catch (err) {
+      console.warn('SmartDocs: PDF text extraction failed', err);
+      window.smartdocsLastTextError = 'PDF: ' + String((err && err.message) || err).slice(0, 200);
+      return '';
+    } finally {
+      // Free the worker's copy of the document; ignore clean-up errors.
+      try { if (task && task.destroy) await task.destroy(); } catch (_) { /* already gone */ }
+    }
+  };
+
+  let ocrWorker = null;
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.onload = resolve;
+      s.onerror = () => reject(new Error('could not load ' + src));
+      document.head.appendChild(s);
+    });
+  }
+
+  window.smartdocsOcr = async function (bytes, type) {
+    try {
+      if (!ocrWorker) {
+        if (!window.Tesseract) await loadScript(base('vendor/tesseract/tesseract.min.js'));
+        ocrWorker = await window.Tesseract.createWorker(['ben', 'eng'], 1, {
+          workerPath: base('vendor/tesseract/worker.min.js'),
+          corePath: base('vendor/tesseract/core'),
+          langPath: base('vendor/tesseract/lang'),
+          gzip: true,
+        });
+      }
+      const blob = new Blob([bytes], { type: type || 'image/jpeg' });
+      const result = await ocrWorker.recognize(blob);
+      window.smartdocsLastTextError = '';
+      return (result && result.data && result.data.text) || '';
+    } catch (err) {
+      console.warn('SmartDocs: OCR failed', err);
+      window.smartdocsLastTextError = 'OCR: ' + String((err && err.message) || err).slice(0, 200);
+      return '';
+    }
+  };
+
+  // ---- Originals in IndexedDB ---------------------------------------------
+  let dbPromise = null;
+  function db() {
+    if (!dbPromise) {
+      dbPromise = new Promise((resolve, reject) => {
+        const req = indexedDB.open('smartdocs', 1);
+        req.onupgradeneeded = () => req.result.createObjectStore('originals');
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+    return dbPromise;
+  }
+  function tx(mode, fn) {
+    return db().then((d) => new Promise((resolve, reject) => {
+      const t = d.transaction('originals', mode);
+      const r = fn(t.objectStore('originals'));
+      t.oncomplete = () => resolve(r && r.result);
+      t.onerror = () => reject(t.error);
+    }));
+  }
+  window.smartdocsIdbPut = (id, bytes) => tx('readwrite', (s) => s.put(bytes, id)).then(() => true);
+  window.smartdocsIdbGet = (id) => tx('readonly', (s) => s.get(id)).then((v) => v || null);
+  window.smartdocsIdbDelete = (id) => tx('readwrite', (s) => s.delete(id)).then(() => true);
+
+  // ---- Save a file to the user's computer ---------------------------------
+  window.smartdocsDownload = function (name, bytes, type) {
+    const url = URL.createObjectURL(new Blob([bytes], { type: type || 'application/octet-stream' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  };
+
+  // ---- Google Drive ---------------------------------------------------------
+  const DRIVE = 'https://www.googleapis.com/drive/v3/files';
+  const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
+
+  window.smartdocsDriveToken = async function (clientId) {
+    folderCache.clear();
+    if (!(window.google && google.accounts && google.accounts.oauth2)) {
+      await loadScript('https://accounts.google.com/gsi/client');
+    }
+    return new Promise((resolve, reject) => {
+      const client = google.accounts.oauth2.initTokenClient({
+        client_id: clientId,
+        scope: 'https://www.googleapis.com/auth/drive.file',
+        callback: (r) => (r && r.access_token ? resolve(r.access_token) : reject(new Error((r && r.error) || 'no token'))),
+        error_callback: (e) => reject(new Error((e && e.type) || 'popup closed')),
+      });
+      client.requestAccessToken({ prompt: '' });
+    });
+  };
+
+  async function api(token, url, options) {
+    const res = await fetch(url, Object.assign({}, options, {
+      headers: Object.assign({ Authorization: 'Bearer ' + token }, (options && options.headers) || {}),
+    }));
+    if (!res.ok) throw new Error('Drive ' + res.status + ': ' + (await res.text()).slice(0, 300));
+    return res.json();
+  }
+
+  const folderCache = new Map();
+  async function ensureFolder(token, name, parent) {
+    const key = JSON.stringify([parent, name]);
+    if (folderCache.has(key)) return folderCache.get(key);
+    const safe = name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const q = "mimeType='application/vnd.google-apps.folder' and trashed=false and name='" + safe + "' and '" + parent + "' in parents";
+    const found = await api(token, DRIVE + '?fields=files(id)&spaces=drive&q=' + encodeURIComponent(q));
+    let id = found.files && found.files[0] && found.files[0].id;
+    if (!id) {
+      const made = await api(token, DRIVE + '?fields=id', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', parents: [parent] }),
+      });
+      id = made.id;
+    }
+    folderCache.set(key, id);
+    return id;
+  }
+
+  window.smartdocsDriveUpload = async function (token, foldersJson, name, type, bytes) {
+    let parent = 'root';
+    for (const f of JSON.parse(foldersJson)) parent = await ensureFolder(token, f, parent);
+    const boundary = 'smartdocs' + Math.random().toString(36).slice(2);
+    const meta = JSON.stringify({ name, parents: [parent] });
+    const body = new Blob([
+      '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + meta + '\r\n',
+      '--' + boundary + '\r\nContent-Type: ' + (type || 'application/octet-stream') + '\r\n\r\n',
+      bytes,
+      '\r\n--' + boundary + '--',
+    ]);
+    const res = await api(token, UPLOAD + '?uploadType=multipart&fields=id,md5Checksum,webViewLink', {
+      method: 'POST',
+      headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },
+      body,
+    });
+    return JSON.stringify({ id: res.id, md5: res.md5Checksum || '', link: res.webViewLink || '' });
+  };
+})();

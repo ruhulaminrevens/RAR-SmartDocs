@@ -1,0 +1,105 @@
+"""Exercise compiled Flutter startup and the native browser picker with synthetic data."""
+import functools
+import http.server
+import json
+import pathlib
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.request
+
+
+def command(path, body=None):
+    payload = None if body is None else json.dumps(body).encode()
+    request = urllib.request.Request("http://127.0.0.1:9515" + path, data=payload,
+                                     headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=45) as response:
+        return json.load(response)["value"]
+
+
+def wait_for(condition, timeout=35):
+    until = time.monotonic() + timeout
+    while time.monotonic() < until:
+        if condition():
+            return
+        time.sleep(0.25)
+    raise AssertionError("Browser condition timed out: " + str(condition))
+
+
+def check(width):
+    options = {"browserName": "chrome", "goog:chromeOptions": {
+        "args": ["--headless=new", "--no-sandbox", "--enable-unsafe-swiftshader",
+                 "--window-size=1280,900", "--disable-dev-shm-usage"]}}
+    session = command("/session", {"capabilities": {"alwaysMatch": options}})["sessionId"]
+    root = "/session/" + session
+
+    def script(code):
+        return command(root + "/execute/sync", {"script": code, "args": []})
+
+    try:
+        command(root + "/goog/cdp/execute", {"cmd": "Emulation.setDeviceMetricsOverride",
+                "params": {"width": width, "height": 820, "deviceScaleFactor": 1, "mobile": False}})
+        command(root + "/url", {"url": "http://127.0.0.1:8123/"})
+        wait_for(lambda: script("return !document.querySelector('#boot') && !!document.querySelector('flutter-view')"))
+        print("Flutter first frame", width, flush=True)
+        script("""
+          window.testPick = function(count) {
+            window.pickedNames = null;
+            const click = HTMLInputElement.prototype.click;
+            HTMLInputElement.prototype.click = function() {};
+            try {
+              window.smartdocsPick(true).then(rs => window.pickedNames = rs.map(x => x.name));
+            } finally { HTMLInputElement.prototype.click = click; }
+            const picker = document.querySelector('input[type=file]');
+            const data = new DataTransfer();
+            for (let i=0; i<count; i++) data.items.add(new File(['%PDF-test'], 'item'+i+'.pdf', {type:'application/pdf'}));
+            picker.files = data.files;
+            picker.dispatchEvent(new Event('change'));
+          };
+          window.testPick(4);
+        """)
+        assert script("const d=document.querySelector('.sd-import');return d.open && d.scrollWidth<=d.clientWidth && d.offsetWidth<=innerWidth")
+        script("""
+          document.querySelector('[data-none]').click();
+          const query = document.querySelector('.sd-import input');
+          query.value = 'item2';
+          query.dispatchEvent(new Event('input'));
+          document.querySelector('[data-all]').click();
+          document.querySelector('[data-import]').click();
+        """)
+        wait_for(lambda: script("return window.pickedNames !== null"))
+        assert script("return window.pickedNames") == ["item2.pdf"]
+        script("window.testPick(104);")
+        assert script("return document.querySelector('.sd-summary').textContent.startsWith('100 / 104')")
+        script("document.querySelector('[data-back]').click()")
+        wait_for(lambda: script("return window.pickedNames !== null"))
+        assert script("return window.pickedNames") == []
+        print("PASS browser batch select, bounds, limit and cancel", width, flush=True)
+    finally:
+        urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:9515" + root, method="DELETE"),timeout=15).close()
+
+
+if __name__ == "__main__":
+    build = pathlib.Path("build/web").resolve()
+    assert (build / "main.dart.js").exists()
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(build))
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 8123), handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        with tempfile.TemporaryDirectory() as tmp:
+            driver = subprocess.Popen(["chromedriver", "--port=9515"], cwd=tmp)
+            try:
+                # ChromeDriver can take a few seconds to listen on a busy runner.
+                def driver_ready():
+                    try:
+                        with urllib.request.urlopen("http://127.0.0.1:9515/status", timeout=2) as r:
+                            return json.load(r)["value"].get("ready", False)
+                    except OSError:
+                        return False
+                wait_for(driver_ready, timeout=30)
+                for w in [360, 1440]:
+                    check(w)
+            finally:
+                driver.terminate()
+                driver.wait(timeout=10)
+                server.shutdown()

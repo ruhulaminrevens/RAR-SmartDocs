@@ -1,0 +1,72 @@
+name: web-preview-pages
+
+# Publish the local-first Flutter app to the existing preview site.
+# Owner approved a public preview link on 20 Dec 2026.
+on:
+  push:
+    branches: [main, feat/web-app-shell]
+    paths:
+      - "apps/smartdocs_flutter/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: web-preview-pages
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/smartdocs_flutter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.3
+          cache: true
+      - run: flutter pub get
+      - run: flutter test
+      # Served at the root of the custom domain set in Settings > Pages.
+      - name: Build for https://files.freebangla.com/
+        run: flutter build web --release --no-web-resources-cdn --base-href "/" --dart-define-from-file=config/public.json
+      - name: Check Flutter startup and browser import
+        run: python3 test/browser_smoke.py
+      - name: Push build to gh-pages branch
+        working-directory: apps/smartdocs_flutter/build/web
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          # New bridge code reaches browsers on the next load, not after the cache expires.
+          sed -i "s#smartdocs_bridge.js\"#smartdocs_bridge.js?v=${SOURCE_SHA}\"#" index.html
+          touch .nojekyll
+          # Keep the custom domain: a force-push without CNAME would remove it.
+          echo "files.freebangla.com" > CNAME
+          git init -q -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Web preview from ${SOURCE_SHA}"
+          git push -q --force "https://x-access-token:${TOKEN}@github.com/${REPO}.git" gh-pages
+      - name: Publish Web 0.3.0 preview and integrity manifest
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feat/web-app-shell' && contains(github.event.head_commit.message, '[release-web-0.3.0]')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          grep -Fxq 'version: 0.3.0+3' pubspec.yaml
+          file=RAR-SmartDocs-Web-0.3.0.zip
+          (cd build/web && zip -q -r "$RUNNER_TEMP/$file" . -x '.git/*' './.git/*' 'CNAME' './CNAME')
+          (cd "$RUNNER_TEMP" && unzip -tq "$file" && sha256sum "$file" > "$file.sha256")
+          gh release create web-v0.3.0 "$RUNNER_TEMP/$file" "$RUNNER_TEMP/$file.sha256" \
+            --target "$GITHUB_SHA" --prerelease --title 'RAR SmartDocs Web 0.3.0 · Preview' \
+            --notes-file ../../docs/releases/web-v0.3.0.md

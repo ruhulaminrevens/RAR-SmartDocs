@@ -1,0 +1,695 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+
+import '../../data/models.dart';
+import '../../data/local_vault.dart';
+import '../../data/repository.dart';
+import '../../theme/app_theme.dart';
+import '../../theme/tokens.dart';
+import '../widgets/common.dart';
+
+class VaultScreen extends StatefulWidget {
+  const VaultScreen({super.key, required this.repository, required this.run, this.target});
+  final String? target;
+
+  final DocumentRepository repository;
+  final RunAction run;
+
+  @override
+  State<VaultScreen> createState() => _VaultScreenState();
+}
+
+class _VaultScreenState extends State<VaultScreen> {
+  late String _folder = widget.repository.isSample ? 'trade-license/2026' : '';
+  static const _pageSize = 12;
+  int _page = 0;
+  String? _selectedId;
+  String _type = 'All files';
+  String _order = 'Newest';
+  bool _pending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.target != null) {
+      _folder = '';
+      _selectedId = widget.target;
+      final index = widget.repository.documents().indexWhere((d) => d.id == _selectedId);
+      if (index >= 0) _page = index ~/ _pageSize;
+    }
+  }
+
+  void _reset() {
+    _page = 0;
+    _selectedId = null;
+  }
+
+  Widget _picker(String label, List<String> items, String current, ValueChanged<String> change) =>
+      PopupMenuButton<String>(
+        tooltip: label, initialValue: current,
+        onSelected: (v) => setState(() { change(v); _reset(); }),
+        itemBuilder: (_) => [for (final item in items) CheckedPopupMenuItem(
+          value: item, checked: current == item, child: Text(item))],
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(color: Palette.of(context).wash, borderRadius: BorderRadius.circular(10)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(current), const SizedBox(width: 6), const Icon(Icons.expand_more, size: 16),
+          ]),
+        ),
+      );
+
+  bool _grid = true;
+
+  bool _inFolder(VaultDocument d) => _folder.isEmpty || d.folderKey == _folder || d.folderKey.startsWith('$_folder/');
+
+  Future<void> _remove(VaultDocument doc) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        backgroundColor: Palette.of(context).panelRaised,
+        title: const Text('Vault থেকে সরাবেন?'),
+        content: Text(
+          doc.driveLink == null
+              ? '${doc.fileName} এই browser-এর vault থেকে সরে যাবে। আপনার computer-এর আসল file থেকে যাবে।'
+              : '${doc.fileName} এই browser-এর vault থেকে সরে যাবে। Google Drive-এর copy আর computer-এর আসল file থেকে যাবে।',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          SecondaryButton(label: 'Remove', color: Palette.of(context).red, onPressed: () => Navigator.pop(context, true)),
+        ],
+      ),
+    );
+    if (ok == true) widget.run(() => widget.repository.removeFromVault(doc.id));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final repo = widget.repository;
+    final folders = repo.folders();
+    final matches = repo.documents().where(_inFolder).where((d) {
+      final pdf = d.mime == 'application/pdf' || d.fileName.toLowerCase().endsWith('.pdf');
+      if (_pending && d.status == DocStatus.verified) return false;
+      return _type == 'All files' || (_type == 'PDF' ? pdf : !pdf);
+    }).toList();
+    if (_order == 'Name A–Z') matches.sort((a,b) => a.fileName.toLowerCase().compareTo(b.fileName.toLowerCase()));
+    if (_order == 'Expiry first') {
+      final last = DateTime(9999);
+      matches.sort((a,b) => (a.expiryDate ?? last).compareTo(b.expiryDate ?? last));
+    }
+    final pages = matches.isEmpty ? 1 : (matches.length + _pageSize - 1) ~/ _pageSize;
+    if (_page >= pages) _page = pages - 1;
+    final docs = matches.skip(_page * _pageSize).take(_pageSize).toList();
+    final selected = docs.indexWhere((d) => d.id == _selectedId);
+    final index = selected < 0 ? 0 : selected;
+    final current = folders.where((f) => f.key == _folder).firstOrNull;
+    final title = _folder.isEmpty
+        ? 'All documents'
+        : [
+            if (current != null && current.depth == 2)
+              folders.where((f) => f.key == _folder.split('/').first).firstOrNull?.name ?? '',
+            current?.name ?? '',
+          ].where((s) => s.isNotEmpty).join(' · ');
+    final busy = repo.busyMessage != null;
+    return PageFrame(children: [
+      PageHeader(
+        kicker: 'VAULT · ${repo.workspace.name.toUpperCase()}',
+        title: title,
+        actions: [
+          if (repo.isSample) const SampleBanner(),
+          SecondaryButton(
+            label: 'Export results (${matches.length})',
+            icon: Icons.archive_outlined,
+            onPressed: busy || matches.isEmpty || repo is! LiveRepository ? null
+                : () => widget.run(() => repo.exportSelection(matches.map((d) => d.id).toSet())),
+          ),
+          _ViewToggle(grid: _grid, onChanged: (g) => setState(() => _grid = g)),
+          PrimaryButton(
+            label: 'Add documents',
+            icon: Icons.upload_rounded,
+            onPressed: busy ? null : () => widget.run(() => repo.addFiles()),
+          ),
+        ],
+      ),
+      Wrap(spacing: 10, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        _picker('File type', const ['All files', 'PDF', 'Images'], _type, (v) => _type = v),
+        _picker('Sort files', const ['Newest', 'Name A–Z', 'Expiry first'], _order, (v) => _order = v),
+        FilterChip(label: const Text('Unverified'), selected: _pending, onSelected: (v) => setState(() {
+          _pending = v;
+          _reset();
+        })),
+        if (_folder.isNotEmpty || _pending || _type != 'All files' || _order != 'Newest')
+          TextButton(onPressed: () => setState(() {
+            _folder = '';
+            _type = 'All files';
+            _order = 'Newest';
+            _pending = false;
+            _reset();
+          }), child: const Text('Reset filters')),
+        if (pages > 1) ...[
+          IconButton(tooltip: 'Previous page', onPressed: _page > 0 ? () => setState(() {
+            _page--; _selectedId = null;
+          }) : null, icon: const Icon(Icons.chevron_left)),
+          Text('${_page+1} / $pages'),
+          IconButton(tooltip: 'Next page', onPressed: _page+1 < pages ? () => setState(() {
+            _page++; _selectedId = null;
+          }) : null, icon: const Icon(Icons.chevron_right)),
+        ],
+      ]),
+      LayoutBuilder(builder: (context, c) {
+        final tree = _FolderTree(
+          folders: folders,
+          selected: _folder,
+          provider: repo.storage().provider,
+          onSelect: (k) => setState(() {
+            _folder = k;
+            _reset();
+          }),
+        );
+        if (docs.isEmpty) {
+          final empty = GlassCard(
+            child: Text(
+              repo.isEmpty
+                  ? 'Vault এখনো খালি। "Add documents" চাপুন বা file এই window-এ টেনে আনুন।'
+                  : 'No matches · Filter বদলান অথবা অন্য folder দেখুন।',
+              style: TextStyle(color: Palette.of(context).muted),
+            ),
+          );
+          if (c.maxWidth >= 760) {
+            return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(width: 204, child: tree),
+              const SizedBox(width: 18),
+              Expanded(child: empty),
+            ]);
+          }
+          return Column(children: [empty, const SizedBox(height: 18), tree]);
+        }
+        final list = _DocumentList(
+          docs: docs,
+          selected: index,
+          grid: _grid,
+          storage: repo.storage(),
+          sample: repo.isSample,
+          repository: repo,
+          onSelect: (i) => setState(() => _selectedId = docs[i].id),
+        );
+        final doc = docs[index];
+        final detail = _DetailPanel(
+          doc: doc,
+          sample: repo.isSample,
+          onDownload: () => widget.run(() => repo.downloadOriginal(doc.id)),
+          onOpen: () => widget.run(() => repo.openInCloud(doc.id)),
+          onRemove: () => _remove(doc),
+        );
+        if (c.maxWidth >= 1040) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(width: 204, child: tree),
+              const SizedBox(width: 18),
+              Expanded(child: list),
+              const SizedBox(width: 18),
+              SizedBox(width: 292, child: detail),
+            ],
+          );
+        }
+        if (c.maxWidth >= 760) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(width: 204, child: tree),
+              const SizedBox(width: 18),
+              Expanded(child: Column(children: [list, const SizedBox(height: 18), detail])),
+            ],
+          );
+        }
+        return Column(children: [
+          ExpansionTile(title: const Text('Browse folders'), children: [tree]),
+          const SizedBox(height: 12), detail, const SizedBox(height: 18), list,
+        ]);
+      }),
+    ]);
+  }
+}
+
+class _ViewToggle extends StatelessWidget {
+  const _ViewToggle({required this.grid, required this.onChanged});
+
+  final bool grid;
+  final void Function(bool) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget button(bool isGrid, IconData icon, String label) {
+      final on = grid == isGrid;
+      return Semantics(
+        selected: on,
+        child: IconButton(
+          tooltip: label,
+          onPressed: () => onChanged(isGrid),
+          style: IconButton.styleFrom(
+            minimumSize: const Size(44, 44),
+            backgroundColor: on ? const Color(0x245DD8FF) : Colors.transparent,
+            shape: const RoundedRectangleBorder(),
+          ),
+          icon: Icon(icon, size: 18, color: on ? Palette.of(context).cyan : Palette.of(context).muted),
+        ),
+      );
+    }
+
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppRadii.control),
+        border: Border.all(color: Palette.of(context).lineStrong),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          button(true, Icons.grid_view_rounded, 'Grid view'),
+          button(false, Icons.view_list_rounded, 'List view'),
+        ],
+      ),
+    );
+  }
+}
+
+class _FolderTree extends StatelessWidget {
+  const _FolderTree({required this.folders, required this.selected, required this.provider, required this.onSelect});
+
+  final List<VaultFolder> folders;
+  final String selected;
+  final String provider;
+  final void Function(String key) onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassCard(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(8, 4, 8, 8),
+            child: Row(
+              children: [
+                Icon(Icons.cloud_outlined, size: 15, color: Palette.of(context).cyan),
+                SizedBox(width: 8),
+                Text('Folders', style: TextStyle(color: Palette.of(context).muted, fontSize: 12, fontWeight: FontWeight.w600)),
+              ],
+            ),
+          ),
+          for (final f in folders)
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+              borderRadius: BorderRadius.circular(9),
+              onTap: () => onSelect(f.key),
+              child: Container(
+              margin: const EdgeInsets.only(bottom: 2),
+              padding: EdgeInsets.fromLTRB(10 + f.depth * 16.0, 7, 10, 7),
+              decoration: f.key == selected
+                  ? BoxDecoration(color: const Color(0x1F5DD8FF), borderRadius: BorderRadius.circular(9))
+                  : null,
+              child: Row(
+                children: [
+                  Icon(Icons.folder_outlined, size: 15, color: f.key == selected ? Palette.of(context).cyan : Palette.of(context).dim),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      f.name,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: f.key == selected ? Palette.of(context).cyan : Palette.of(context).muted,
+                        fontWeight: f.key == selected ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                  if (f.restricted) const Icon(Icons.lock_outline_rounded, size: 13, semanticLabel: 'Restricted'),
+                  if (f.count > 0) ...[
+                    const SizedBox(width: 6),
+                    Text('${f.count}', style: monoStyle(context).copyWith(fontSize: 11)),
+                  ],
+                ],
+              ),
+            ),
+            ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DocumentList extends StatelessWidget {
+  const _DocumentList({
+    required this.docs,
+    required this.selected,
+    required this.grid,
+    required this.storage,
+    required this.sample,
+    required this.repository,
+    required this.onSelect,
+  });
+
+  final List<VaultDocument> docs;
+  final int selected;
+  final bool grid;
+  final StorageStatus storage;
+  final bool sample;
+  final DocumentRepository repository;
+  final void Function(int) onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GlassCard(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            children: [
+              Icon(storage.connected ? Icons.cloud_done_outlined : Icons.cloud_off_outlined, size: 18, color: Palette.of(context).cyan),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  sample ? 'Sample documents' : storage.connected ? 'Drive connected · See file status' : 'Stored in this browser · Export a backup',
+                  style: TextStyle(color: Palette.of(context).muted, fontSize: 13),
+                ),
+              ),
+              const SizedBox(width: 10),
+              StatusChip(
+                tone: Tone.info,
+                label: '${docs.length} files',
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (grid)
+          LayoutBuilder(builder: (context, c) {
+            const gap = 16.0;
+            final cols = c.maxWidth >= 680 ? 3 : (c.maxWidth >= 420 ? 2 : 1);
+            final w = (c.maxWidth - gap * (cols - 1)) / cols - 0.5;
+            return Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (var i = 0; i < docs.length; i++)
+                  SizedBox(
+                    width: w,
+                    child: HoverLift(child: _DocCard(doc: docs[i], selected: i == selected, repository: repository, onTap: () => onSelect(i))),
+                  ),
+              ],
+            );
+          })
+        else
+          GlassCard(
+            padding: const EdgeInsets.all(6),
+            child: Column(
+              children: [
+                for (var i = 0; i < docs.length; i++) _DocRow(doc: docs[i], selected: i == selected, onTap: () => onSelect(i)),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _DocCard extends StatelessWidget {
+  const _DocCard({required this.doc, required this.selected, required this.repository, required this.onTap});
+
+  final VaultDocument doc;
+  final bool selected;
+  final DocumentRepository repository;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadii.card),
+          onTap: onTap,
+          child: GlassCard(
+            highlight: selected,
+            padding: EdgeInsets.zero,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  height: 132,
+                  decoration: BoxDecoration(
+                    color: Palette.of(context).background,
+                    gradient: RadialGradient(
+                      center: Alignment.bottomCenter,
+                      radius: 0.9,
+                      colors: [Color(0x406D35FF), Color(0x00060A14)],
+                    ),
+                    borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadii.card)),
+                  ),
+                  alignment: Alignment.bottomCenter,
+                  clipBehavior: Clip.hardEdge,
+                  child: doc.mime.startsWith('image/') && doc.hasOriginal
+                      ? _Thumbnail(key: ValueKey(doc.id), id: doc.id, repository: repository)
+                      : Transform.translate(
+                          offset: const Offset(0, 14),
+                          child: Transform.rotate(angle: -0.035, child: const _Page()),
+                        ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(doc.fileName, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                      const SizedBox(height: 4),
+                      Text(doc.entity, style: TextStyle(color: Palette.of(context).muted, fontSize: 12)),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text('Expires ${doc.expires}', style: TextStyle(color: Palette.of(context).dim, fontSize: 12)),
+                          StatusChip(tone: toneForStatus(doc.status), label: doc.status == DocStatus.review ? 'Check expiry' : labelForStatus(doc.status)),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Page extends StatelessWidget {
+  const _Page();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 84,
+      height: 110,
+      padding: const EdgeInsets.fromLTRB(10, 12, 10, 12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(4),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [AppColors.paper, AppColors.paperShade],
+        ),
+        boxShadow: const [BoxShadow(color: Color(0x73000000), blurRadius: 24, offset: Offset(0, 10))],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final f in const [1.0, 0.7, 1.0, 0.55])
+            FractionallySizedBox(
+              widthFactor: f,
+              child: Container(
+                height: 5,
+                margin: const EdgeInsets.only(bottom: 6),
+                color: f == 1.0 ? const Color(0xFFCDBF9B) : const Color(0xFFE1D6B8),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DocRow extends StatelessWidget {
+  const _DocRow({required this.doc, required this.selected, required this.onTap});
+
+  final VaultDocument doc;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: selected
+                ? BoxDecoration(color: const Color(0x1F5DD8FF), borderRadius: BorderRadius.circular(10))
+                : null,
+            child: Row(
+              children: [
+                const Icon(Icons.description_outlined, size: 18),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(doc.fileName, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                      Text('${doc.entity} · Expires ${doc.expires}', overflow: TextOverflow.ellipsis, style: TextStyle(color: Palette.of(context).dim, fontSize: 12)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                StatusChip(tone: toneForStatus(doc.status), label: labelForStatus(doc.status)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DetailPanel extends StatelessWidget {
+  const _DetailPanel({
+    required this.doc,
+    required this.sample,
+    required this.onDownload,
+    required this.onOpen,
+    required this.onRemove,
+  });
+
+  final VaultDocument doc;
+  final bool sample;
+  final VoidCallback onDownload;
+  final VoidCallback onOpen;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    Widget fact(String k, String v, {bool mono = false}) => Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(width: 82, child: Text(k, style: TextStyle(color: Palette.of(context).dim, fontSize: 13))),
+              Expanded(child: Text(v, style: mono ? monoStyle(context).copyWith(color: Palette.of(context).text) : const TextStyle(fontSize: 13))),
+            ],
+          ),
+        );
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('SELECTED', style: t.labelSmall?.copyWith(color: Palette.of(context).cyan)),
+          const SizedBox(height: 6),
+          Text(doc.fileName, style: t.titleLarge),
+          const SizedBox(height: 14),
+          fact(doc.entity.isEmpty ? 'Owner' : 'Workspace', doc.entity),
+          fact('Type', doc.docType),
+          fact('Expires', doc.expires),
+          fact('Original', doc.originalName, mono: true),
+          fact('Size', doc.size),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              SecondaryButton(label: 'Download', icon: Icons.download_rounded, onPressed: onDownload),
+              if (doc.status == DocStatus.verified && doc.driveLink != null)
+                SecondaryButton(label: 'Open in Drive', icon: Icons.open_in_new_rounded, onPressed: onOpen),
+              if (!sample) SecondaryButton(label: 'Remove', icon: Icons.delete_outline_rounded, color: Palette.of(context).red, onPressed: onRemove),
+            ],
+          ),
+          const SizedBox(height: 16),
+          const Divider(height: 1),
+          const SizedBox(height: 14),
+          Text('HISTORY', style: t.labelSmall),
+          const SizedBox(height: 6),
+          for (final h in doc.history)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  IconTile(icon: Icons.history_rounded, size: 30, color: Palette.of(context).cyan),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(h.title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                        Text(h.detail, style: (h.detail.startsWith('sha256') ? monoStyle(context) : TextStyle(fontSize: 12, color: Palette.of(context).dim))),
+                        Text(h.when, style: TextStyle(fontSize: 11, color: Palette.of(context).dim)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Thumbnail extends StatefulWidget {
+  const _Thumbnail({super.key, required this.id, required this.repository});
+
+  final String id;
+  final DocumentRepository repository;
+
+  @override
+  State<_Thumbnail> createState() => _ThumbnailState();
+}
+
+class _ThumbnailState extends State<_Thumbnail> {
+  late final _preview = widget.repository.preview(widget.id);
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Uint8List?>(
+      future: _preview,
+      builder: (context, snap) {
+        final bytes = snap.data;
+        if (bytes == null) return const SizedBox.expand();
+        return SizedBox.expand(
+          child: Image.memory(
+            bytes,
+            fit: BoxFit.cover,
+            cacheWidth: 480,
+            excludeFromSemantics: true,
+            errorBuilder: (_, __, ___) => const SizedBox.expand(),
+          ),
+        );
+      },
+    );
+  }
+}

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="RAR SmartDocs — company and personal document vault">
+  <meta name="theme-color" content="#060A14">
+  <title>RAR SmartDocs</title>
+  <link rel="icon" href="smartdocs-192.png">
+  <link rel="apple-touch-icon" href="smartdocs-192.png">
+  <link rel="manifest" href="manifest.json">
+  <style>
+    html, body { margin: 0; height: 100%; background: #060A14; }
+    #boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+            color: #9AA6C0; font: 14px system-ui, sans-serif; }
+    .sd-import { box-sizing:border-box; width:min(580px,94vw); max-height:92dvh; overflow:auto; color:#e8edf8;
+      font:14px/1.5 system-ui,sans-serif; background:#111a2e; border:1px solid #354365; border-radius:20px; padding:clamp(14px,4vw,26px); }
+    .sd-import::backdrop { background:#030916cc; }
+    .sd-import h2 { margin:0; letter-spacing:-.5px; }
+    .sd-import p,.sd-summary { color:#b7c6dc; }
+    .sd-import input[type=search] { box-sizing:border-box; width:100%; border:1px solid #415077; border-radius:10px;
+      color:white; padding:12px; background:#080f22; }
+    .sd-tools { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; margin-top:14px; }
+    .sd-import button { cursor:pointer; padding:11px 14px; color:#ddedff; border:0; background:#233254; border-radius:10px; font-weight:600; }
+    .sd-import button[data-import] { background:#5742dd; color:white; }
+    .sd-import button:disabled { opacity:.5; cursor:not-allowed; }
+    .sd-files { max-height:36dvh; overflow:auto; margin:12px 0; border-block:1px solid #33405c; }
+    .sd-files label { display:flex; gap:10px; align-items:center; padding:11px 4px; overflow-wrap:anywhere; cursor:pointer; }
+    .sd-files label:hover { background:#1a2746; }
+    .sd-files input { accent-color:#5dd8ff; width:18px; height:18px; flex:none; }
+    .sd-summary { display:block; font-size:13px; }
+    .sd-import.light { background:#fff; color:#15213b; border-color:#d8dfed; }
+    .sd-import.light p,.sd-import.light .sd-summary { color:#465775; }
+    .sd-import.light input[type=search] { background:#f2f5fb; color:#15213b; border-color:#abb9d0; }
+    .sd-import.light .sd-files label:hover { background:#ebf0fb; }
+    .sd-import.light button:not([data-import]) { color:#243654; background:#e4ebfa; }
+  </style>
+</head>
+<body>
+  <div id="boot">RAR SmartDocs লোড হচ্ছে…</div>
+  <script>
+    // Keep the address the page was opened with. Sign-in links put the
+    // session after "#", and Flutter's router rewrites "#" as soon as it
+    // starts, so the app reads this copy instead. The tokens and invite code
+    // leave the address bar straight away.
+    (function () {
+      window.smartdocsLandingUrl = location.href;
+      if (/(^#|&)(access_token|error_description|error_code)=/.test(location.hash) ||
+          /[?&](invite|signin)=/.test(location.search)) {
+        history.replaceState(null, "", location.origin + location.pathname);
+      }
+    })();
+    window.addEventListener("flutter-first-frame", function () {
+      var b = document.getElementById("boot");
+      if (b) b.remove();
+    });
+  </script>
+  <script src="smartdocs_bridge.js"></script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

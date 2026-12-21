@@ -2,7 +2,7 @@
   "$comment": "Single source for workspace kinds, seat limits and the role matrix. Must match supabase/migrations (checked by test/contracts.test.mjs). Blueprint §1.1 and §6.",
   "schemaVersion": 1,
   "workspaceKinds": {
-    "personal": { "seatLimit": 3, "defaultTemplate": "personal" },
+    "personal": { "seatLimit": 10, "defaultTemplate": "personal" },
     "company": { "seatLimit": 10, "defaultTemplate": "bd-company-compliance" }
   },
   "roles": ["owner", "admin", "uploader", "viewer"],

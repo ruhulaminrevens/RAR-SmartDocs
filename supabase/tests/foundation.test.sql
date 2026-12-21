@@ -74,8 +74,8 @@ select tests.check('anon cannot create workspace',
 -- 2. Alice creates a personal workspace
 insert into tests.ctx values ('personal',
   tests.value_as(tests.u(1), $q$select public.create_workspace('personal', 'Alice Family')$q$));
-select tests.check('personal seat_limit is 3',
-  (select seat_limit::text from public.workspaces where id = tests.ctx('personal')::uuid), '3');
+select tests.check('personal seat_limit is 10',
+  (select seat_limit::text from public.workspaces where id = tests.ctx('personal')::uuid), '10');
 select tests.check('creator is active owner',
   (select role || '/' || status from public.workspace_members
    where workspace_id = tests.ctx('personal')::uuid and user_id = tests.u(1)), 'owner/active');
@@ -122,20 +122,23 @@ select tests.check('uploader cannot read invitations',
 select tests.check('owner reads invitations',
   (select (tests.value_as(tests.u(1), $q$select count(*)::text from public.invitations$q$)::int > 0)::text), 'true');
 
--- 7. Personal seat limit (3 incl. owner)
+-- 7. Personal seat limit (10 incl. owner)
 -- Invite u04 now while 2 seats used, then fill the 3rd seat with u03.
 insert into tests.ctx values ('tok_u04',
   tests.value_as(tests.u(1), format($q$select public.create_invitation(%L, 'user04@example.test', 'viewer')$q$, tests.ctx('personal'))));
 select tests.check('third member joins personal workspace',
   tests.invite_and_accept(tests.ctx('personal')::uuid, tests.u(1), 3, 'viewer'), 'ok');
+select tests.check('personal seats 4 to 10 accepted',
+  (select string_agg(distinct tests.invite_and_accept(tests.ctx('personal')::uuid, tests.u(1), i, 'viewer'), ',')
+   from generate_series(6, 12) i), 'ok');
 select tests.check('new invite refused when personal workspace full',
   tests.try_as(tests.u(1), format($q$select public.create_invitation(%L, 'user05@example.test', 'viewer')$q$, tests.ctx('personal'))),
   'seat_limit_reached');
 select tests.check('earlier invite cannot exceed limit on accept',
   tests.try_as(tests.u(4), format('select public.accept_invitation(%L)', tests.ctx('tok_u04'))),
   'seat_limit_reached');
-select tests.check('personal workspace has exactly 3 active',
-  (select count(*)::text from public.workspace_members where workspace_id = tests.ctx('personal')::uuid and status = 'active'), '3');
+select tests.check('personal workspace has exactly 10 active',
+  (select count(*)::text from public.workspace_members where workspace_id = tests.ctx('personal')::uuid and status = 'active'), '10');
 
 -- 8. Removal frees a seat and revokes visibility
 select tests.check('owner cannot be removed',
@@ -177,11 +180,11 @@ select tests.check('admin cannot change owner',
 -- 11. Expired invitation
 select tests.check('member may leave a workspace', tests.try_as(tests.u(4), format('select public.remove_member(%L, %L)', tests.ctx('personal'), tests.u(4))), 'ok');
 insert into tests.ctx values ('tok_exp',
-  tests.value_as(tests.u(1), format($q$select public.create_invitation(%L, 'user12@example.test', 'viewer')$q$, tests.ctx('personal'))));
+  tests.value_as(tests.u(1), format($q$select public.create_invitation(%L, 'user05@example.test', 'viewer')$q$, tests.ctx('personal'))));
 update public.invitations set expires_at = now() - interval '1 minute'
 where token_hash = sha256(convert_to(tests.ctx('tok_exp'), 'UTF8'));
 select tests.check('expired invite rejected',
-  tests.try_as(tests.u(12), format('select public.accept_invitation(%L)', tests.ctx('tok_exp'))), 'invitation_expired');
+  tests.try_as(tests.u(5), format('select public.accept_invitation(%L)', tests.ctx('tok_exp'))), 'invitation_expired');
 
 -- 12. Audit scoping
 select tests.check('audit recorded joins',
@@ -190,6 +193,59 @@ select tests.check('viewer sees no audit',
   tests.value_as(tests.u(3), $q$select count(*)::text from public.audit_events$q$), '0');
 select tests.check('workspaces are isolated from each other for a member of one',
   tests.value_as(tests.u(5), $q$select count(*)::text from public.workspaces$q$), '1');
+
+-- 13. Member directory
+insert into auth.users (id, email) values (tests.u(13), 'user13@example.test');
+select tests.check('directory lists the owner first',
+  tests.value_as(tests.u(3), format($q$select email from public.list_members(%L) limit 1$q$, tests.ctx('company'))), 'user01@example.test');
+select tests.check('directory matches active members',
+  tests.value_as(tests.u(1), format($q$select ((select count(*) from public.list_members(%L)) = (select count(*) from public.workspace_members where workspace_id = %L and status = 'active'))::text$q$, tests.ctx('company'), tests.ctx('company'))), 'true');
+select tests.check('outsider sees no directory',
+  tests.value_as(tests.u(13), format($q$select count(*)::text from public.list_members(%L)$q$, tests.ctx('company'))), '0');
+select tests.check('anon cannot read directory',
+  (tests.try_as(null, format($q$select * from public.list_members(%L)$q$, tests.ctx('company'))) like 'permission denied%')::text, 'true');
+
+-- 14. Mail server settings (platform admins only; password kept in Vault)
+insert into app_private.platform_admins (user_id) values (tests.u(1));
+select tests.check('admin flag for admin', tests.value_as(tests.u(1), $q$select public.is_platform_admin()::text$q$), 'true');
+select tests.check('admin flag for others', tests.value_as(tests.u(2), $q$select public.is_platform_admin()::text$q$), 'false');
+select tests.check('non-admin cannot save mail settings',
+  tests.try_as(tests.u(2), $q$select public.save_mail_settings('smtp.example.test', 465, 'a@example.test', 'pw', 'a@example.test', 'X')$q$), 'forbidden');
+select tests.check('anon cannot save mail settings',
+  (tests.try_as(null, $q$select public.save_mail_settings('smtp.example.test', 465, 'a@example.test', 'pw', 'a@example.test', 'X')$q$) like 'permission denied%')::text, 'true');
+select tests.check('port 587 refused',
+  tests.try_as(tests.u(1), $q$select public.save_mail_settings('smtp.example.test', 587, 'a@example.test', 'pw', 'a@example.test', 'X')$q$), 'port_not_allowed');
+select tests.check('first save needs a password',
+  tests.try_as(tests.u(1), $q$select public.save_mail_settings('smtp.example.test', 465, 'a@example.test', '', 'a@example.test', 'X')$q$), 'password_required');
+select tests.check('admin saves mail settings',
+  tests.try_as(tests.u(1), $q$select public.save_mail_settings('SMTP.Example.test', 465, 'a@example.test', 's3cret-pw', 'A@Example.test', 'SmartDocs')$q$), 'ok');
+select tests.check('saving again without a password keeps it',
+  tests.try_as(tests.u(1), $q$select public.save_mail_settings('smtp.example.test', 2525, 'a@example.test', null, 'a@example.test', 'SmartDocs')$q$), 'ok');
+select tests.check('admin reads settings without the password',
+  tests.value_as(tests.u(1), $q$select host || '|' || port || '|' || has_password from public.get_mail_settings()$q$), 'smtp.example.test|2525|true');
+select tests.check('non-admin cannot read settings',
+  tests.try_as(tests.u(2), $q$select * from public.get_mail_settings()$q$), 'forbidden');
+select tests.check('signed-in user cannot read the service config',
+  (tests.try_as(tests.u(1), $q$select * from public.mail_config_for_service()$q$) like 'permission denied%')::text, 'true');
+select tests.check('service config returns the stored password',
+  (select password from public.mail_config_for_service()), 's3cret-pw');
+select tests.check('password is not in the settings table',
+  (select count(*)::text from app_private.mail_settings s where row(s.*)::text like '%s3cret-pw%'), '0');
+
+-- 15. Mail rate limit and invitation lookup for the mail function
+select public.mail_log_add('signin', 'User12@Example.test', true);
+select tests.check('second mail within a minute waits', public.mail_rate_check('user12@example.test'), 'too_soon');
+select tests.check('other address may get mail', public.mail_rate_check('user11@example.test'), 'ok');
+insert into tests.ctx values ('mailws',
+  tests.value_as(tests.u(13), $q$select public.create_workspace('company', 'Mail Test Ltd')$q$));
+insert into tests.ctx values ('tok_mail',
+  tests.value_as(tests.u(13), format($q$select public.create_invitation(%L, 'user12@example.test', 'viewer')$q$, tests.ctx('mailws'))));
+select tests.check('manager can mail own invitation',
+  (select email || '|' || workspace_name from public.invitation_for_mail(tests.ctx('tok_mail'), tests.u(13))), 'user12@example.test|Mail Test Ltd');
+select tests.check('others cannot mail that invitation',
+  (select count(*)::text from public.invitation_for_mail(tests.ctx('tok_mail'), tests.u(2))), '0');
+select tests.check('signed-in user cannot call the invitation lookup',
+  (tests.try_as(tests.u(13), format('select * from public.invitation_for_mail(%L, %L)', tests.ctx('tok_mail'), tests.u(13))) like 'permission denied%')::text, 'true');
 
 -- Report
 \o

@@ -20,17 +20,33 @@ Date: 2026-12-20. This is the initial documentation checkpoint, not a software r
 | Toolchain / scaffold | Minimal monorepo + CI | package.json, pnpm-workspace.yaml, .github/workflows/ci.yml |
 | Workspaces, seats, roles, invitations (S300/S310 part) | Implemented, tested on PostgreSQL 16 | supabase/migrations, docs/qa/phase-01-evidence.md |
 | Windows scanner | NOT_STARTED | S100 series |
-| OCR/classification | NOT_STARTED | S200 series |
+| OCR/classification | Browser version done (see web vault row); desktop/Android adapters not started | S200 series |
 | Entities/categories/grants, documents, API | NOT_STARTED | S300 continuation, S320, S330 |
-| Cloud storage | NOT_STARTED | S400 series |
+| Cloud storage | Drive adapter written (browser); OneDrive not started | S400 series |
 | Android/WhatsApp | NOT_STARTED | S500 series |
-| Web dashboard | NOT_STARTED | S600 series |
+| Web app shell (Flutter) | Command center, Review, Vault, Sources & storage; demo data kept as a "Demo" switch | apps/smartdocs_flutter, docs/adr/0004-web-app-shell.md |
+| Web vault, local-first (S200–S220 web part) | Real intake (files, folder, drag-drop), SHA-256 dedupe, pdf.js text, tesseract.js OCR (ben+eng), rule classifier, auto-file ≥ 85 %, Review approve/change/reject, ZIP export; unit + widget tests | docs/adr/0005-local-first-web-vault.md |
+| Google Drive (S410–S420 web part) | Code + tests with a mock; live use waits for owner's OAuth Client ID | lib/platform/bridge_web.dart, web/smartdocs_bridge.js |
+| Preview hosting | GitHub Pages at files.freebangla.com (owner DNS CNAME) | .github/workflows/pages.yml |
 | Pilot/release/production | NOT_STARTED | S700 series |
 
 Phase 01 (2026-12-20, branch feat/phase-01-foundation): first SQL migration and shared contracts exist and pass local tests. No migration has been applied to a real Supabase project. No native scan, cloud upload, live API, installer, APK or deployment has been performed. Diagrams and schema are conceptual pending implementation review; do not report as runtime PASS.
 
-## Active task
-Phase 01 under owner review (PR for feat/phase-01-foundation). Owner decisions open: Project OS adopt apply (ADR 0002), Flutter web vs React (ADR-012), Apple Developer Program for iOS/macOS distribution (ADR-011), which Supabase project to use for the first real migration.
+## 20 Dec 2026 — sign-in and members (ADR 0006)
+| Item | State |
+|---|---|
+| Supabase project `rar-smartdocs` (ap-south-1), owner-approved | Created, both migrations applied, advisor shows only the intended RPC notices |
+| Email-link sign-in, Members (invite / role / remove / leave), Audit log screens | Built, 53 Flutter tests + 43 DB checks pass |
+| Owner dashboard steps: Site URL + redirect, custom SMTP | Waiting on owner |
+
+## Web 0.2.0 preview candidate
+
+The current web client extends the Flutter preview on feat/web-app-shell (baseline 92a2357). See [release scope](releases/web-v0.2.0.md). Browser vault data is local, independent from the Supabase team directory. No hosted database changes in this update. The current public configuration includes a Google OAuth client ID and Supabase public settings. Their presence does not demonstrate live account access.
+
+CI on 1e1435d passed 73 Flutter tests, the web build and the contracts/database job. Check [PR 4](https://github.com/ruhulaminrevens/RAR-SmartDocs/pull/4) for subsequent browser checks, disconnect coverage and final status. Live OAuth, mail delivery, native packages and medical/legal document accuracy remain unverified. Check GitHub Releases and Pages for publication status.
+
+## Earlier foundation checkpoint
+Phase 01 merged (PR #1, #2). Web app shell in progress on feat/web-app-shell; mobile apps later by owner decision. Owner decisions open: Project OS adopt apply (ADR 0002), Flutter web vs React (ADR-012), Apple Developer Program for iOS/macOS distribution (ADR-011), which Supabase project to use for the first real migration.
 
 Next safe task after approval: S300 continuation (entities, categories, access grants seeded from packages/contracts/templates), then S100 local domain + SQLite.
 
