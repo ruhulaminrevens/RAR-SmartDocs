@@ -7,12 +7,15 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'app.dart';
 import 'domain/scan_pdf.dart';
 import 'domain/sdec_cipher.dart';
 import 'platform/bridge.dart';
+
+const MethodChannel defaultAndroidSafChannel = MethodChannel('com.freebangla.smartdocs/saf');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,6 +28,7 @@ const types = {
   'jpg': 'image/jpeg',
   'jpeg': 'image/jpeg',
   'webp': 'image/webp',
+  'vcf': 'text/vcard',
 };
 
 const _blockedSegments = {
@@ -98,10 +102,19 @@ Future<List<PickedFile>> readBatch(List<FileSystemEntity> roots) async {
 }
 
 class NativeVault implements PlatformBridge {
-  NativeVault(this.root);
+  NativeVault(
+    this.root, {
+    MethodChannel? safChannel,
+    bool? isAndroidOverride,
+  })  : _safChannel = safChannel ?? defaultAndroidSafChannel,
+        _isAndroidOverride = isAndroidOverride;
 
   final Directory root;
+  final MethodChannel _safChannel;
+  final bool? _isAndroidOverride;
   int _tmpCounter = 0;
+
+  bool get _isAndroid => _isAndroidOverride ?? Platform.isAndroid;
 
   File _file(String key) => File.fromUri(root.uri.resolve(sha256.convert(utf8.encode(key)).toString()));
 
@@ -147,13 +160,36 @@ class NativeVault implements PlatformBridge {
     if (await f.exists()) await f.delete();
   }
 
-  @override
-  Future<List<PickedFile>> pickFiles({bool folder = false}) async {
-    if (folder && Platform.isWindows) {
-      final path = await FilePicker.platform.getDirectoryPath();
-      if (path == null) return [];
-      return readBatch([Directory(path)]);
+  Future<PickedBatch?> _pickAndroidSafTree() async {
+    final payload = await _safChannel.invokeMapMethod<String, dynamic>('pickTree');
+    if (payload == null) return null;
+    final token = (payload['token'] as String?) ?? '';
+    final rawFiles = (payload['files'] as List?) ?? const [];
+    final staged = <StagedFile>[
+      for (final item in rawFiles)
+        if (item is Map)
+          StagedFile(
+            index: (item['index'] as num).toInt(),
+            name: (item['name'] as String?) ?? 'file',
+            path: (item['path'] as String?) ?? 'file',
+            mime: (item['mime'] as String?) ?? 'application/octet-stream',
+            size: (item['size'] as num?)?.toInt() ?? 0,
+          ),
+    ];
+    if (token.isEmpty || staged.isEmpty) {
+      if (token.isNotEmpty) {
+        unawaited(_safChannel.invokeMethod<void>('clearTree', {'token': token}).catchError((_) {}));
+      }
+      return null;
     }
+    return PickedBatch(
+      files: staged,
+      readBytes: (index) => _safChannel.invokeMethod<Uint8List>('readTreeFile', {'token': token, 'index': index}),
+      dispose: () => unawaited(_safChannel.invokeMethod<void>('clearTree', {'token': token}).catchError((_) {})),
+    );
+  }
+
+  Future<List<PickedFile>> _pickMultiFiles() async {
     final batch = await FilePicker.platform.pickFiles(
       allowMultiple: true,
       type: FileType.custom,
@@ -166,7 +202,45 @@ class NativeVault implements PlatformBridge {
   }
 
   @override
+  Future<List<PickedFile>> pickFiles({bool folder = false}) async {
+    if (folder && _isAndroid) {
+      try {
+        final batch = await _pickAndroidSafTree();
+        if (batch == null) return [];
+        final out = <PickedFile>[];
+        try {
+          for (final h in batch.files) {
+            final bytes = await batch.readBytes(h.index);
+            if (bytes != null && bytes.isNotEmpty) {
+              out.add(PickedFile(name: h.name, path: h.path, mime: h.mime, bytes: bytes));
+            }
+          }
+        } finally {
+          batch.dispose();
+        }
+        return out;
+      } on MissingPluginException {
+        return _pickMultiFiles();
+      }
+    }
+    if (folder && Platform.isWindows) {
+      final path = await FilePicker.platform.getDirectoryPath();
+      if (path == null) return [];
+      return readBatch([Directory(path)]);
+    }
+    return _pickMultiFiles();
+  }
+
+  @override
   Future<PickedBatch?> pickBatch({bool folder = false}) async {
+    if (folder && _isAndroid) {
+      try {
+        return await _pickAndroidSafTree();
+      } on MissingPluginException {
+        final fallback = await _pickMultiFiles();
+        return fallback.isEmpty ? null : PickedBatch.fromList(fallback);
+      }
+    }
     final list = await pickFiles(folder: folder);
     return list.isEmpty ? null : PickedBatch.fromList(list);
   }

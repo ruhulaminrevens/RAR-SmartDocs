@@ -15,9 +15,17 @@ class ReleaseNote {
   final List<String> highlights;
 }
 
-const currentAppVersion = '0.3.5';
+const currentAppVersion = '0.3.6';
 
 const releaseNotes = <ReleaseNote>[
+  ReleaseNote(
+    version: '0.3.6',
+    date: '2026-12-21',
+    highlights: [
+      'Mobile web fallback for "Scan a folder": Android and iPhone browsers automatically open the multi-select Gallery / File Manager picker instead of stalling on unsupported folder inputs.',
+      'Native Android APK now supports real recursive phone folder scanning via Android Storage Access Framework (SAF / ACTION_OPEN_DOCUMENT_TREE) with 1-file-at-a-time streaming and zero broad storage permissions.',
+    ],
+  ),
   ReleaseNote(
     version: '0.3.5',
     date: '2026-12-21',

@@ -1,5 +1,10 @@
 # RAR SmartDocs — Project State / Handover
 
+## 21 December 2026 · Mobile Browser Folder Fallback & Native Android SAF Folder Scan (v0.3.6)
+
+- **Mobile Web `Scan a folder` Fallback (`web/smartdocs_bridge.js`)**: Detects Android/iOS mobile browsers or browsers lacking `webkitdirectory` and automatically launches the multi-select Gallery/File Manager picker with an inline note inside `Choose documents` (zero dead-end on phones; desktop `webkitdirectory` unchanged).
+- **Native Android SAF Recursive Folder Scan (`android_saf/MainActivity.kt`, `lib/native_main.dart`, `.github/workflows/native-preview.yml`)**: Uses Android Storage Access Framework (`ACTION_OPEN_DOCUMENT_TREE` + `DocumentsContract`) via `MethodChannel('com.freebangla.smartdocs/saf')` to recursively scan user-selected phone folders (Downloads, Documents, WhatsApp Media, SD card) without `MANAGE_EXTERNAL_STORAGE`, streaming 1 file at a time into `PickedBatch` (up to 500 files / 512 MiB, blocking hidden/system folders). Compiled into the Android debug APK on CI.
+
 ## 21 December 2026 · Auto-Update Popup, Clear Cache & Reload, and One-Time "What's new" Board (v0.3.5)
 
 - **Automatic release detection (`web/version.json`, `web/sw.js`, `web/smartdocs_bridge.js`, `.github/workflows/pages.yml`)**: Every GitHub Pages deploy stamps `version.json` with `currentAppVersion` + commit SHA (never cached by `sw.js`). Open tabs detect new deploys automatically on visibility return / 3-minute interval / SW updates and float a compact bottom **`Update & reload`** banner.

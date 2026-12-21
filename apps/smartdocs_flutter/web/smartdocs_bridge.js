@@ -261,10 +261,13 @@
       if (mode === 'light' || (mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches)) {
         dialog.classList.add('light');
       }
+      const usedMobileFallback = lastPickerUsedMobileFallback;
+      lastPickerUsedMobileFallback = false;
       dialog.setAttribute('aria-labelledby', 'import-title');
       dialog.innerHTML = `
         <h2 id="import-title">Choose documents</h2>
         <p>Local copies · Connected clouds (Drive, OneDrive, WebDAV, Dropbox) sync filed items. Originals stay unchanged.</p>
+        ${usedMobileFallback ? '<p data-mobile-note>Mobile browser: Gallery / File Manager থেকে একাধিক ফাইল বাছা হয়েছে (পুরো folder scan-এর জন্য Android APK অথবা Share → SmartDocs ব্যবহার করুন)।</p>' : ''}
         <div class="sd-search-row">
           <input type="search" placeholder="Filter by filename, category or folder" aria-label="Filter files">
           <select data-sort aria-label="Sort files">
@@ -583,13 +586,29 @@
     stagedBatches.delete(token);
   };
 
-  // ---- Picking -----------------------------------------------------------
+  // ---- Picking (with automatic mobile browser folder fallback) -----------
+  function isMobileFolderFallback() {
+    if (typeof window.smartdocsForceMobilePicker === 'boolean') {
+      return window.smartdocsForceMobilePicker;
+    }
+    const ua = (navigator.userAgent || '').toLowerCase();
+    const isMobileUa = /android|iphone|ipad|ipod|mobile/i.test(ua) ||
+      (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
+    if (isMobileUa) return true;
+    const probe = document.createElement('input');
+    return !('webkitdirectory' in probe);
+  }
+
+  let lastPickerUsedMobileFallback = false;
+
   function openRawPicker(folder) {
     return new Promise((resolve) => {
       const input = document.createElement('input');
       input.type = 'file';
       input.multiple = true;
-      if (folder) {
+      const mobileFallback = Boolean(folder && isMobileFolderFallback());
+      lastPickerUsedMobileFallback = mobileFallback;
+      if (folder && !mobileFallback) {
         input.webkitdirectory = true;
       } else {
         input.accept = 'image/*,application/pdf,.pdf,.vcf,text/vcard';

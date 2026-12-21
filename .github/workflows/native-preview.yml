@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'apps/smartdocs_flutter/lib/native_main.dart'
+      - 'apps/smartdocs_flutter/android_saf/**'
       - '.github/workflows/native-preview.yml'
 permissions:
   contents: read
@@ -62,6 +63,10 @@ jobs:
           set -eu
           flutter create --platforms=windows,android --no-pub --org=com.freebangla --project-name=smartdocs smartdocs_qa
           cp -R apps/smartdocs_flutter/{lib,assets,pubspec.yaml} smartdocs_qa/
+          if [ "${{ matrix.target }}" = "apk" ]; then
+            mkdir -p smartdocs_qa/android/app/src/main/kotlin/com/freebangla/smartdocs
+            cp apps/smartdocs_flutter/android_saf/MainActivity.kt smartdocs_qa/android/app/src/main/kotlin/com/freebangla/smartdocs/MainActivity.kt
+          fi
           cd smartdocs_qa
           flutter pub get
           flutter build ${{ matrix.target }} --debug --target lib/native_main.dart
