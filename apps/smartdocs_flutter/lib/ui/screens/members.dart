@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../cloud/cloud_account.dart';
 import '../../data/local_vault.dart';
 import '../../data/repository.dart';
+import '../../platform/rar_ai.dart' if (dart.library.js_interop) '../../platform/rar_ai_web.dart' as assistant;
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../widgets/motion.dart' show showGlideDialog;
@@ -244,6 +245,20 @@ class _MembersScreenState extends State<MembersScreen> {
           for (final m in cloud.members) _memberRow(m),
         ],
       ),
+      if (assistant.available &&
+          !widget.repository.isSample &&
+          cloud.state == CloudState.signedIn &&
+          !cloud.busy &&
+          cloud.lastError == null &&
+          ws.kind == 'company' &&
+          cloud.workspace?.id == ws.id &&
+          cloud.myRoles[ws.id] == me &&
+          cloud.canManage)
+        _card('RAR-AI', 'আলাদা ট্যাবে খুলবে', [
+          Text('কোনো ফাইল বা সদস্যের তথ্য পাঠানো হবে না।', style: t.bodySmall),
+          const SizedBox(height: 10),
+          SecondaryButton(label: 'Open RAR-AI', icon: Icons.open_in_new, onPressed: assistant.open),
+        ]),
       if (cloud.canManage) _inviteCard(ws),
       if (cloud.canManage && cloud.invites.isNotEmpty)
         _card('PENDING', 'যাদের ডাকা হয়েছে', [
