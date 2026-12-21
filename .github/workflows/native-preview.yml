@@ -33,6 +33,24 @@ jobs:
         with:
           flutter-version: 3.50.3
           cache: true
+      - name: Prefer Google mirror for Maven Central dependencies
+        if: matrix.target == 'apk'
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/central-mirror.gradle" <<'EOF'
+          def centralMirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          beforeSettings { settings ->
+            settings.pluginManagement.repositories {
+              maven { url = centralMirror }
+              gradlePluginPortal()
+            }
+          }
+          gradle.beforeProject { project ->
+            project.buildscript.repositories.maven { url = centralMirror }
+            project.repositories.maven { url = centralMirror }
+          }
+          EOF
       - name: Generate isolated QA runners
         shell: bash
         run: |
