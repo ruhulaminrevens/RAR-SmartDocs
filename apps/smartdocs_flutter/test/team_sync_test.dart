@@ -1,12 +1,14 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartdocs/data/local_vault.dart';
 import 'package:smartdocs/data/team_sync.dart';
 import 'package:smartdocs/platform/bridge.dart';
 import 'package:smartdocs/platform/bridge_memory.dart';
+import 'package:smartdocs/theme/app_theme.dart';
+import 'package:smartdocs/ui/widgets/group_panel.dart';
 
 PickedFile file(String name, String content) => PickedFile(
     name: name, path: name, mime: 'application/pdf', bytes: Uint8List.fromList(utf8.encode(content)));
@@ -19,10 +21,13 @@ class FakeServer {
 }
 
 class FakeTeam extends ChangeNotifier implements TeamSync {
-  FakeTeam(this.server, this.user, this.role);
+  FakeTeam(this.server, this.user, this.role, {this.companies = const []});
   final FakeServer server;
   final String user;
   String role;
+
+  /// Extra sister companies (id, name) this person also belongs to.
+  final List<(String, String)> companies;
   bool signedIn = true;
   bool offline = false;
 
@@ -31,17 +36,43 @@ class FakeTeam extends ChangeNotifier implements TeamSync {
 
   @override
   List<TeamSpace> get teamSpaces =>
-      signedIn ? [TeamSpace(id: 'ws1', name: 'Team Docs Ltd', kind: 'company', role: role)] : const [];
+      signedIn
+          ? [
+              TeamSpace(id: 'ws1', name: 'Team Docs Ltd', kind: 'company', role: role),
+              for (final (id, name) in companies) TeamSpace(id: id, name: name, kind: 'company', role: role),
+            ]
+          : const [];
+
+  final otherRows = <String, Map<String, Map<String, dynamic>>>{};
+
+  @override
+  Future<List<Map<String, dynamic>>> searchAll({String query = '', DateTime? expiringBefore}) async {
+    final all = [
+      for (final r in server.rows.values) {...r, 'workspace_id': 'ws1'},
+      for (final e in otherRows.entries)
+        for (final r in e.value.values) {...r, 'workspace_id': e.key},
+    ];
+    return [
+      for (final r in all)
+        if (r['trashed_at'] == null &&
+            (expiringBefore != null
+                ? (r['expires_on'] != null && !DateTime.parse(r['expires_on'] as String).isAfter(expiringBefore))
+                : '${r['file_name']} ${r['ocr_text']}'.toLowerCase().contains(query.toLowerCase())))
+          r,
+    ];
+  }
 
   void signOut() {
     signedIn = false;
     notifyListeners();
   }
 
+  Map<String, Map<String, dynamic>> _rows(String ws) => ws == 'ws1' ? server.rows : otherRows.putIfAbsent(ws, () => {});
+
   @override
   Future<List<Map<String, dynamic>>> pullDocuments(String workspaceId) async {
     if (offline) throw StateError('offline');
-    return [for (final r in server.rows.values) Map.of(r)];
+    return [for (final r in _rows(workspaceId).values) Map.of(r)];
   }
 
   @override
@@ -49,7 +80,8 @@ class FakeTeam extends ChangeNotifier implements TeamSync {
     if (offline) throw StateError('offline');
     if (!['owner', 'admin', 'uploader'].contains(role)) throw const TeamSyncDenied();
     final sha = doc['sha256'] as String;
-    final old = server.rows[sha];
+    final rows = _rows(workspaceId);
+    final old = rows[sha];
     final trash = doc['trashed'] as bool?;
     if (old != null && role == 'uploader' && old['added_by'] != user &&
         ((trash != null && trash != (old['trashed_at'] != null)) || old['status'] != 'waiting')) {
@@ -77,7 +109,7 @@ class FakeTeam extends ChangeNotifier implements TeamSync {
       'drive_verified': doc['drive_verified'],
       'trashed_at': trash == true ? (old?['trashed_at'] ?? DateTime.utc(2026, 12, 21, 9).toIso8601String()) : null,
     };
-    server.rows[sha] = row;
+    rows[sha] = row;
     return Map.of(row);
   }
 
@@ -222,5 +254,98 @@ void main() {
     a.switchSpace('home');
     expect(a.documents(), isEmpty);
     expect(a.isEmpty, isTrue);
+  });
+
+  group('company group', () {
+    FakeTeam groupTeam() => FakeTeam(server, 'alice', 'owner', companies: const [
+          ('ws2', 'Nabiad Baroipara'),
+          ('ws3', 'Nabiad Chawkbazar'),
+          ('ws4', 'NZ Corporation'),
+        ]);
+
+    test('a document naming a sister company goes to that company', () async {
+      final team = groupTeam();
+      final a = device(team);
+      final bridge = a.bridge as MemoryBridge;
+      bridge.texts['tl.pdf'] = 'Trade License 2026. Name of the business: Nabiad Baroipara, Kaliganj';
+      final msg = await a.addPicked([file('tl.pdf', 'x')]);
+      expect(msg, contains('Nabiad Baroipara'));
+      expect(team.otherRows['ws2'], hasLength(1));
+      expect(server.rows, isEmpty);
+    });
+
+    test('a document naming two companies stays where it was added', () async {
+      final team = groupTeam();
+      final a = device(team);
+      (a.bridge as MemoryBridge).texts['inv.pdf'] = 'Invoice from Nabiad Chawkbazar to NZ Corporation';
+      await a.addPicked([file('inv.pdf', 'x')]);
+      await a.syncTeam();
+      expect(server.rows, hasLength(1));
+      expect(team.otherRows.values.every((m) => m.isEmpty), isTrue);
+    });
+
+    test('a shorter name inside a longer one does not count as a second company', () async {
+      final team = FakeTeam(server, 'alice', 'owner', companies: const [('ws2', 'Nabiad Baroipara'), ('ws5', 'Nabiad')]);
+      final a = device(team);
+      (a.bridge as MemoryBridge).texts['tl.pdf'] = 'Trade License: Nabiad Baroipara';
+      await a.addPicked([file('tl.pdf', 'x')]);
+      expect(team.otherRows['ws2'], hasLength(1));
+    });
+
+    test('personal vaults never send documents to a company', () async {
+      final team = groupTeam();
+      final repo = LiveRepository(MemoryBridge(), clock: () => now)
+        ..teamAutoSync = false
+        ..team = team;
+      addTearDown(repo.dispose);
+      repo.switchSpace(repo.ensureSpace('Family', 'personal').id);
+      (repo.bridge as MemoryBridge).texts['salary.pdf'] = 'Salary certificate, NZ Corporation';
+      await repo.addPicked([file('salary.pdf', 'x')]);
+      expect(repo.documents().length + repo.reviewQueue().length, 1);
+      expect(team.otherRows.values.every((m) => m.isEmpty), isTrue);
+    });
+
+    test('search and renewals cover every company', () async {
+      final team = groupTeam();
+      final a = device(team);
+      team.otherRows['ws3'] = {
+        'c' * 64: {'sha256': 'c' * 64, 'file_name': 'BIN Certificate.pdf', 'category_code': 'bin', 'ocr_text': 'bin 123456789',
+          'expires_on': '2027-01-10', 'status': 'filed', 'trashed_at': null},
+      };
+      final found = await a.groupSearch('123456789');
+      expect(found.single.company, 'Nabiad Chawkbazar');
+      expect(found.single.spaceId, 'cloud:ws3');
+      final soon = await a.groupRenewals();
+      expect(soon.single.fileName, 'BIN Certificate.pdf');
+      await a.openCompany('cloud:ws3');
+      expect(a.workspace.name, 'Nabiad Chawkbazar');
+      expect(a.documents().single.fileName, 'BIN Certificate.pdf');
+    });
+  });
+
+  testWidgets('All companies panel fits a phone and opens a document', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final team = FakeTeam(server, 'alice', 'owner', companies: const [('ws3', 'Nabiad Chawkbazar')]);
+    team.otherRows['ws3'] = {
+      'c' * 64: {'sha256': 'c' * 64, 'file_name': 'Trade License 2026 with a long name.pdf', 'category_code': 'trade-license',
+        'ocr_text': '', 'expires_on': '2027-01-10', 'status': 'filed', 'trashed_at': null},
+    };
+    final repo = LiveRepository(MemoryBridge(), clock: () => now)
+      ..teamAutoSync = false
+      ..team = team;
+    addTearDown(repo.dispose);
+    String? opened;
+    await tester.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: Scaffold(body: SingleChildScrollView(child: GroupPanel(live: repo, now: () => now, onOpen: (s, d) => opened = '$s/$d'))),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Trade License 2026 with a long name.pdf'), findsOneWidget);
+    expect(find.text('20 days'), findsOneWidget);
+    await tester.tap(find.text('Trade License 2026 with a long name.pdf'));
+    expect(opened, 'cloud:ws3/${'c' * 64}');
+    expect(tester.takeException(), isNull);
   });
 }

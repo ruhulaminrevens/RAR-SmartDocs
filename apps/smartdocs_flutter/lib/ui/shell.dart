@@ -210,6 +210,10 @@ class _AppShellState extends State<AppShell> {
           onOpenReview: () => _go(AppSection.review),
           onOpenVault: () => _go(AppSection.vault, target: ''),
           onDocument: _open,
+          onGroupDocument: (space, id) async {
+            await widget.live.openCompany(space);
+            if (mounted) _open(id, false);
+          },
           onFolder: (folder) => _go(AppSection.vault, collection: folder),
           onSetup: () => _settings('Workspace'),
           onStorage: () => _go(AppSection.setup),

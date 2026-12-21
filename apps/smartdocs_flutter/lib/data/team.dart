@@ -93,6 +93,78 @@ extension TeamVault on LiveRepository {
     });
   }
 
+  /// How many team vaults (companies) this person has.
+  int get teamCount => _team?.teamSpaces.length ?? 0;
+
+  List<GroupHit> _hits(List<Map<String, dynamic>> rows) {
+    final names = {for (final t in _team?.teamSpaces ?? const <TeamSpace>[]) t.id: t};
+    return [
+      for (final r in rows)
+        if (names[r['workspace_id']] case final t?)
+          GroupHit(
+            spaceId: '$teamPrefix${t.id}',
+            company: t.name,
+            docId: r['sha256'] as String,
+            fileName: (r['file_name'] as String?) ?? '',
+            type: categoryByCode(categoriesFor(t.kind), (r['category_code'] as String?) ?? otherCode).en,
+            expires: DateTime.tryParse((r['expires_on'] as String?) ?? ''),
+          ),
+    ];
+  }
+
+  /// Search every company at once (name and read text).
+  Future<List<GroupHit>> groupSearch(String query) async {
+    final team = _team;
+    if (team == null) return const [];
+    return _hits(await team.searchAll(query: query));
+  }
+
+  /// Filed documents in every company that expire within [days] (or already have).
+  Future<List<GroupHit>> groupRenewals({int days = 90}) async {
+    final team = _team;
+    if (team == null) return const [];
+    return _hits(await team.searchAll(expiringBefore: _clock().add(Duration(days: days))));
+  }
+
+  /// Opens a company's vault and brings in its latest list.
+  Future<void> openCompany(String spaceId) async {
+    if (_space != spaceId) switchSpace(spaceId);
+    await syncTeam();
+  }
+
+  /// Group routing: a document added to a company vault that clearly names
+  /// another of this person's companies goes to that company's team vault.
+  /// Needs the full company name in the file name or text; the longest name
+  /// wins, and two different companies named means it stays here.
+  VaultSpace? _companyRoute(PickedFile file, String text) {
+    if (_wsKind != 'company') return null;
+    final teams = _team?.teamSpaces ?? const <TeamSpace>[];
+    if (teams.isEmpty) return null;
+    String words(String s) =>
+        normalizeText(s).replaceAll(RegExp(r'[^\p{L}\p{N}\p{M}]+', unicode: true), ' ').trim();
+    final head = text.length > 20000 ? text.substring(0, 20000) : text;
+    final hay = ' ${words('${file.name} $head')} ';
+    bool named(String name) {
+      final n = words(name);
+      return n.length >= 5 && hay.contains(' $n ');
+    }
+
+    final hits = [
+      for (final t in teams)
+        if (t.kind == 'company' && t.canEdit && named(t.name)) t,
+    ]..sort((a, b) => words(b.name).length.compareTo(words(a.name).length));
+    if (hits.isEmpty) return null;
+    final best = hits.first;
+    final bestWords = words(best.name);
+    // Another company named that is not part of the best name: unclear.
+    if (hits.skip(1).any((t) => !' $bestWords '.contains(' ${words(t.name)} '))) return null;
+    // This vault's own company is named at least as fully: keep it here.
+    if (named(_wsName) && words(_wsName).length >= bestWords.length) return null;
+    final id = '$teamPrefix${best.id}';
+    if (id == _space) return null;
+    return VaultSpace(id, best.name, best.kind, role: best.role);
+  }
+
   Map<String, Object?> _payload(LocalDoc d) {
     String cut(String s, int n) => s.length <= n ? s : s.substring(0, n);
     String day(DateTime t) =>

@@ -2,6 +2,10 @@
 
 Date: 2026-12-20. This is the initial documentation checkpoint, not a software release.
 
+## 21 December 2026 · company groups
+
+[ADR 0014](adr/0014-company-groups.md): many companies at once, one invite link for several companies, automatic routing to the named sister company, and an All companies panel (search + 90-day expiries). Migration `group_invitations` applied to the hosted project.
+
 ## 21 December 2026 · team vaults
 
 [ADR 0013](adr/0013-team-vaults.md): cloud workspaces appear as team vaults; members share one document list (details and read text, not file bytes). Migration `team_documents` applied to the hosted project rar-smartdocs; advisors show only the intended RPC notices.

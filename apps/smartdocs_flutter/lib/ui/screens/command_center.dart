@@ -6,6 +6,7 @@ import '../../data/repository.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../widgets/scanner.dart';
+import '../widgets/group_panel.dart';
 import '../widgets/smart_folders.dart';
 import '../widgets/aurora.dart';
 import '../widgets/common.dart';
@@ -37,6 +38,7 @@ class CommandCenterScreen extends StatelessWidget {
     required this.onBackup,
     required this.onStorage,
     required this.onDocument,
+    this.onGroupDocument,
     required this.onFolder,
   });
 
@@ -48,6 +50,9 @@ class CommandCenterScreen extends StatelessWidget {
   final VoidCallback onBackup;
   final VoidCallback onStorage;
   final void Function(String, bool) onDocument;
+
+  /// Opens a document in another company's vault (group panel).
+  final void Function(String spaceId, String docId)? onGroupDocument;
   final ValueChanged<SmartFolder> onFolder;
 
   @override
@@ -99,6 +104,8 @@ class CommandCenterScreen extends StatelessWidget {
           ],
         ),
         _KpiGrid(kpis: repository.kpis()),
+        if (!demo && repository is LiveRepository && (repository as LiveRepository).teamCount >= 2 && onGroupDocument != null)
+          GroupPanel(live: repository as LiveRepository, onOpen: onGroupDocument!),
         folders,
       ],
       if (!empty) LayoutBuilder(builder: (context, c) {

@@ -637,11 +637,20 @@ class LiveRepository extends DocumentRepository {
         } catch (e) {
           readError = '$e'.replaceFirst('Bad state: ', '');
         }
-        final destination = _businessRoute(f, text);
+        final destination = _businessRoute(f, text) ?? _companyRoute(f, text);
         if (destination != null) {
           final target = LiveRepository._target(bridge, _clock, _actor, destination.id);
           try {
+            if (destination.team) {
+              // A sister company's team vault: file it there and share it.
+              target
+                .._team = _team
+                ..teamAutoSync = false
+                .._wsName = destination.name
+                .._wsKind = destination.kind;
+            }
             await target.addPicked([f], extracted: text);
+            if (destination.team) await target.syncTeam();
             routed[destination.id] = destination.name;
           } finally {
             target.dispose();

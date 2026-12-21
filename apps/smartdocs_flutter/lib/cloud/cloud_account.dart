@@ -590,6 +590,61 @@ class CloudAccount extends ChangeNotifier implements TeamSync {
     });
   }
 
+  /// Workspaces where this person may invite (owner or admin).
+  List<CloudWorkspace> get manageableWorkspaces => [
+        for (final w in workspaces)
+          if ((myRoles[w.id] ?? (w.id == workspace?.id ? myRole : null)) case 'owner' || 'admin') w,
+      ];
+
+  /// Creates a company workspace for each name not already there (a group of
+  /// sister companies under one login).
+  Future<String?> createCompanies(List<String> rawNames) async {
+    final have = {for (final w in workspaces) w.name.trim().toLowerCase()};
+    final names = <String>[];
+    for (final raw in rawNames) {
+      final n = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+      if (n.isEmpty || n.length > 120) continue;
+      if (have.add(n.toLowerCase())) names.add(n);
+    }
+    final skipped = rawNames.where((n) => n.trim().isNotEmpty).length - names.length;
+    if (names.isEmpty) return skipped > 0 ? 'এই নামের company আগে থেকেই আছে।' : 'অন্তত একটা company-র নাম লিখুন।';
+    return _guard(() async {
+      var made = 0;
+      for (final n in names) {
+        await _rest('POST', '/rest/v1/rpc/create_workspace', body: {'p_kind': 'company', 'p_name': n});
+        made++;
+      }
+      await refresh(quiet: true);
+      return [
+        '$madeটা company তৈরি হয়েছে।',
+        if (skipped > 0) '$skippedটা নাম আগে থেকেই ছিল।',
+        'উপরের workspace menu থেকে যেকোনোটা খুলুন।',
+      ].join(' ');
+    });
+  }
+
+  /// Invites one person to several companies at once. One link joins all.
+  Future<String?> inviteToMany(String rawEmail, String role, List<String> workspaceIds) async {
+    final email = rawEmail.trim().toLowerCase();
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) return 'ঠিকঠাক একটা email লিখুন।';
+    final allowed = {for (final w in manageableWorkspaces) w.id};
+    final targets = workspaceIds.where(allowed.contains).toList();
+    if (targets.isEmpty) return 'অন্তত একটা company বেছে নিন।';
+    return _guard(() async {
+      String? first;
+      for (final id in targets) {
+        final token = await _rest('POST', '/rest/v1/rpc/create_invitation',
+            body: {'p_workspace_id': id, 'p_email': email, 'p_role': role});
+        first ??= token as String;
+      }
+      _lastInviteToken = first;
+      lastInviteLink = Uri.parse(siteUrl).replace(queryParameters: {'invite': first}).toString();
+      lastInviteEmail = email;
+      await refresh(quiet: true);
+      return '${targets.length}টা company-র invite তৈরি। $email এই একটা link খুললেই সবগুলোতে যোগ হবে; ৭ দিন কাজ করবে।';
+    });
+  }
+
   Future<String?> invite(String rawEmail, String role) async {
     final ws = workspace;
     if (ws == null) return null;
@@ -770,7 +825,12 @@ class CloudAccount extends ChangeNotifier implements TeamSync {
       _workspaceId = id as String;
       _bridge.writeSetting(_workspaceKey, _workspaceId!);
       _dropInvite();
-      return 'Workspace-এ যোগ দিয়েছেন।';
+      // Sister companies that invited the same email join with the same link.
+      var more = 0;
+      try {
+        more = ((await _rest('POST', '/rest/v1/rpc/accept_my_invitations', body: const {})) as num?)?.toInt() ?? 0;
+      } catch (_) {}
+      return more > 0 ? 'Workspace-এ যোগ দিয়েছেন, সাথে আরও $moreটা company-তে।' : 'Workspace-এ যোগ দিয়েছেন।';
     } on CloudError catch (e) {
       // A wrong account keeps the invite so the right one can still use it.
       if (!e.message.contains('অন্য email')) _dropInvite();
@@ -842,6 +902,29 @@ class CloudAccount extends ChangeNotifier implements TeamSync {
       if (e.message == _forbidden) throw const TeamSyncDenied();
       rethrow;
     }
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> searchAll({String query = '', DateTime? expiringBefore}) async {
+    final q = query.replaceAll(RegExp(r'[^\p{L}\p{N}\p{M} ]+', unicode: true), ' ').trim();
+    final params = <String, String>{
+      'select': 'workspace_id,sha256,file_name,category_code,expires_on,status',
+      'trashed_at': 'is.null',
+      'status': 'neq.rejected',
+      'limit': '60',
+    };
+    if (expiringBefore != null) {
+      final d = expiringBefore;
+      params['expires_on'] = 'lte.${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+      params['order'] = 'expires_on';
+    } else {
+      if (q.length < 2) return const [];
+      final like = '*${q.split(RegExp(r'\s+')).join('*')}*';
+      params['or'] = '(file_name.ilike.$like,ocr_text.ilike.$like)';
+      params['order'] = 'updated_at.desc';
+    }
+    final rows = await _rest('GET', '/rest/v1/documents', query: params);
+    return (rows as List).cast<Map<String, dynamic>>();
   }
 
   static const _forbidden = 'এই কাজের অনুমতি আপনার role-এ নেই।';

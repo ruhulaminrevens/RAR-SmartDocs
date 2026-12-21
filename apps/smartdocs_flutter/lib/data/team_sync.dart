@@ -37,4 +37,22 @@ abstract class TeamSync implements Listenable {
 
   /// Deletes a document that is already in Trash.
   Future<void> deleteDocument(String workspaceId, String sha256);
+
+  /// Across every team vault this person belongs to: documents whose name or
+  /// read text contains [query], or (with [expiringBefore]) filed documents
+  /// that expire before that day. Rows carry workspace_id.
+  Future<List<Map<String, dynamic>>> searchAll({String query = '', DateTime? expiringBefore});
+}
+
+/// A document found across the group, for the "All companies" panel.
+class GroupHit {
+  const GroupHit({required this.spaceId, required this.company, required this.docId, required this.fileName,
+      required this.type, this.expires});
+
+  final String spaceId;
+  final String company;
+  final String docId;
+  final String fileName;
+  final String type;
+  final DateTime? expires;
 }

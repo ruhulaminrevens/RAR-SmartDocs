@@ -27,12 +27,17 @@ class _MembersScreenState extends State<MembersScreen> {
   late String _wsKind = widget.repository.isSample ? 'company' : widget.repository.workspace.kind;
   bool _adding = false;
   String _inviteRole = 'uploader';
+  final _companies = TextEditingController();
+
+  /// Extra companies (besides the open one) the next invite also covers.
+  final _alsoInvite = <String>{};
 
   @override
   void dispose() {
     _email.dispose();
     _inviteEmail.dispose();
     _wsName.dispose();
+    _companies.dispose();
     super.dispose();
   }
 
@@ -64,7 +69,7 @@ class _MembersScreenState extends State<MembersScreen> {
               ],
             ],
           ),
-          Text('Teams manage membership separately from your local vaults. Adding members does not share private documents. Use a private browser profile on shared devices.',
+          Text('প্রতিটা workspace একটা team vault: সেখানকার member-রা একই নথির তালিকা দেখেন। এই device-এর নিজের vault কারও সাথে share হয় না। অন্যের device-এ sign in করলে private window ব্যবহার করুন।',
               style: TextStyle(color: Palette.of(context).muted)),
           if (cloud.busy) LinearProgressIndicator(minHeight: 2, color: Palette.of(context).accent, backgroundColor: Colors.transparent),
           ...switch (cloud.state) {
@@ -182,6 +187,36 @@ class _MembersScreenState extends State<MembersScreen> {
                     final before = cloud.workspace?.id;
                     final m = await cloud.createWorkspace(_wsKind, _wsName.text);
                     if (mounted && cloud.workspace != null && cloud.workspace?.id != before) {
+                      setState(() => _adding = false);
+                    }
+                    return m;
+                  }),
+        ),
+        const Divider(height: 34),
+        Text('অনেকগুলো company একসাথে', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 4),
+        Text('এক login-এর নিচে সব sister company। প্রতি লাইনে একটা নাম লিখুন; প্রতিটা আলাদা Business workspace হবে, আপনি owner।',
+            style: Theme.of(context).textTheme.bodySmall),
+        const SizedBox(height: 12),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: TextField(
+            controller: _companies,
+            minLines: 4,
+            maxLines: 10,
+            decoration: const InputDecoration(labelText: 'Company-র নাম, প্রতি লাইনে একটা', alignLabelWithHint: true),
+          ),
+        ),
+        const SizedBox(height: 12),
+        SecondaryButton(
+          label: 'সব company বানান',
+          icon: Icons.domain_add_outlined,
+          onPressed: cloud.busy
+              ? null
+              : () => widget.run(() async {
+                    final m = await cloud.createCompanies(_companies.text.split('\n'));
+                    if (mounted && cloud.workspaces.isNotEmpty && m != null && m.contains('তৈরি')) {
+                      _companies.clear();
                       setState(() => _adding = false);
                     }
                     return m;
@@ -346,11 +381,29 @@ class _MembersScreenState extends State<MembersScreen> {
         ]),
         const SizedBox(height: 6),
         Text(roleHelp(_inviteRole), style: t.bodySmall),
+        if (cloud.manageableWorkspaces.length > 1) ...[
+          const SizedBox(height: 14),
+          Text('আর কোন company-তে একই role-এ ডাকবেন? একটা link-এই সবগুলোতে যোগ হবে।', style: t.bodySmall),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final w in cloud.manageableWorkspaces)
+              if (w.id != ws.id)
+                FilterChip(
+                  label: Text(w.name),
+                  selected: _alsoInvite.contains(w.id),
+                  onSelected: (on) => setState(() => on ? _alsoInvite.add(w.id) : _alsoInvite.remove(w.id)),
+                ),
+          ]),
+        ],
         const SizedBox(height: 14),
         PrimaryButton(
-          label: 'Invite link বানান',
+          label: _alsoInvite.isEmpty ? 'Invite link বানান' : 'Invite link বানান (${_alsoInvite.length + 1}টা company)',
           icon: Icons.link_rounded,
-          onPressed: cloud.busy ? null : () => widget.run(() => cloud.invite(_inviteEmail.text, _inviteRole)),
+          onPressed: cloud.busy
+              ? null
+              : () => widget.run(() => _alsoInvite.isEmpty
+                  ? cloud.invite(_inviteEmail.text, _inviteRole)
+                  : cloud.inviteToMany(_inviteEmail.text, _inviteRole, [ws.id, ..._alsoInvite])),
         ),
       ],
       if (link != null) ...[

@@ -389,4 +389,52 @@ void main() {
     await account.signOut();
     expect(account.teamSpaces, isEmpty);
   });
+
+  test('company group: many companies at once, one invite link for several', () async {
+    final bridge = MemoryBridge()
+      ..pageUrl = 'https://files.example.test/#access_token=AT&expires_in=3600&refresh_token=RT&token_type=bearer&type=magiclink';
+    final cloud = FakeCloud();
+    stubWorkspace(cloud);
+    const ws2 = '44444444-4444-4444-4444-444444444444';
+    cloud
+      ..on('GET /rest/v1/workspace_members', [
+        {'workspace_id': wsId, 'role': 'owner'},
+        {'workspace_id': ws2, 'role': 'admin'},
+      ])
+      ..on('POST /rest/v1/rpc/create_workspace', ws2)
+      ..on('POST /rest/v1/rpc/create_invitation', 'b' * 64);
+    final account = CloudAccount(bridge, config: config, transport: cloud, clock: now);
+    await account.start();
+
+    final made = await account.createCompanies(['Nabiad Baroipara', ' example trading ', '', 'NZ Corporation', 'Nabiad Baroipara']);
+    expect(made, contains('2টা company তৈরি'));
+    expect(made, contains('2টা নাম আগে থেকেই ছিল'));
+    expect(cloud.calls.where((c) => c == 'POST /rest/v1/rpc/create_workspace'), hasLength(2));
+    expect((cloud.bodies['POST /rest/v1/rpc/create_workspace'] as Map)['p_kind'], 'company');
+
+    cloud.on('GET /rest/v1/workspaces', [
+      {'id': wsId, 'kind': 'company', 'name': 'Example Trading', 'seat_limit': 10},
+      {'id': ws2, 'kind': 'company', 'name': 'Nabiad Baroipara', 'seat_limit': 10},
+    ]);
+    await account.refresh();
+    expect(account.manageableWorkspaces.map((w) => w.id), [wsId, ws2]);
+    cloud.calls.clear();
+    final msg = await account.inviteToMany(' Staff@Example.test ', 'viewer', [wsId, ws2, 'not-mine']);
+    expect(msg, contains('2টা company'));
+    expect(cloud.calls.where((c) => c == 'POST /rest/v1/rpc/create_invitation'), hasLength(2));
+    expect(account.lastInviteLink, contains('invite=${'b' * 64}'));
+  });
+
+  test('accepting one invite also joins sister companies that invited the same email', () async {
+    final bridge = MemoryBridge()
+      ..settings['cloud.invite.v1'] = token
+      ..pageUrl = 'https://files.example.test/#access_token=AT&expires_in=3600&refresh_token=RT';
+    final cloud = FakeCloud();
+    stubWorkspace(cloud);
+    cloud
+      ..on('POST /rest/v1/rpc/accept_invitation', wsId)
+      ..on('POST /rest/v1/rpc/accept_my_invitations', 3);
+    final account = CloudAccount(bridge, config: config, transport: cloud, clock: now);
+    expect(await account.start(), contains('আরও 3টা company'));
+  });
 }
