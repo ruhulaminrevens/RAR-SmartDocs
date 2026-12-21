@@ -30,8 +30,8 @@
     /* Compact filter header: one row on desktop, two on phones, stays on top
        while the list scrolls so the file list gets the room. */
     .sd-filters { position:sticky; top:calc(-1 * clamp(14px,3.5vw,24px)); z-index:2; margin:0 calc(-1 * clamp(14px,3.5vw,24px));
-      padding:8px clamp(14px,3.5vw,24px) 8px; background:linear-gradient(#0C1124 82%, #0C112400); }
-    .sd-search-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,200px) auto; grid-template-areas:"q f s"; gap:8px; align-items:center; }
+      padding:10px clamp(14px,3.5vw,24px) 14px; background:linear-gradient(#0C1124 86%, #0C112400); }
+    .sd-search-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,200px) auto; grid-template-areas:"q f s"; gap:10px; align-items:center; }
     .sd-search-row input[type=search] { grid-area:q; }
     .sd-search-row [data-folder] { grid-area:f; }
     .sd-search-row [data-sort] { grid-area:s; }
@@ -46,8 +46,8 @@
     .sd-import input[type=search]:focus { border-color:#6E8CFF; box-shadow:0 0 0 3px #5E8BFF33; }
     .sd-import select { box-sizing:border-box; width:100%; max-width:100%; height:38px; border:1px solid #3A477A; border-radius:10px;
       color:#ECFAFF; padding:0 10px; background:#05070F; font-size:12.5px; text-overflow:ellipsis; }
-    .sd-chips { display:flex; flex-wrap:nowrap; gap:6px; align-items:center; overflow-x:auto; scrollbar-width:none; flex:1; min-width:0;
-      -webkit-mask:linear-gradient(90deg,#000 90%,transparent); mask:linear-gradient(90deg,#000 90%,transparent); padding-right:18px; }
+    .sd-chips { display:flex; flex-wrap:nowrap; gap:8px; align-items:center; overflow-x:auto; scrollbar-width:none; flex:1; min-width:0;
+      -webkit-mask:linear-gradient(90deg,#000 90%,transparent); mask:linear-gradient(90deg,#000 90%,transparent); padding:3px 18px 3px 1px; margin-top:12px; }
     .sd-chips::-webkit-scrollbar { display:none; }
     .sd-chip { cursor:pointer; flex:none; padding:0 12px !important; height:30px; border-radius:99px !important;
       border:1px solid #2D3868 !important; background:#111834 !important; color:#C4D2EE !important; font-size:12px !important; font-weight:600;
@@ -55,9 +55,9 @@
     .sd-chip:hover { transform:translateY(-1px); }
     .sd-chip[aria-pressed="true"] { background:#23316B !important; border-color:#5E8BFF !important; color:#FFFFFF !important; }
     .sd-tools { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-top:10px; }
-    .sd-filters .sd-tools { margin-top:6px; }
-    .sd-tools-group { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
-    .sd-filters .sd-tools-group button { padding:0 10px; height:28px; font-size:12px; font-weight:600; color:#AFC0E6;
+    .sd-filters .sd-tools { margin-top:10px; padding:2px 1px; }
+    .sd-tools-group { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    .sd-filters .sd-tools-group button { padding:0 12px; height:30px; font-size:12px; font-weight:600; color:#AFC0E6;
       background:transparent; border:1px solid #26305A; border-radius:99px; transition:background .2s, color .2s; }
     .sd-filters .sd-tools-group button:hover { background:#161D3A; color:#FFFFFF; }
     .sd-filters .sd-check { font-size:12px; }
@@ -72,7 +72,7 @@
     .sd-import button { cursor:pointer; padding:10px 14px; color:#ECFAFF; border:0; background:#161D3A; border-radius:10px; font-weight:600; font-size:13px; }
     .sd-import button[data-import] { background:linear-gradient(135deg,#6D35FF,#3D6BFF 55%,#2FC4F0); color:white; }
     .sd-import button:disabled { opacity:.45; cursor:not-allowed; }
-    .sd-files { max-height:48dvh; overscroll-behavior:contain; scroll-behavior:smooth; overflow:auto; margin:10px 0; border-block:1px solid #253759; }
+    .sd-files { margin-top:4px !important; max-height:48dvh; overscroll-behavior:contain; scroll-behavior:smooth; overflow:auto; margin:10px 0; border-block:1px solid #253759; }
     .sd-files label { display:flex; gap:10px; align-items:flex-start; padding:9px 6px; overflow-wrap:anywhere; cursor:pointer; border-bottom:1px solid #16203E; }
     .sd-files label:last-child { border-bottom:0; }
     .sd-files label:hover { background:#161D3A; }

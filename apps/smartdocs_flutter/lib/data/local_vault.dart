@@ -333,6 +333,38 @@ class LiveRepository extends DocumentRepository {
       _purgeTrash();
     }
     _syncKnownFileHints();
+    _restoreDrive();
+    _restoreClouds();
+  }
+
+  // Google gives a Drive token for about an hour. It is kept with the vault
+  // so a reload or an app update does not ask to connect again; once it runs
+  // out, the next Drive step asks Google again (usually without a prompt).
+  String get _driveKey => '${_prefix}drive.session.v1';
+  static const _driveLife = Duration(minutes: 55);
+
+  void _restoreDrive() {
+    if (_token != null) return;
+    try {
+      final raw = bridge.readSetting(_driveKey);
+      if (raw == null) return;
+      final m = jsonDecode(raw) as Map<String, dynamic>;
+      final until = DateTime.tryParse((m['until'] as String?) ?? '');
+      final token = m['token'] as String?;
+      if (token != null && token.isNotEmpty && until != null && until.isAfter(_clock())) _token = token;
+    } catch (_) {
+      // A broken entry is ignored; the user can connect again.
+    }
+  }
+
+  void _rememberDrive(String token) => bridge.writeSetting(
+        _driveKey,
+        jsonEncode({'token': token, 'until': _clock().add(_driveLife).toIso8601String()}),
+      );
+
+  void _dropDrive() {
+    _token = null;
+    bridge.writeSetting(_driveKey, '{}');
   }
 
   void _syncKnownFileHints() {
@@ -549,7 +581,7 @@ class LiveRepository extends DocumentRepository {
         d.log('Moved in Google Drive', _folders(d).skip(2).join(' / '), _clock());
       } catch (e) {
         failed++;
-        if ('$e'.contains('401')) _token = null;
+        if ('$e'.contains('401')) _dropDrive();
       }
     }
     _save();
@@ -1364,7 +1396,7 @@ class LiveRepository extends DocumentRepository {
 
   Future<String?> disconnectCloud() async {
     if (_busy != null) return 'Wait for the current operation to finish.';
-    _token = null;
+    _dropDrive();
     notifyListeners();
     return 'Sync stopped. Existing Drive copies and Google permissions are unchanged.';
   }
@@ -1379,6 +1411,7 @@ class LiveRepository extends DocumentRepository {
       final token = await bridge.driveSignIn();
       if (scope != _prefix || !allowDrops) return 'Workspace changed. Please reconnect.';
       _token = token;
+      _rememberDrive(token);
     } catch (e) {
       return 'Google sign-in হয়নি ($e)।';
     }
@@ -1442,7 +1475,7 @@ class LiveRepository extends DocumentRepository {
       );
     } catch (e) {
       d.cloudError = '$e';
-      if ('$e'.contains('401')) _token = null;
+      if ('$e'.contains('401')) _dropDrive();
     }
     _save();
     if (notify) notifyListeners();

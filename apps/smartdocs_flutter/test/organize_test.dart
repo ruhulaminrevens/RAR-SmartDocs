@@ -87,4 +87,27 @@ void main() {
     expect(bridge.previews, ['Passport - John.pdf']);
     expect(bridge.downloads, isEmpty);
   });
+
+  test('Google Drive stays connected after a reload until the token runs out', () async {
+    bridge.driveClientId = 'test';
+    await repo.connectCloud();
+    expect(repo.storage().connected, isTrue);
+    var clock = now.add(const Duration(minutes: 30));
+    final reloaded = LiveRepository(bridge, clock: () => clock);
+    expect(reloaded.storage().connected, isTrue);
+    clock = now.add(const Duration(hours: 2));
+    expect(LiveRepository(bridge, clock: () => clock).storage().connected, isFalse);
+    await reloaded.disconnectCloud();
+    expect(LiveRepository(bridge, clock: () => now).storage().connected, isFalse);
+  });
+
+  test('OneDrive also stays connected after a reload and is forgotten on Disconnect', () async {
+    await repo.connectOneDrive();
+    expect(repo.oneDriveConnected, isTrue);
+    final reloaded = LiveRepository(bridge, clock: () => now.add(const Duration(minutes: 20)));
+    expect(reloaded.oneDriveConnected, isTrue);
+    expect(LiveRepository(bridge, clock: () => now.add(const Duration(hours: 3))).oneDriveConnected, isFalse);
+    await reloaded.disconnectOneDrive();
+    expect(LiveRepository(bridge, clock: () => now).oneDriveConnected, isFalse);
+  });
 }

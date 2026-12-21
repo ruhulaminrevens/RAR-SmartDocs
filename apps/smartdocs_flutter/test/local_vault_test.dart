@@ -560,10 +560,12 @@ void main() {
       expect(multi.dropboxAccountLabel, 'office@example.test');
       expect(multi.storage().inDropbox, 1);
 
-      // Verify credentials are NEVER persisted in bridge.settings (only URL + username hint)
-      final allSettingsValues = bridge.settings.values.join(' ');
-      expect(allSettingsValues, isNot(contains('super-secret-app-password')));
-      expect(allSettingsValues, isNot(contains('sl.super_secret_dropbox_token_12345')));
+      // The owner asked for connections to survive a reload: they are kept
+      // per vault on this device until Disconnect.
+      final reloaded = LiveRepository(bridge, clock: () => now, webDavClient: WebDavClient(httpClient: davMock), dropboxClient: DropboxClient(httpClient: dbxMock));
+      expect(reloaded.webDavConnected, isTrue);
+      expect(reloaded.dropboxConnected, isTrue);
+      expect(reloaded.dropboxAccountLabel, 'office@example.test');
       expect(multi.webDavSavedUrl, 'https://nas.example.test/remote.php/dav/files/admin/');
       expect(multi.webDavSavedUser, 'admin');
 
@@ -579,6 +581,13 @@ void main() {
       await multi.disconnectDropbox();
       expect(multi.webDavConnected, isFalse);
       expect(multi.dropboxConnected, isFalse);
+      // …and wipes the saved secrets from this device.
+      final allSettingsValues = bridge.settings.values.join(' ');
+      expect(allSettingsValues, isNot(contains('super-secret-app-password')));
+      expect(allSettingsValues, isNot(contains('sl.super_secret_dropbox_token_12345')));
+      final fresh = LiveRepository(bridge, clock: () => now);
+      expect(fresh.webDavConnected, isFalse);
+      expect(fresh.dropboxConnected, isFalse);
     });
   });
 

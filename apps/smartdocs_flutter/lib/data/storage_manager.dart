@@ -134,6 +134,7 @@ extension MultiCloudStorage on LiveRepository {
       final token = await bridge.oneDriveSignIn();
       if (scope != _prefix || !allowDrops) return 'Workspace changed. Please reconnect.';
       _oneDriveToken = token;
+      _keepCloud('onedrive', {'token': token, 'until': _clock().add(const Duration(minutes: 55)).toIso8601String()});
     } catch (e) {
       return 'OneDrive sign-in হয়নি ($e)।';
     }
@@ -144,6 +145,7 @@ extension MultiCloudStorage on LiveRepository {
   Future<String?> disconnectOneDrive() async {
     if (_busy != null) return 'Wait for the current operation to finish.';
     _oneDriveToken = null;
+    _forgetCloud('onedrive');
     _changed();
     return 'OneDrive sync stopped. Existing OneDrive copies and permissions are unchanged.';
   }
@@ -201,7 +203,10 @@ extension MultiCloudStorage on LiveRepository {
       );
     } catch (e) {
       d.oneDriveError = '$e';
-      if ('$e'.contains('401')) _oneDriveToken = null;
+      if ('$e'.contains('401')) {
+        _oneDriveToken = null;
+        _forgetCloud('onedrive');
+      }
     }
     _save();
     if (notify) _changed();
@@ -228,9 +233,10 @@ extension MultiCloudStorage on LiveRepository {
     try {
       await webDavClient.verify(session);
       _webDavSession = session;
-      // Save only non-secret URL & username hints; password stays in session memory only.
       bridge.writeSetting('${_prefix}webdav.url', uri.toString());
       bridge.writeSetting('${_prefix}webdav.user', session.username);
+      // Kept on this device so a reload does not disconnect; Disconnect wipes it.
+      _keepCloud('webdav', {'url': uri.toString(), 'user': session.username, 'password': password});
     } catch (e) {
       return 'WebDAV / Nextcloud connect হয়নি ($e)। Server CORS ও App Password দেখুন।';
     } finally {
@@ -243,8 +249,9 @@ extension MultiCloudStorage on LiveRepository {
   Future<String?> disconnectWebDav() async {
     if (_busy != null) return 'Wait for the current operation to finish.';
     _webDavSession = null;
+    _forgetCloud('webdav');
     _changed();
-    return 'WebDAV / Nextcloud disconnected. Password cleared from memory; server files unchanged.';
+    return 'WebDAV / Nextcloud disconnected. Saved password removed from this device; server files unchanged.';
   }
 
   Future<String?> syncToWebDav() async {
@@ -301,7 +308,10 @@ extension MultiCloudStorage on LiveRepository {
       );
     } catch (e) {
       d.webDavError = '$e';
-      if ('$e'.contains('401')) _webDavSession = null;
+      if ('$e'.contains('401')) {
+        _webDavSession = null;
+        _forgetCloud('webdav');
+      }
     }
     _save();
     if (notify) _changed();
@@ -319,6 +329,7 @@ extension MultiCloudStorage on LiveRepository {
       final label = await dropboxClient.verifyToken(clean);
       _dropboxToken = clean;
       _dropboxAccount = label;
+      _keepCloud('dropbox', {'token': clean, 'account': label});
     } catch (e) {
       return 'Dropbox connect হয়নি ($e)।';
     } finally {
@@ -332,6 +343,7 @@ extension MultiCloudStorage on LiveRepository {
     if (_busy != null) return 'Wait for the current operation to finish.';
     _dropboxToken = null;
     _dropboxAccount = null;
+    _forgetCloud('dropbox');
     _changed();
     return 'Dropbox disconnected. Token cleared from memory; Dropbox files unchanged.';
   }
@@ -393,6 +405,7 @@ extension MultiCloudStorage on LiveRepository {
       if ('$e'.contains('401')) {
         _dropboxToken = null;
         _dropboxAccount = null;
+        _forgetCloud('dropbox');
       }
     }
     _save();
@@ -468,5 +481,51 @@ extension MultiCloudStorage on LiveRepository {
     }
     bridge.openLink(d.oneDriveLink!);
     return null;
+  }
+
+  // ---- Keeping connections across reloads and app updates ----------------
+  // Each vault keeps its own cloud sessions on this device. Tokens that run
+  // out are kept only until their end; Disconnect removes them at once.
+
+  String _cloudKey(String provider) => '${_prefix}$provider.session.v1';
+
+  void _keepCloud(String provider, Map<String, String> session) =>
+      bridge.writeSetting(_cloudKey(provider), jsonEncode(session));
+
+  void _forgetCloud(String provider) => bridge.writeSetting(_cloudKey(provider), '{}');
+
+  Map<String, dynamic>? _readCloud(String provider) {
+    try {
+      final raw = bridge.readSetting(_cloudKey(provider));
+      if (raw == null) return null;
+      final m = jsonDecode(raw) as Map<String, dynamic>;
+      final until = DateTime.tryParse((m['until'] as String?) ?? '');
+      if (until != null && !until.isAfter(_clock())) return null;
+      return m.isEmpty ? null : m;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _restoreClouds() {
+    final od = _readCloud('onedrive');
+    if (_oneDriveToken == null && od?['token'] is String) _oneDriveToken = od!['token'] as String;
+    final db = _readCloud('dropbox');
+    if (_dropboxToken == null && db?['token'] is String) {
+      _dropboxToken = db!['token'] as String;
+      _dropboxAccount = db['account'] as String?;
+    }
+    final dav = _readCloud('webdav');
+    if (_webDavSession == null && dav?['url'] is String) {
+      try {
+        _webDavSession = WebDavSession(
+          baseUrl: Uri.parse(dav!['url'] as String),
+          username: (dav['user'] as String?) ?? '',
+          password: (dav['password'] as String?) ?? '',
+        );
+      } catch (_) {
+        _forgetCloud('webdav');
+      }
+    }
   }
 }

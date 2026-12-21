@@ -886,7 +886,7 @@ class _SetupScreenState extends State<SetupScreen> {
               'WebDAV / Nextcloud (Self-hosted / Office NAS)',
               s.webDavConnected
                   ? 'যুক্ত। ${s.inWebDav}টা file WebDAV-এ SHA-256 যাচাই করা, ${s.waitingForWebDav}টা বাকি (RAR SmartDocs/${repo.workspace.name})।'
-                  : 'নিজস্ব অফিস সার্ভার, NAS বা Nextcloud-এ HTTPS দিয়ে category অনুযায়ী নথি সংরক্ষণ ও SHA-256 readback যাচাই করুন। Password save করা হয় না।',
+                  : 'নিজস্ব অফিস সার্ভার, NAS বা Nextcloud-এ HTTPS দিয়ে category অনুযায়ী নথি সংরক্ষণ ও SHA-256 readback যাচাই করুন। Reload-এর পরও connect থাকে; Disconnect চাপলে এই device থেকে password মুছে যায়।',
               action: Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -919,7 +919,7 @@ class _SetupScreenState extends State<SetupScreen> {
               'Dropbox (Alternative Cloud)',
               s.dropboxConnected
                   ? 'যুক্ত (${repo.dropboxAccountLabel})। ${s.inDropbox}টা file Dropbox-এ content_hash যাচাই করা, ${s.waitingForDropbox}টা বাকি (/RAR SmartDocs/${repo.workspace.name})।'
-                  : 'Dropbox-এ category ও year অনুযায়ী folder করে নথি sync করুন। প্রতিটি file Dropbox content_hash দিয়ে যাচাই হয়; token শুধু এই session-এ থাকে।',
+                  : 'Dropbox-এ category ও year অনুযায়ী folder করে নথি sync করুন। প্রতিটি file Dropbox content_hash দিয়ে যাচাই হয়। Reload-এর পরও connect থাকে; Disconnect চাপলে token মুছে যায়।',
               action: Wrap(
                 spacing: 8,
                 runSpacing: 8,

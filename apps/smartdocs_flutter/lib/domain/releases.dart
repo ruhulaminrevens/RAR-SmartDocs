@@ -15,9 +15,17 @@ class ReleaseNote {
   final List<String> highlights;
 }
 
-const currentAppVersion = '0.3.9';
+const currentAppVersion = '0.3.10';
 
 const releaseNotes = <ReleaseNote>[
+  ReleaseNote(
+    version: '0.3.10',
+    date: '2026-12-21',
+    highlights: [
+      'Cloud connections survive a reload or an app update: Google Drive and OneDrive stay connected until Google or Microsoft ends the session (about an hour), and WebDAV and Dropbox until you press Disconnect, which also removes the saved login from this device.',
+      'More breathing room in the Choose documents filters: search, chips and select buttons no longer touch.',
+    ],
+  ),
   ReleaseNote(
     version: '0.3.9',
     date: '2026-12-21',
