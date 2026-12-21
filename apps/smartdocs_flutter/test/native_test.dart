@@ -1,10 +1,13 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartdocs/native_main.dart' as native;
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('native persistence, conflicts and read-only folder discovery', () async {
     final dir = await Directory.systemTemp.createTemp('vault');
     addTearDown(() => dir.delete(recursive: true));
@@ -50,5 +53,50 @@ void main() {
     expect(batch.map((f) => f.path).toSet(), {'a.PDF', 'WhatsApp Images/IMG-001.jpg'});
     expect(batch.every((f) => !f.path.contains(dir.path)), isTrue);
     expect(await pdf.readAsBytes(), [42]);
+  });
+
+  test('Android SAF folder scanner streams files lazily via MethodChannel and clears tree on dispose', () async {
+    final dir = await Directory.systemTemp.createTemp('android_saf');
+    addTearDown(() => dir.delete(recursive: true));
+
+    const testChannel = MethodChannel('com.freebangla.smartdocs/saf_test');
+    final clearedTokens = <String>[];
+    var cancelTree = false;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(testChannel, (call) async {
+      if (call.method == 'pickTree') {
+        if (cancelTree) return null;
+        return {
+          'token': 'saf_1',
+          'files': [
+            {'index': 0, 'name': 'Trade_License_2026.pdf', 'path': 'Business/Trade_License_2026.pdf', 'mime': 'application/pdf', 'size': 4},
+            {'index': 1, 'name': 'NID.jpg', 'path': 'NID.jpg', 'mime': 'image/jpeg', 'size': 3},
+          ],
+        };
+      }
+      if (call.method == 'readTreeFile') {
+        final args = call.arguments as Map;
+        expect(args['token'], 'saf_1');
+        return args['index'] == 0 ? Uint8List.fromList([1, 2, 3, 4]) : Uint8List.fromList([9, 8, 7]);
+      }
+      if (call.method == 'clearTree') {
+        clearedTokens.add((call.arguments as Map)['token'] as String);
+        return null;
+      }
+      return null;
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(testChannel, null));
+
+    final vault = native.NativeVault(dir, safChannel: testChannel, isAndroidOverride: true);
+    final batch = await vault.pickBatch(folder: true);
+    expect(batch, isNotNull);
+    expect(batch!.files.map((f) => f.path).toList(), ['Business/Trade_License_2026.pdf', 'NID.jpg']);
+    expect(await batch.readBytes(0), Uint8List.fromList([1, 2, 3, 4]));
+    expect(await batch.readBytes(1), Uint8List.fromList([9, 8, 7]));
+    batch.dispose();
+    await Future<void>.delayed(Duration.zero);
+    expect(clearedTokens, ['saf_1']);
+
+    cancelTree = true;
+    expect(await vault.pickBatch(folder: true), isNull);
   });
 }

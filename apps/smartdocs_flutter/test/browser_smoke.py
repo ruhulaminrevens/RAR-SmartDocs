@@ -122,6 +122,34 @@ def check(width):
         assert script("return window.streamCheck") == [['Trade_License_2026.pdf', 'random_photo.jpg'], True, True, True], script("return window.streamCheck")
         print("PASS Smart Folder Importer v2 filters, duplicate hint, streaming reader & tiny-icon OCR skip", width, flush=True)
 
+        # Mobile web browser fallback for Scan a folder: falls back to multi-select Gallery/File Manager picker + inline note.
+        script("""
+          window.mobileFallbackCheck = null;
+          window.smartdocsForceMobilePicker = true;
+          const click = HTMLInputElement.prototype.click;
+          HTMLInputElement.prototype.click = function() { window.mobileInput = this; };
+          try {
+            window.smartdocsPickStream(true).then(raw => window.mobileMeta = JSON.parse(raw));
+          } finally { HTMLInputElement.prototype.click = click; }
+          const p = window.mobileInput;
+          const inputOk = !p.webkitdirectory && p.multiple && p.accept.includes('application/pdf');
+          const data = new DataTransfer();
+          data.items.add(new File(['%PDF-phone'], 'Phone_NID.pdf', {type:'application/pdf'}));
+          p.files = data.files;
+          p.dispatchEvent(new Event('change'));
+          window.mobileInputOk = inputOk;
+        """)
+        wait_for(lambda: script("return !!document.querySelector('.sd-import [data-mobile-note]')"))
+        assert script("const d=document.querySelector('.sd-import');return d.open && d.scrollWidth<=d.clientWidth && d.offsetWidth<=innerWidth")
+        script("""
+          document.querySelector('[data-import]').click();
+          delete window.smartdocsForceMobilePicker;
+        """)
+        wait_for(lambda: script("return !!window.mobileMeta"))
+        assert script("return [window.mobileInputOk, window.mobileMeta.files.map(f => f.name)]") == [True, ['Phone_NID.pdf']]
+        script("window.smartdocsClearStaged(window.mobileMeta.token);")
+        print("PASS mobile browser Scan a folder multi-select fallback", width, flush=True)
+
         # Camera scan: a picked photo, turned once, becomes one JPEG page.
         script("""
           window.scanned = null;
