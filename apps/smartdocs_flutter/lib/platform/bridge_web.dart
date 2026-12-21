@@ -94,6 +94,15 @@ external JSPromise<JSUint8Array> _encrypt(JSUint8Array bytes, JSString passphras
 @JS('smartdocsDecrypt')
 external JSPromise<JSUint8Array> _decrypt(JSUint8Array bytes, JSString passphrase);
 
+@JS('smartdocsOnUpdate')
+external void _onUpdate(JSFunction callback);
+
+@JS('smartdocsCheckUpdate')
+external JSPromise<JSString> _checkUpdate();
+
+@JS('smartdocsClearCacheAndReload')
+external JSPromise<JSAny?> _clearCacheAndReload();
+
 extension type _Record(JSObject _) implements JSObject {
   external JSString get name;
   external JSString get path;
@@ -126,7 +135,12 @@ class WebBridge implements PlatformBridge {
     _onDrop(((JSArray<_Record> records) {
       _drops.add(records.toDart.map(_toPicked).toList());
     }).toJS);
+    _onUpdate(((JSString version) {
+      _updates.add(version.toDart);
+    }).toJS);
   }
+
+  final _updates = StreamController<String>.broadcast();
 
   final _sessionChanges = StreamController<void>.broadcast();
   @override
@@ -317,4 +331,18 @@ class WebBridge implements PlatformBridge {
   @override
   Future<Uint8List> decryptBackup(Uint8List ciphertext, String passphrase) async =>
       (await _decrypt(ciphertext.toJS, passphrase.toJS).toDart).toDart;
+
+  @override
+  Stream<String> get updates => _updates.stream;
+
+  @override
+  Future<String?> checkForUpdate() async {
+    final v = (await _checkUpdate().toDart).toDart.trim();
+    return v.isEmpty ? null : v;
+  }
+
+  @override
+  Future<void> clearCacheAndReload() async {
+    await _clearCacheAndReload().toDart;
+  }
 }

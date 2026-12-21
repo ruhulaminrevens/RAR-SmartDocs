@@ -3,7 +3,7 @@ import 'dart:ui' show Size, Offset;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart' show Material, SnackBar, TextField, ValueKey;
+import 'package:flutter/material.dart' show Material, SizedBox, SnackBar, TextField, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartdocs/app.dart';
 import 'package:smartdocs/ui/widgets/smart_folders.dart';
@@ -467,6 +467,50 @@ void main() {
     final surface = find.descendant(of: snack, matching: find.byType(Material)).first;
     final box = tester.getSize(surface);
     expect(box.width, lessThanOrEqualTo(480));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('live update shows compact Update & reload popup and reload opens What\'s new once', (tester) async {
+    tester.view.physicalSize = const Size(1440, 920);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final bridge = MemoryBridge();
+    await tester.pumpWidget(SmartDocsApp(bridge: bridge));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    // Fresh empty visit does not interrupt with What's new modal.
+    expect(find.text("What's new"), findsNothing);
+    expect(find.text('Update & reload'), findsNothing);
+
+    // Simulated new release deployed -> bottom compact Update & reload popup appears.
+    bridge.emitUpdate('0.3.6');
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('New update ready v0.3.6'), findsOneWidget);
+    expect(find.text('Update & reload'), findsOneWidget);
+
+    // Clicking Update & reload clears cache & marks whats_new.pending for next load.
+    await tester.tap(find.text('Update & reload'));
+    await tester.pump();
+    expect(bridge.cacheClearedAndReloaded, isTrue);
+    expect(bridge.readSetting('whats_new.pending'), '1');
+
+    // Simulated reload on the same bridge -> What's new dialog opens once with CURRENT badge.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(SmartDocsApp(bridge: bridge));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text("What's new"), findsOneWidget);
+    expect(find.text('CURRENT'), findsOneWidget);
+
+    // Close modal and reload again -> What's new must NOT show a second time.
+    await tester.tap(find.text('Close'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text("What's new"), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(SmartDocsApp(bridge: bridge));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text("What's new"), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

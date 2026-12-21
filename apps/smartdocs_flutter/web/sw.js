@@ -29,6 +29,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (req.method !== 'GET' || req.headers.has('range')) return;
+  if (url.pathname.endsWith('/version.json')) {
+    event.respondWith(fetch(req, { cache: 'no-store' }));
+    return;
+  }
   event.respondWith(networkFirst(req));
 });
 

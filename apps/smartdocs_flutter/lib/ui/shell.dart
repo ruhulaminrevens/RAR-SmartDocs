@@ -7,11 +7,13 @@ import 'widgets/common.dart';
 import 'widgets/document_search.dart';
 import 'widgets/motion.dart';
 import 'widgets/smart_folders.dart';
+import 'widgets/whats_new.dart';
 
 import '../cloud/cloud_account.dart';
 import '../data/local_vault.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
+import '../domain/releases.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
 import 'screens/command_center.dart';
@@ -63,6 +65,9 @@ class _AppShellState extends State<AppShell> {
   late bool _demoMode = widget.startInDemo && !_signedIn;
   String? _actor;
   late final StreamSubscription<void> _sessions;
+  late final StreamSubscription<String> _updates;
+  String? _pendingUpdateVersion;
+  bool _updateDismissed = false;
   String _settingsTab = 'Profile';
 
   void _accountChanged() {
@@ -131,6 +136,22 @@ class _AppShellState extends State<AppShell> {
 
   DocumentRepository get _repo => _demoMode ? widget.demo : widget.live;
 
+  void _maybeShowWhatsNew() {
+    if (!mounted) return;
+    final b = widget.live.bridge;
+    final pending = b.readSetting('whats_new.pending') == '1';
+    final seen = b.readSetting('whats_new.seen');
+    final upgraded = seen != null && seen != currentAppVersion;
+    final existingBeforeTracking = seen == null && !widget.live.isEmpty;
+    if (pending || upgraded || existingBeforeTracking) {
+      b.writeSetting('whats_new.seen', currentAppVersion);
+      if (pending) b.writeSetting('whats_new.pending', '');
+      unawaited(showWhatsNewDialog(context, highlightVersion: currentAppVersion));
+    } else if (seen == null) {
+      b.writeSetting('whats_new.seen', currentAppVersion);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -138,20 +159,30 @@ class _AppShellState extends State<AppShell> {
     widget.live.activateAccount(_actor);
     widget.live.allowDrops = !_demoMode;
     _sessions = widget.live.bridge.sessionChanges.listen((_) => widget.cloud.readBrowserSession());
+    _updates = widget.live.bridge.updates.listen((version) {
+      if (!mounted) return;
+      setState(() {
+        _pendingUpdateVersion = version;
+        _updateDismissed = false;
+      });
+    });
     widget.cloud.addListener(_accountChanged);
     widget.live.addListener(_accountChanged);
     widget.live.notice.addListener(_onNotice);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final m = await widget.cloud.start();
-      if (m == null) return;
-      _toast(m);
-      if (mounted && widget.cloud.hasPendingInvite) setState(() => _section = AppSection.members);
+      if (m != null) {
+        _toast(m);
+        if (mounted && widget.cloud.hasPendingInvite) setState(() => _section = AppSection.members);
+      }
+      _maybeShowWhatsNew();
     });
   }
 
   @override
   void dispose() {
     _sessions.cancel();
+    _updates.cancel();
     widget.cloud.removeListener(_accountChanged);
     widget.live.removeListener(_accountChanged);
     widget.live.notice.removeListener(_onNotice);
@@ -279,50 +310,68 @@ class _AppShellState extends State<AppShell> {
         drawer: wide ? null : Drawer(backgroundColor: Palette.of(context).panel, child: SafeArea(child: sidebar)),
         body: AuroraBackdrop(child: Material(type: MaterialType.transparency,
           child: SafeArea(
-            child: Column(
+            child: Stack(
               children: [
-                _TopBar(
-                  repository: repo,
-                  demo: _demoMode,
-                  onDemo: _setDemo,
-                  compact: constraints.maxWidth < 760,
-                  full: constraints.maxWidth >= 1280,
-                  onMenu: wide ? null : () => _scaffoldKey.currentState?.openDrawer(),
-                  live: widget.live,
-                  cloud: widget.cloud,
-                  onAction: _accountMenu,
-                  onWorkspace: () => _settings('Workspace'),
-                  onSearch: _search,
-                ),
-                if (repo.busyMessage != null)
-                  _BusyBar(
-                    message: repo.busyMessage!,
-                    progress: repo.busyProgress,
-                    onCancel: repo.canCancelBusy ? repo.cancelBusy : null,
-                  ),
-                Expanded(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (wide) SizedBox(width: 232, child: sidebar),
-                      Expanded(
-                        child: AnimatedSwitcher(
-                          duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 420),
-                          switchInCurve: kGlide,
-                          transitionBuilder: sectionTransition,
-                          // The old screen leaves at once; only the new one glides in,
-                          // so two screens never overlap or share taps.
-                          layoutBuilder: (current, previous) => current ?? const SizedBox.shrink(),
-                          child: _content(),
-                        ),
+                Column(
+                  children: [
+                    _TopBar(
+                      repository: repo,
+                      demo: _demoMode,
+                      onDemo: _setDemo,
+                      compact: constraints.maxWidth < 760,
+                      full: constraints.maxWidth >= 1280,
+                      onMenu: wide ? null : () => _scaffoldKey.currentState?.openDrawer(),
+                      live: widget.live,
+                      cloud: widget.cloud,
+                      onAction: _accountMenu,
+                      onWorkspace: () => _settings('Workspace'),
+                      onSearch: _search,
+                    ),
+                    if (repo.busyMessage != null)
+                      _BusyBar(
+                        message: repo.busyMessage!,
+                        progress: repo.busyProgress,
+                        onCancel: repo.canCancelBusy ? repo.cancelBusy : null,
                       ),
-                    ],
-                  ),
+                    Expanded(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (wide) SizedBox(width: 232, child: sidebar),
+                          Expanded(
+                            child: AnimatedSwitcher(
+                              duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 420),
+                              switchInCurve: kGlide,
+                              transitionBuilder: sectionTransition,
+                              // The old screen leaves at once; only the new one glides in,
+                              // so two screens never overlap or share taps.
+                              layoutBuilder: (current, previous) => current ?? const SizedBox.shrink(),
+                              child: _content(),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (constraints.maxWidth < 760 && constraints.maxHeight > 450 &&
+                        MediaQuery.viewInsetsOf(context).bottom == 0)
+                      _Dock(section: _section, select: _go, reviewCount: repo.waitingCount,
+                        menu: () => _scaffoldKey.currentState?.openDrawer()),
+                  ],
                 ),
-                if (constraints.maxWidth < 760 && constraints.maxHeight > 450 &&
-                    MediaQuery.viewInsetsOf(context).bottom == 0)
-                  _Dock(section: _section, select: _go, reviewCount: repo.waitingCount,
-                    menu: () => _scaffoldKey.currentState?.openDrawer()),
+                if (_pendingUpdateVersion != null && !_updateDismissed)
+                  Positioned(
+                    right: constraints.maxWidth < 760 ? 12 : 20,
+                    left: constraints.maxWidth < 760 ? 12 : null,
+                    bottom: constraints.maxWidth < 760 ? 74 : 20,
+                    child: Align(
+                      alignment: constraints.maxWidth < 760 ? Alignment.bottomCenter : Alignment.bottomRight,
+                      child: UpdateAvailableBanner(
+                        version: _pendingUpdateVersion!,
+                        onReload: () => unawaited(widget.live.bridge.clearCacheAndReload()),
+                        onDismiss: () => setState(() => _updateDismissed = true),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),

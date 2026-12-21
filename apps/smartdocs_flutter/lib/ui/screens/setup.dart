@@ -5,10 +5,12 @@ import '../../cloud/cloud_account.dart';
 import '../../data/local_vault.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
+import '../../domain/releases.dart';
 import '../../platform/bridge.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../widgets/common.dart';
+import '../widgets/whats_new.dart';
 
 /// Where files come from, where they are kept, and the workspace itself.
 class SetupScreen extends StatefulWidget {
@@ -1162,7 +1164,47 @@ class _SetupScreenState extends State<SetupScreen> {
             )))),
         ]),
       if (_tab == 'App' && repo is LiveRepository)
-        section('RAR SmartDocs · Web 0.3.0 Preview', [
+        section('RAR SmartDocs · v$currentAppVersion', [
+          line(
+            Icons.system_update_alt_rounded,
+            'App updates & cache',
+            'নতুন ভার্সন deploy হলে নিচে Update & reload popup আসবে। Clear cache & reload করলে শুধু app cache মুছে নতুন ভার্সন লোড হবে — আপনার vault-এর ফাইল ও settings নিরাপদ থাকবে।',
+            action: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                SecondaryButton(
+                  label: 'Check for update',
+                  icon: Icons.refresh_rounded,
+                  onPressed: busy
+                      ? null
+                      : () => widget.run(() async {
+                            final next = await repo.bridge.checkForUpdate();
+                            if (next != null && next.isNotEmpty) {
+                              return 'নতুন update (v$next) পাওয়া গেছে — নিচের Update & reload বাটনে চাপ দিন।';
+                            }
+                            return 'আপনি সর্বশেষ সংস্করণে (v$currentAppVersion) আছেন।';
+                          }),
+                ),
+                SecondaryButton(
+                  label: "What's new",
+                  icon: Icons.auto_awesome_outlined,
+                  onPressed: () => showWhatsNewDialog(context, highlightVersion: currentAppVersion),
+                ),
+                OutlinedButton.icon(
+                  icon: Icon(Icons.cleaning_services_outlined, size: 18, color: Palette.of(context).red),
+                  label: Text('Clear cache & reload', style: TextStyle(color: Palette.of(context).red)),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: Palette.of(context).red.withAlpha(110)),
+                    minimumSize: const Size(0, 44),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onPressed: busy ? null : () => repo.bridge.clearCacheAndReload(),
+                ),
+              ],
+            ),
+          ),
+          const Divider(),
           line(Icons.install_desktop, 'Install SmartDocs',
             'Browser app · Chrome / Edge menu → Install app. iPhone or iPad → Share → Add to Home Screen.',
             action: PrimaryButton(label:'Install app', onPressed: () => widget.run(repo.bridge.installApp))),

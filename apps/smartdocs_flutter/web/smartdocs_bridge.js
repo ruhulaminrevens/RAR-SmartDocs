@@ -19,6 +19,112 @@
     await prompt.prompt();
     return (await prompt.userChoice).outcome === 'accepted' ? 'Installation requested' : 'Install cancelled';
   };
+
+  // ---- Live release update check + safe Clear Cache & Reload --------------
+  let loadedVersion = null;
+  let loadedBuild = null;
+  let updateCallback = null;
+  let updateNotified = false;
+  let lastUpdateCheckAt = 0;
+
+  async function fetchLiveVersion() {
+    try {
+      const res = await fetch(base('version.json?t=' + Date.now()), { cache: 'no-store' });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (!data || typeof data !== 'object') return null;
+      return {
+        version: String(data.version || '').trim(),
+        build: String(data.build || '').trim(),
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function emitUpdate(version) {
+    if (updateNotified) return;
+    updateNotified = true;
+    if (typeof updateCallback === 'function') {
+      try { updateCallback(version || ''); } catch (_) {}
+    }
+  }
+
+  window.smartdocsCheckUpdate = async function () {
+    lastUpdateCheckAt = Date.now();
+    try {
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg) await reg.update().catch(() => {});
+      }
+    } catch (_) {}
+    const info = await fetchLiveVersion();
+    if (!info) return '';
+    if (loadedBuild === null) {
+      loadedBuild = info.build;
+      loadedVersion = info.version;
+      return '';
+    }
+    const buildChanged = Boolean(info.build && loadedBuild && info.build !== loadedBuild);
+    const versionChanged = Boolean(info.version && loadedVersion && info.version !== loadedVersion);
+    if (buildChanged || versionChanged) {
+      const label = info.version || info.build.slice(0, 7);
+      emitUpdate(label);
+      return label;
+    }
+    return '';
+  };
+
+  window.smartdocsOnUpdate = function (callback) {
+    updateCallback = callback;
+    // Capture baseline build once on startup without false-triggering.
+    fetchLiveVersion().then((info) => {
+      if (info && loadedBuild === null) {
+        loadedBuild = info.build;
+        loadedVersion = info.version;
+      }
+    }).catch(() => {});
+
+    // Check gently every 3 minutes and whenever the user returns to the tab.
+    setInterval(() => { window.smartdocsCheckUpdate(); }, 3 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastUpdateCheckAt > 60 * 1000) {
+        window.smartdocsCheckUpdate();
+      }
+    });
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        window.smartdocsCheckUpdate();
+      });
+    }
+  };
+
+  // Clears only app/SW HTTP caches (preserving IndexedDB vault originals,
+  // localStorage vault data, and pending Android share cache), marks the
+  // one-time "What's new" modal to show after reload, and reloads cleanly.
+  window.smartdocsClearCacheAndReload = async function (skipReloadForTest) {
+    try {
+      localStorage.setItem('smartdocs.whats_new.pending', '1');
+    } catch (_) {}
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        for (const k of keys) {
+          if (k === 'smartdocs-share') continue;
+          await caches.delete(k);
+        }
+      }
+    } catch (_) {}
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        for (const r of regs) await r.unregister();
+      }
+    } catch (_) {}
+    if (!skipReloadForTest) {
+      location.reload();
+    }
+  };
   window.smartdocsBackup = () => new Promise((resolve, reject) => {
     const input = document.createElement('input');
     input.type = 'file';
