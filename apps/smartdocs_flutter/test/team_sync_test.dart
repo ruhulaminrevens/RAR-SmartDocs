@@ -46,6 +46,15 @@ class FakeTeam extends ChangeNotifier implements TeamSync {
 
   final otherRows = <String, Map<String, Map<String, dynamic>>>{};
 
+  static const _restrictedCodes = {
+    'nid', 'passport', 'birth', 'marriage', 'deed', 'visa', 'identity', 'health', 'bank',
+  };
+
+  bool _canSeeRow(Map<String, dynamic> r) {
+    if (role == 'owner' || role == 'admin') return true;
+    return !_restrictedCodes.contains(r['category_code']);
+  }
+
   @override
   Future<List<Map<String, dynamic>>> searchAll({String query = '', DateTime? expiringBefore}) async {
     final all = [
@@ -55,7 +64,8 @@ class FakeTeam extends ChangeNotifier implements TeamSync {
     ];
     return [
       for (final r in all)
-        if (r['trashed_at'] == null &&
+        if (_canSeeRow(r) &&
+            r['trashed_at'] == null &&
             (expiringBefore != null
                 ? (r['expires_on'] != null && !DateTime.parse(r['expires_on'] as String).isAfter(expiringBefore))
                 : '${r['file_name']} ${r['ocr_text']}'.toLowerCase().contains(query.toLowerCase())))
@@ -73,7 +83,7 @@ class FakeTeam extends ChangeNotifier implements TeamSync {
   @override
   Future<List<Map<String, dynamic>>> pullDocuments(String workspaceId) async {
     if (offline) throw StateError('offline');
-    return [for (final r in _rows(workspaceId).values) Map.of(r)];
+    return [for (final r in _rows(workspaceId).values) if (_canSeeRow(r)) Map.of(r)];
   }
 
   @override
@@ -84,6 +94,11 @@ class FakeTeam extends ChangeNotifier implements TeamSync {
     final rows = _rows(workspaceId);
     final old = rows[sha];
     final trash = doc['trashed'] as bool?;
+    final targetCat = (doc['category_code'] as String?) ?? (old?['category_code'] as String?) ?? 'other-documents';
+    if (role != 'owner' && role != 'admin' &&
+        (_restrictedCodes.contains(targetCat) || (old != null && _restrictedCodes.contains(old['category_code'])))) {
+      throw const TeamSyncDenied();
+    }
     if (old != null && role == 'uploader' && old['added_by'] != user &&
         ((trash != null && trash != (old['trashed_at'] != null)) || old['status'] != 'waiting')) {
       throw const TeamSyncDenied();
@@ -118,6 +133,9 @@ class FakeTeam extends ChangeNotifier implements TeamSync {
   Future<void> deleteDocument(String workspaceId, String sha256) async {
     final old = server.rows[sha256];
     if (old == null) return;
+    if (_restrictedCodes.contains(old['category_code']) && role != 'owner' && role != 'admin') {
+      throw const TeamSyncDenied();
+    }
     if (!(role == 'owner' || role == 'admin' || (role == 'uploader' && old['added_by'] == user))) {
       throw const TeamSyncDenied();
     }
@@ -350,23 +368,56 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  group('sensitive document OCR privacy', () {
-    test('default policy keeps restricted category OCR local while syncing metadata', () async {
-      final a = device(FakeTeam(server, 'alice', 'owner'));
-      final b = device(FakeTeam(server, 'bob', 'viewer'));
-      (a.bridge as MemoryBridge).texts['NID_card.pdf'] = 'National ID 1990123456789 confidential';
-      await a.addPicked([file('NID_card.pdf', 'nid-bytes')]);
-      final id = a.reviewQueue().single.id;
-      await a.approve(id, categoryCode: 'nid');
-      await a.syncTeam();
+  group('sensitive document OCR privacy and role-based access', () {
+    test('default policy keeps restricted category OCR local for admin while hiding row from uploader and viewer', () async {
+      final owner = device(FakeTeam(server, 'alice', 'owner'));
+      final admin = device(FakeTeam(server, 'carol', 'admin'));
+      final uploader = device(FakeTeam(server, 'dave', 'uploader'));
+      final viewer = device(FakeTeam(server, 'bob', 'viewer'));
+      (owner.bridge as MemoryBridge).texts['NID_card.pdf'] = 'National ID 1990123456789 confidential';
+      await owner.addPicked([file('NID_card.pdf', 'nid-bytes')]);
+      final id = owner.reviewQueue().single.id;
+      await owner.approve(id, categoryCode: 'nid');
+      await owner.syncTeam();
 
       expect(server.rows[id]!['ocr_text'], '');
-      expect(a.documents().single.searchText, contains('1990123456789'));
-      expect(a.documents().single.ocrProtectedByPolicy, isTrue);
+      expect(owner.documents().single.searchText, contains('1990123456789'));
+      expect(owner.documents().single.ocrProtectedByPolicy, isTrue);
 
-      await b.syncTeam();
-      expect(b.documents().single.fileName, a.documents().single.fileName);
-      expect(b.documents().single.searchText, isNot(contains('1990123456789')));
+      await admin.syncTeam();
+      expect(admin.documents().single.fileName, owner.documents().single.fileName);
+      expect(admin.documents().single.searchText, isNot(contains('1990123456789')));
+
+      await uploader.syncTeam();
+      expect(uploader.documents(), isEmpty);
+
+      await viewer.syncTeam();
+      expect(viewer.documents(), isEmpty);
+      expect(await viewer.groupSearch('NID'), isEmpty);
+    });
+
+    test('uploader cannot file into restricted categories and demoted admin keeps local original bytes', () async {
+      final uploaderTeam = FakeTeam(server, 'dave', 'uploader');
+      final uploader = device(uploaderTeam);
+      await uploader.addPicked([file('unknown.pdf', 'u-bytes')]);
+      final revId = uploader.reviewQueue().single.id;
+      final blocked = await uploader.approve(revId, categoryCode: 'passport');
+      expect(blocked, contains('Team Owner ও Admin'));
+      expect(uploader.documents(), isEmpty);
+
+      // Admin adds NID, syncs, then is demoted to uploader: row leaves team list but local original stays intact.
+      final adminTeam = FakeTeam(server, 'carol', 'admin');
+      final admin = device(adminTeam);
+      await admin.addPicked([file('NID_card.pdf', 'carol-nid')]);
+      final nidId = admin.reviewQueue().single.id;
+      await admin.approve(nidId, categoryCode: 'nid');
+      await admin.syncTeam();
+      expect(admin.documents(), hasLength(1));
+
+      adminTeam.role = 'uploader';
+      await admin.syncTeam();
+      expect(admin.documents(), isEmpty);
+      expect((admin.bridge as MemoryBridge).originals, isNotEmpty);
     });
 
     test('per-document keep OCR local scrubs previously synced text on next sync', () async {

@@ -782,6 +782,10 @@ class LiveRepository extends DocumentRepository {
     final d = _find(id);
     if (d == null || d.decision != Decision.waiting || _busy != null) return null;
     if (!canEditVault) return viewerNote;
+    final targetCat = categoryByCode(categories, categoryCode ?? d.categoryCode);
+    if (!canAccessRestrictedInTeam && (targetCat.restricted || _cat(d).restricted)) {
+      return restrictedRoleNote;
+    }
     if (year != null && year.trim().isNotEmpty && !RegExp(r'^[0-9]{4}$').hasMatch(year.trim())) {
       return 'Use a four-digit year.';
     }
