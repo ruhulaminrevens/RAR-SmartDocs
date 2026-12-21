@@ -23,7 +23,7 @@ class SmartDocsApp extends StatefulWidget {
 
 class _SmartDocsAppState extends State<SmartDocsApp> {
   late final PlatformBridge _bridge = widget.bridge ?? createBridge();
-  late final LiveRepository _live = LiveRepository(_bridge);
+  late final LiveRepository _live = LiveRepository(_bridge)..team = _cloud;
   late final CloudAccount _cloud = CloudAccount(_bridge, config: widget.cloudConfig, transport: widget.cloudTransport);
   final DocumentRepository _demo = SampleRepository();
 

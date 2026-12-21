@@ -12,6 +12,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../data/team_sync.dart';
 import '../platform/bridge.dart';
 
 class CloudConfig {
@@ -189,7 +190,7 @@ class CloudError implements Exception {
   String toString() => message;
 }
 
-class CloudAccount extends ChangeNotifier {
+class CloudAccount extends ChangeNotifier implements TeamSync {
   CloudAccount(this._bridge, {CloudConfig config = CloudConfig.fromEnvironment, CloudTransport? transport, DateTime Function()? clock})
       : _config = config,
         _transport = transport ?? HttpCloudTransport(),
@@ -216,6 +217,10 @@ class CloudAccount extends ChangeNotifier {
   String? _lastError;
 
   List<CloudWorkspace> workspaces = const [];
+
+  /// This person's role in each workspace, by workspace id.
+  Map<String, String> myRoles = const {};
+  bool _workspacesLoaded = false;
   List<CloudMember> members = const [];
   List<CloudInvite> invites = const [];
   List<CloudEvent> events = const [];
@@ -450,6 +455,8 @@ class CloudAccount extends ChangeNotifier {
     _lastError = null;
     lastInviteEmail = null;
     workspaces = const [];
+    myRoles = const {};
+    _workspacesLoaded = false;
     members = const [];
     invites = const [];
     events = const [];
@@ -475,6 +482,15 @@ class CloudAccount extends ChangeNotifier {
     final result = await _guard(() async {
       final ws = await _rest('GET', '/rest/v1/workspaces',
           query: {'select': 'id,kind,name,seat_limit', 'status': 'eq.active', 'order': 'created_at'});
+      final mine = await _rest('GET', '/rest/v1/workspace_members', query: {
+        'select': 'workspace_id,role',
+        'user_id': 'eq.${_session!.userId}',
+        'status': 'eq.active',
+      });
+      myRoles = {
+        for (final m in (mine as List).cast<Map<String, dynamic>>()) m['workspace_id'] as String: m['role'] as String,
+      };
+      _workspacesLoaded = true;
       workspaces = [
         for (final w in (ws as List).cast<Map<String, dynamic>>())
           CloudWorkspace(
@@ -771,6 +787,65 @@ class CloudAccount extends ChangeNotifier {
   // Plumbing
   // ---------------------------------------------------------------------------
 
+  // ---- Team vault (TeamSync) ---------------------------------------------
+
+  @override
+  bool get teamSpacesKnown => state != CloudState.signedIn || _workspacesLoaded;
+
+  @override
+  List<TeamSpace> get teamSpaces => state != CloudState.signedIn
+      ? const []
+      : [
+          for (final w in workspaces)
+            TeamSpace(
+              id: w.id,
+              name: w.name,
+              kind: w.kind,
+              role: myRoles[w.id] ?? (w.id == workspace?.id ? myRole : null) ?? 'viewer',
+            ),
+        ];
+
+  @override
+  Future<List<Map<String, dynamic>>> pullDocuments(String workspaceId) async {
+    const page = 1000;
+    final out = <Map<String, dynamic>>[];
+    for (var offset = 0;; offset += page) {
+      final rows = await _rest('GET', '/rest/v1/documents', query: {
+        'select': '*',
+        'workspace_id': 'eq.$workspaceId',
+        'order': 'added_at,sha256',
+        'limit': '$page',
+        'offset': '$offset',
+      });
+      final list = (rows as List).cast<Map<String, dynamic>>();
+      out.addAll(list);
+      if (list.length < page) return out;
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> saveDocument(String workspaceId, Map<String, Object?> doc) async {
+    try {
+      final row = await _rest('POST', '/rest/v1/rpc/save_document', body: {'p_workspace_id': workspaceId, 'p_doc': doc});
+      return (row as Map).cast<String, dynamic>();
+    } on CloudError catch (e) {
+      if (e.message == _forbidden) throw const TeamSyncDenied();
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> deleteDocument(String workspaceId, String sha256) async {
+    try {
+      await _rest('POST', '/rest/v1/rpc/delete_document', body: {'p_workspace_id': workspaceId, 'p_sha256': sha256});
+    } on CloudError catch (e) {
+      if (e.message == _forbidden) throw const TeamSyncDenied();
+      rethrow;
+    }
+  }
+
+  static const _forbidden = 'এই কাজের অনুমতি আপনার role-এ নেই।';
+
   Future<String?> _guard(Future<String?> Function() body) async {
     _busy = true;
     _lastError = null;
@@ -881,7 +956,8 @@ class CloudAccount extends ChangeNotifier {
     } catch (_) {}
     return switch (message) {
       'seat_limit_reached' => 'আর জায়গা নেই। Owner সহ সর্বোচ্চ ১০ জন যুক্ত করা যায়।',
-      'forbidden' => 'এই কাজের অনুমতি আপনার role-এ নেই।',
+      'forbidden' => _forbidden,
+      'not_in_trash' => 'আগে Trash-এ সরান, তারপর মুছুন।',
       'invalid_role' => 'এই role দেওয়া যায় না।',
       'invitation_invalid' => 'Invite link আর কাজ করে না (বাতিল বা আগেই ব্যবহার হয়েছে)।',
       'invitation_expired' => 'Invite link-এর ৭ দিনের মেয়াদ শেষ। নতুন link চেয়ে নিন।',

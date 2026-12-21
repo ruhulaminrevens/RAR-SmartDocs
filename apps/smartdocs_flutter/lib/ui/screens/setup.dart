@@ -187,20 +187,24 @@ class _SetupScreenState extends State<SetupScreen> {
       Text('Active vault', style:t.bodySmall),
       const SizedBox(height: 8),
       Row(children: [
-        Icon(company ? Icons.business_outlined : Icons.person_outline, color:palette.accent,size:24),
+        Icon(active.team ? Icons.groups_outlined : company ? Icons.business_outlined : Icons.person_outline, color:palette.accent,size:24),
         const SizedBox(width:12),
         Expanded(child: Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(active.name, style:t.titleLarge),
           Text('${active.detail} · ${repo.documents().length} filed · ${repo.waitingCount} pending',style:t.bodySmall),
+          if (active.team)
+            Text(repo.teamError ?? 'Members-এর সবাই এই vault-এর একই নথির তালিকা দেখেন। File থাকে যিনি যোগ করেছেন তাঁর device আর Drive-এ।',
+                style: t.bodySmall?.copyWith(color: repo.teamError == null ? palette.dim : palette.amber)),
         ])),
-        IconButton(tooltip: 'Rename vault', onPressed:busy ? null : () => _editVault(repo),
-          icon: const Icon(Icons.edit_outlined, size:20)),
+        if (!active.team)
+          IconButton(tooltip: 'Rename vault', onPressed:busy ? null : () => _editVault(repo),
+            icon: const Icon(Icons.edit_outlined, size:20)),
       ]),
       if (others.isNotEmpty) ...[
         const Divider(height: 26),
         Text('Switch vault', style:t.bodySmall),
         for (final s in others)
-          entry(s.kind == 'company' ? Icons.business_outlined : Icons.person_outline, s.name,
+          entry(s.team ? Icons.groups_outlined : s.kind == 'company' ? Icons.business_outlined : Icons.person_outline, s.name,
             busy ? null : () => repo.switchSpace(s.id), note: s.detail),
       ],
       const Divider(height: 26),
@@ -210,7 +214,7 @@ class _SetupScreenState extends State<SetupScreen> {
         note:'নিজের বা পরিবারের জন্য বিনামূল্যে।'),
       const Divider(height: 22),
       entry(Icons.group_outlined,'Manage members', widget.onOpenMembers,
-        note:'Owner সহ ১০ জন। এই device-এর ফাইল কাউকে নিজে থেকে share করা হয় না।'),
+        note:'Owner সহ ১০ জন। যাঁদের যোগ করবেন, তাঁরা team vault-এ একই নথির তালিকা দেখবেন। এই device-এর নিজের vault কারও সাথে share হয় না।'),
     ]));
   }
 

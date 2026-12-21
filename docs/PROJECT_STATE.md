@@ -2,6 +2,10 @@
 
 Date: 2026-12-20. This is the initial documentation checkpoint, not a software release.
 
+## 21 December 2026 · team vaults
+
+[ADR 0013](adr/0013-team-vaults.md): cloud workspaces appear as team vaults; members share one document list (details and read text, not file bytes). Migration `team_documents` applied to the hosted project rar-smartdocs; advisors show only the intended RPC notices.
+
 ## 21 December 2026 · camera scan, share target, reminders, Trash
 
 [ADR 0012](adr/0012-scan-share-reminders-trash.md): camera scan to PDF, Android "Share → SmartDocs" for the installed app, offline start, expiry reminders as a calendar file, and a 30-day Trash. Native apps, OneDrive, WhatsApp Business auto-import and team-shared documents wait on owner decisions or accounts (listed in the ADR).

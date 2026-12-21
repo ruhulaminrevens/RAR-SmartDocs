@@ -21,6 +21,8 @@ class FakeCloud implements CloudTransport {
     bodies[key] = parsed;
     auth[key] = headers['Authorization'];
     final h = handlers[key];
+    // Team-vault roles: none unless a test sets them.
+    if (h == null && key == 'GET /rest/v1/workspace_members') return const CloudReply(200, '[]');
     if (h == null) return const CloudReply(404, '{"message":"not found"}');
     return h(uri, headers, parsed);
   }

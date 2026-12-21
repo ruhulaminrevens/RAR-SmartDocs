@@ -2,11 +2,18 @@ part of 'local_vault.dart';
 
 /// Browser-only directory. No implicit sharing, even when two names match.
 class VaultSpace {
-  const VaultSpace(this.id, this.name, this.kind);
+  const VaultSpace(this.id, this.name, this.kind, {this.role});
   final String id;
   final String name;
   final String kind;
+
+  /// Set for team vaults (shared through the account): this person's role.
+  final String? role;
+  bool get team => role != null;
   String get detail {
+    if (role != null) {
+      return 'Team · ${const {'owner': 'Owner', 'admin': 'Admin', 'uploader': 'Uploader', 'viewer': 'Viewer'}[role] ?? role}';
+    }
     final personal = kind == 'personal';
     final type = personal ? 'Personal' : 'Business';
     if (name.trim().toLowerCase() == type.toLowerCase()) return personal ? 'Free' : 'Local vault';
@@ -28,12 +35,26 @@ extension VaultDirectory on LiveRepository {
     _changed();
   }
 
-  List<VaultSpace> get spaces {
+  /// This device's own vaults, then the team vaults of the signed-in account.
+  List<VaultSpace> get spaces => [
+        ..._localSpaces,
+        for (final t in _team?.teamSpaces ?? const <TeamSpace>[])
+          VaultSpace('${TeamVault.teamPrefix}${t.id}', t.name, t.kind, role: t.role),
+      ];
+
+  List<VaultSpace> get _localSpaces {
     final ids = (jsonDecode(bridge.readSetting(_indexKey) ?? '["home"]') as List).cast<String>();
     return [for (final id in ids) _readSpace(id)];
   }
 
   VaultSpace _readSpace(String id) {
+    if (id.startsWith(TeamVault.teamPrefix)) {
+      final wid = id.substring(TeamVault.teamPrefix.length);
+      for (final t in _team?.teamSpaces ?? const <TeamSpace>[]) {
+        if (t.id == wid) return VaultSpace(id, t.name, t.kind, role: t.role);
+      }
+      return VaultSpace(id, 'Team vault', 'company', role: 'viewer');
+    }
     final prefix = _prefixFor(id);
     final ws = jsonDecode(bridge.readSetting('${prefix}workspace.v1') ?? '{}') as Map;
     final legacy = prefix.isEmpty && bridge.readSetting('vault.v1') != null;
@@ -61,6 +82,7 @@ extension VaultDirectory on LiveRepository {
     _decidedThisSession.clear();
     _duplicates = _duplicateBytes = 0;
     _load();
+    _afterActivate();
     _changed();
   }
 
@@ -69,7 +91,7 @@ extension VaultDirectory on LiveRepository {
     if (clean.isEmpty || clean.length > 64 || !['personal','company'].contains(kind)) {
       throw ArgumentError('Please enter a valid workspace name.');
     }
-    final all = spaces;
+    final all = _localSpaces;
     for (final w in all) {
       if (w.kind == kind && normalizeText(w.name).trim() == normalizeText(clean).trim()) return w;
     }
@@ -80,7 +102,7 @@ extension VaultDirectory on LiveRepository {
   }
 
   VaultSpace? _businessRoute(PickedFile file, String text) {
-    if (_wsKind != 'personal') return null;
+    if (_wsKind != 'personal' || isTeamSpace) return null;
     final match = classify(fileName: file.name, text: text, categories: companyCategories);
     if (!['trade-license','bin','rjsc'].contains(match.category.code)) return null;
     final source = normalizeText('${file.name} ${text.substring(0, text.length.clamp(0, 20000))}');

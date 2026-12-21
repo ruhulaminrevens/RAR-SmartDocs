@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartdocs/cloud/cloud_account.dart';
+import 'package:smartdocs/data/team_sync.dart';
 import 'package:smartdocs/platform/bridge_memory.dart';
 
 import 'support/fake_cloud.dart';
@@ -352,5 +353,40 @@ void main() {
       expect(account.mailSettings, isNull);
       expect(cloud.calls, isNot(contains('POST /rest/v1/rpc/get_mail_settings')));
     });
+  });
+
+  test('team vaults: roles per workspace, document list and saves', () async {
+    final bridge = MemoryBridge()
+      ..pageUrl = 'https://files.example.test/#access_token=AT&expires_in=3600&refresh_token=RT&token_type=bearer&type=magiclink';
+    final cloud = FakeCloud();
+    stubWorkspace(cloud);
+    cloud
+      ..on('GET /rest/v1/workspace_members', [
+        {'workspace_id': wsId, 'role': 'owner'},
+      ])
+      ..on('GET /rest/v1/documents', [
+        {'sha256': 'a' * 64, 'file_name': 'TIN.pdf', 'status': 'filed'},
+      ])
+      ..on('POST /rest/v1/rpc/save_document', {'sha256': 'b' * 64, 'status': 'waiting'});
+    final account = CloudAccount(bridge, config: config, transport: cloud, clock: now);
+    expect(account.teamSpaces, isEmpty);
+    await account.start();
+    expect(account.teamSpacesKnown, isTrue);
+    final team = account.teamSpaces.single;
+    expect([team.id, team.name, team.role, team.canEdit], [wsId, 'Example Trading', 'owner', true]);
+
+    final rows = await account.pullDocuments(wsId);
+    expect(rows.single['file_name'], 'TIN.pdf');
+    expect(cloud.auth['GET /rest/v1/documents'], 'Bearer AT');
+
+    final saved = await account.saveDocument(wsId, {'sha256': 'b' * 64});
+    expect(saved['status'], 'waiting');
+    expect((cloud.bodies['POST /rest/v1/rpc/save_document'] as Map)['p_workspace_id'], wsId);
+
+    cloud.on('POST /rest/v1/rpc/save_document', {'message': 'forbidden'}, status: 403);
+    await expectLater(account.saveDocument(wsId, {'sha256': 'b' * 64}), throwsA(isA<TeamSyncDenied>()));
+
+    await account.signOut();
+    expect(account.teamSpaces, isEmpty);
   });
 }

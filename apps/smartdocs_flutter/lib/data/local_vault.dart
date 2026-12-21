@@ -18,9 +18,11 @@ import '../domain/scan_pdf.dart';
 import '../platform/bridge.dart';
 import 'models.dart';
 import 'repository.dart';
+import 'team_sync.dart';
 
 part 'spaces.dart';
 part 'backup.dart';
+part 'team.dart';
 
 class LocalDoc {
   LocalDoc({
@@ -44,6 +46,8 @@ class LocalDoc {
     this.cloudVerified = false,
     this.cloudError,
     this.trashedAt,
+    this.local = true,
+    this.syncHash,
     List<Map<String, String>>? history,
   }) : history = history ?? [];
 
@@ -67,6 +71,14 @@ class LocalDoc {
   bool cloudVerified;
   String? cloudError;
   DateTime? trashedAt;
+
+  /// The file's bytes are kept on this device. False for documents a team
+  /// member added on another device.
+  bool local;
+
+  /// Team vault: fingerprint of the details last agreed with the server, or
+  /// null when this document was never synced.
+  String? syncHash;
   final List<Map<String, String>> history;
 
   void log(String title, String detail, DateTime when) =>
@@ -93,6 +105,8 @@ class LocalDoc {
         'cloudVerified': cloudVerified,
         'cloudError': cloudError,
         if (trashedAt != null) 'trashedAt': trashedAt!.toIso8601String(),
+        if (!local) 'local': false,
+        if (syncHash != null) 'syncHash': syncHash,
         'history': history,
       };
 
@@ -117,6 +131,8 @@ class LocalDoc {
         cloudVerified: (j['cloudVerified'] as bool?) ?? false,
         cloudError: j['cloudError'] as String?,
         trashedAt: j['trashedAt'] == null ? null : DateTime.tryParse(j['trashedAt'] as String),
+        local: (j['local'] as bool?) ?? true,
+        syncHash: j['syncHash'] as String?,
         history: [
           for (final h in (j['history'] as List? ?? const []))
             {for (final e in (h as Map).entries) '${e.key}': '${e.value}'},
@@ -176,8 +192,23 @@ class LiveRepository extends DocumentRepository {
   @override
   void dispose() {
     _drops?.cancel();
+    _pushTimer?.cancel();
+    _pullTimer?.cancel();
+    _team?.removeListener(_teamListener);
     super.dispose();
   }
+
+  // Team vault state (see team.dart).
+  TeamSync? _team;
+  Timer? _pushTimer;
+  Timer? _pullTimer;
+  bool _syncing = false;
+  bool _syncAgain = false;
+
+  /// Background pulls and pushes for team vaults (tests turn them off).
+  bool teamAutoSync = true;
+  String? _teamError;
+  late final void Function() _teamListener = () => _onTeam();
 
   final PlatformBridge bridge;
   final DateTime Function() _clock;
@@ -230,6 +261,8 @@ class LiveRepository extends DocumentRepository {
 
   /// Deletes Trash items older than [trashDays], and their saved originals.
   void _purgeTrash() {
+    // A team vault's Trash belongs to the team: only a delete reaches it.
+    if (isTeamSpace) return;
     final cutoff = _clock().subtract(const Duration(days: trashDays));
     final old = _trash.where((d) => d.trashedAt == null || d.trashedAt!.isBefore(cutoff)).toList();
     if (old.isEmpty) return;
@@ -241,10 +274,20 @@ class LiveRepository extends DocumentRepository {
     _saveTrash();
   }
 
-  void _saveTrash() =>
+  void _saveTrash() {
+    _persistTrash();
+    _teamChangedLocally();
+  }
+
+  void _persistTrash() =>
       bridge.writeSetting(_trashKey, jsonEncode([for (final d in _trash) d.toJson()]));
 
   void _save() {
+    _persist();
+    _teamChangedLocally();
+  }
+
+  void _persist() {
     if (bridge.readSetting(_wsKey) == null) {
       bridge.writeSetting(_wsKey, jsonEncode({'name': _wsName, 'kind': _wsKind}));
     }
@@ -511,7 +554,7 @@ class LiveRepository extends DocumentRepository {
           size: formatSize(d.size),
           mime: d.mime,
           driveLink: d.cloudLink,
-          hasOriginal: true,
+          hasOriginal: d.local,
           history: [
             for (final h in d.history)
               HistoryEvent(
@@ -550,6 +593,7 @@ class LiveRepository extends DocumentRepository {
 
   @override
   Future<String?> addFiles({bool folder = false}) async {
+    if (!canEditVault) return viewerNote;
     final scope = _prefix;
     final picked = await bridge.pickFiles(folder: folder);
     if (scope != _prefix || !allowDrops) return 'Workspace changed. Pick the files again.';
@@ -561,6 +605,7 @@ class LiveRepository extends DocumentRepository {
   Future<String?> addPicked(List<PickedFile> files, {String? extracted}) async {
     final scope = _prefix;
     final routed = <String, String>{};
+    if (!canEditVault) return viewerNote;
     if (_busy != null) return 'আগের file-গুলো এখনো process হচ্ছে, একটু পরে চেষ্টা করুন।';
     var added = 0, auto = 0, review = 0, dup = 0;
     final rejected = {for (final d in _docs) if (d.decision == Decision.rejected) d.id};
@@ -571,6 +616,14 @@ class LiveRepository extends DocumentRepository {
         _setBusy('Reading ${i + 1} of ${files.length}: ${f.name}');
         final id = sha256.convert(f.bytes).toString();
         if (existing.contains(id)) {
+          final known = _docs.where((d) => d.id == id).firstOrNull;
+          if (known != null && !known.local) {
+            // A team member added it elsewhere; now the file is here too.
+            await bridge.saveOriginal(_blob(id), f.bytes);
+            known.local = true;
+            known.log('File added on this device', f.path, _clock());
+            _persist();
+          }
           dup++;
           _duplicates++;
           _duplicateBytes += f.bytes.length;
@@ -667,6 +720,7 @@ class LiveRepository extends DocumentRepository {
   Future<String?> approve(String id, {String? categoryCode, String? year, DateTime? expiry, bool editExpiry = false}) async {
     final d = _find(id);
     if (d == null || d.decision != Decision.waiting || _busy != null) return null;
+    if (!canEditVault) return viewerNote;
     if (year != null && year.trim().isNotEmpty && !RegExp(r'^[0-9]{4}$').hasMatch(year.trim())) {
       return 'Use a four-digit year.';
     }
@@ -701,6 +755,7 @@ class LiveRepository extends DocumentRepository {
   Future<String?> reject(String id) async {
     final d = _find(id);
     if (d == null || d.decision != Decision.waiting || _busy != null) return null;
+    if (!canEditVault) return viewerNote;
     d.decision = Decision.rejected;
     d.log('Rejected', 'Not added to the vault', _clock());
     _decidedThisSession.add(id);
@@ -714,8 +769,17 @@ class LiveRepository extends DocumentRepository {
   Future<String?> downloadOriginal(String id) async {
     final d = _find(id);
     if (d == null) return null;
-    final bytes = await bridge.loadOriginal(_blob(id));
-    if (bytes == null) return 'এই browser-এ file-টা আর নেই। Drive থেকে খুলুন।';
+    final bytes = d.local ? await bridge.loadOriginal(_blob(id)) : null;
+    if (bytes == null) {
+      final link = d.cloudLink;
+      if (link != null && link.isNotEmpty) {
+        bridge.openLink(link);
+        return d.local ? 'এই browser-এ file-টা নেই, Drive-এ খুলছি।' : 'File-টা Drive-এ খুলছি। না খুললে যিনি যোগ করেছেন তাঁর কাছে access চাইতে হবে।';
+      }
+      return d.local
+          ? 'এই browser-এ file-টা আর নেই। Drive থেকে খুলুন।'
+          : 'এই নথির file যিনি যোগ করেছেন তাঁর device-এ আছে। তিনি Drive-এ রাখলে এখান থেকে খোলা যাবে।';
+    }
     bridge.download(d.newName, bytes, d.mime);
     return null;
   }
@@ -732,6 +796,7 @@ class LiveRepository extends DocumentRepository {
   Future<String?> removeFromVault(String id) async {
     final d = _find(id);
     if (d == null) return null;
+    if (!canEditVault) return viewerNote;
     _docs.remove(d);
     _trash.removeWhere((t) => t.id == id);
     d.trashedAt = _clock();
@@ -770,6 +835,7 @@ class LiveRepository extends DocumentRepository {
   Future<String?> restoreFromTrash(String id) async {
     final d = _trash.where((t) => t.id == id).firstOrNull;
     if (d == null) return null;
+    if (!canEditVault) return viewerNote;
     _trash.remove(d);
     if (!_docs.any((x) => x.id == id)) {
       d.trashedAt = null;
@@ -786,6 +852,18 @@ class LiveRepository extends DocumentRepository {
   Future<String?> deleteForever(String id) async {
     final d = _trash.where((t) => t.id == id).firstOrNull;
     if (d == null) return null;
+    if (!canEditVault) return viewerNote;
+    final ws = teamWorkspaceId;
+    if (ws != null && _team != null) {
+      try {
+        await syncTeam(); // the server must see it in Trash first
+        await _team!.deleteDocument(ws, id);
+      } on TeamSyncDenied {
+        return 'শুধু owner, admin বা যিনি যোগ করেছেন তিনিই চিরতরে মুছতে পারেন।';
+      } catch (_) {
+        return 'Team vault-এ পৌঁছানো যায়নি। Internet দেখে আবার চেষ্টা করুন।';
+      }
+    }
     _trash.remove(d);
     if (!_docs.any((x) => x.id == id)) await bridge.deleteOriginal(_blob(id));
     _saveTrash();
@@ -797,6 +875,7 @@ class LiveRepository extends DocumentRepository {
 
   @override
   Future<String?> scanDocument() async {
+    if (!canEditVault) return viewerNote;
     final scope = _prefix;
     final pages = await bridge.scanPages();
     if (pages.isEmpty) return null;
@@ -909,7 +988,7 @@ class LiveRepository extends DocumentRepository {
   Future<String?> syncToCloud() async {
     if (_busy != null) return 'An operation is already in progress.';
     if (_token == null) return connectCloud();
-    final pending = _filed.where((d) => !d.cloudVerified).toList();
+    final pending = _filed.where((d) => !d.cloudVerified && d.local).toList();
     if (pending.isEmpty) return 'সব file Drive-এ আছে, যাচাইও হয়েছে।';
     var ok = 0, failed = 0;
     try {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../data/local_vault.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
 import '../../theme/app_theme.dart';
@@ -68,6 +69,8 @@ class CommandCenterScreen extends StatelessWidget {
           title: 'Document overview',
           actions: [
             if (demo) const SampleBanner()
+            else if (repository is LiveRepository && !(repository as LiveRepository).canEditVault)
+              const StatusChip(tone: Tone.review, label: 'Team vault · শুধু দেখা')
             else ...[
               SecondaryButton(label: 'Scan a folder', icon: Icons.folder_open_outlined,
                   onPressed: busy ? null : () => run(() => repository.addFiles(folder: true))),
