@@ -1,4 +1,4 @@
 import 'dart:typed_data';
 const available = false;
-Future<String?> upload(Uint8List bytes) async => 'Web only';
+Future<bool> upload(Uint8List bytes) async => false;
 Future<Uint8List?> pick() async => null;

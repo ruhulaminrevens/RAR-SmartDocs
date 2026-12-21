@@ -504,9 +504,40 @@ class _SetupScreenState extends State<SetupScreen> {
               action: SecondaryButton(label: 'Export JSON', onPressed: busy ? null : () => widget.run(() => repo.backup(jsonFile: true)))),
           if (one.available && repo.teamWorkspaceId == null) ...[
             const Divider(),
-            line(Icons.cloud_upload_outlined, 'OneDrive backup',
-              'Manual copy · originals and OCR · unencrypted · 128 MiB maximum. Choose your own Microsoft account.',
-              action: SecondaryButton(label: 'Back up to OneDrive', onPressed: busy ? null : () => widget.run(() => repo.backup(upload: one.upload)))),
+            line(Icons.cloud_upload_outlined, 'Cloud backup',
+              'Unencrypted originals and OCR · 128 MiB maximum. Google Drive uses the connected account. Choose a Microsoft account for OneDrive.',
+              action: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Wrap(spacing: 8, runSpacing: 6, children: [
+                  for (final target in BackupTarget.values)
+                    ChoiceChip(label: Text(target.label), selected: repo.backupTarget == target,
+                      onSelected: busy ? null : (_) => repo.chooseBackupTarget(target)),
+                ]),
+                const SizedBox(height: 12),
+                Text('Last verified on this device',style:t.bodySmall),
+                Text('Google Drive · ${repo.lastVerified("google")}'),
+                Text('OneDrive · ${repo.lastVerified("microsoft")}'),
+                const SizedBox(height: 12),
+                if (!s.connected && repo.backupTarget != BackupTarget.microsoft)
+                  Text('Connect Google Drive in Sources & storage first.',style:t.bodySmall),
+                SecondaryButton(label: 'Back up now',
+                  onPressed: busy || (!s.connected && repo.backupTarget != BackupTarget.microsoft) ? null : () async {
+                    final name = repo.workspace.name;
+                    final target = repo.backupTarget;
+                    final ok = await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+                      title: Text('Back up $name?'),
+                      content: Text('Upload unencrypted originals, pending files and OCR to ${target.label}? Only use accounts you trust.'),
+                      actions:[
+                        TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+                        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Back up')),
+                      ],
+                    ));
+                    if (ok == true && mounted && repo.workspace.name == name && repo.backupTarget == target) {
+                      widget.run(() => repo.backupToCloud(one.upload));
+                    }
+                  }),
+              ])),
+            line(Icons.folder_outlined, 'Restore from Google Drive',
+              'Download the .smartdocs file from RAR SmartDocs → vault name → Backups. Use Restore backup below.'),
             line(Icons.cloud_download_outlined, 'Restore from OneDrive',
               'Select a verified backup. Existing documents stay unchanged.',
               action: SecondaryButton(label: 'Choose backup', onPressed: busy ? null : () => widget.run(() => repo.restore((source,count) async {

@@ -2,7 +2,7 @@
 
 ## OneDrive web backup · development
 
-Settings → Backup → Back up to OneDrive / Choose backup. Local vaults only, no background sync. Each operation uses an account picker with delegated Files.ReadWrite.AppFolder and PKCE. Unencrypted originals and metadata, 128 MiB cap. Upload is verified by readback. The digest detects damage, not malicious replacement. Personal and work account consent, upload and restore with synthetic data pending on the registered HTTPS origin. No changes to native PR #10.
+Settings → Backup → Cloud backup → OneDrive, Google Drive or Both clouds. Selection and last verification persist per vault on this device. One snapshot, independent results, manual retry. Google restore uses a downloaded .smartdocs file via Restore backup. OneDrive restore uses Choose backup. Local vaults only, no background sync. Each operation uses an account picker with delegated Files.ReadWrite.AppFolder and PKCE. Unencrypted originals and metadata, 128 MiB cap. Upload is verified by readback. The digest detects damage, not malicious replacement. Personal and work account consent, upload and restore with synthetic data pending on the registered HTTPS origin. No changes to native PR #10.
 
 Date: 2026-12-20. This is the initial documentation checkpoint, not a software release.
 

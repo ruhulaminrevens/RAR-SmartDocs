@@ -26,6 +26,28 @@ void main() {
     repo.setWorkspace(name: 'My Company', kind: 'company');
   });
 
+  test('multi-cloud verifies each provider separately and isolates vault preferences', () async {
+    bridge.driveClientId = 'test';
+    await repo.connectCloud();
+    await repo.addPicked([file('photo.jpg','test')]);
+    repo.chooseBackupTarget(BackupTarget.both);
+    bridge.md5Override = 'wrong';
+    final result = await repo.backupToCloud((bytes) async => bytes.isNotEmpty);
+    expect(result,contains('checksum mismatch'));
+    expect(result,contains('OneDrive verified'));
+    expect(repo.lastVerified('google'),startsWith('No verified'));
+    bridge.md5Override = null;
+    final retry = await repo.backupToCloud((_) async => false);
+    expect(retry,contains('Google Drive verified'));
+    expect(retry,contains('OneDrive cancelled'));
+    expect(bridge.uploadedFolders.last.last,'Backups');
+    expect(repo.lastVerified('google'),contains('bytes'));
+    final next = repo.ensureSpace('Elsewhere','company');
+    repo.switchSpace(next.id);
+    expect(repo.backupTarget,BackupTarget.microsoft);
+    expect(repo.lastVerified('google'),startsWith('No verified'));
+  });
+
   test('starts empty', () {
     expect(repo.isEmpty, isTrue);
     expect(repo.reviewQueue(), isEmpty);
