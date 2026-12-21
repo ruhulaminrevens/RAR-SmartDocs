@@ -1,0 +1,50 @@
+name: Native offline preview
+on:
+  pull_request:
+    paths:
+      - 'apps/smartdocs_flutter/lib/native_main.dart'
+      - '.github/workflows/native-preview.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: apk
+            output: app/outputs/flutter-apk/app-debug.apk
+          - os: windows-latest
+            target: windows
+            output: windows/x64/runner/Debug/
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'apk'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.3
+          cache: true
+      - name: Generate isolated QA runners
+        shell: bash
+        run: |
+          set -eu
+          flutter create --platforms=windows,android --no-pub --org=com.freebangla --project-name=smartdocs smartdocs_qa
+          cp -R apps/smartdocs_flutter/{lib,assets,pubspec.yaml} smartdocs_qa/
+          cd smartdocs_qa
+          flutter pub get
+          flutter build ${{ matrix.target }} --debug --target lib/native_main.dart
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-debug-${{ matrix.target }}
+          path: smartdocs_qa/build/${{ matrix.output }}
+          if-no-files-found: error
+          retention-days: 7
