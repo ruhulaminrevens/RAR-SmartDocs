@@ -254,7 +254,7 @@ class _AppShellState extends State<AppShell> {
         key: _scaffoldKey,
         backgroundColor: Palette.of(context).background,
         drawer: wide ? null : Drawer(backgroundColor: Palette.of(context).panel, child: SafeArea(child: sidebar)),
-        body: ColoredBox(color: Palette.of(context).background,
+        body: Material(color: Palette.of(context).background,
           child: SafeArea(
             child: Column(
               children: [

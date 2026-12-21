@@ -24,21 +24,15 @@ class GlassCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Palette.of(context).panelRaised, Palette.of(context).panel],
-        ),
+    final palette = Palette.of(context);
+    return Material(
+      color: palette.panel,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadii.card),
-        border: Border.all(
-          color: highlight ? const Color(0x8C5DD8FF) : Palette.of(context).line,
-        ),
-
+        side: BorderSide(color: highlight ? palette.cyan : palette.line),
       ),
-      child: child,
+      clipBehavior: Clip.antiAlias,
+      child: Padding(padding: padding, child: child),
     );
   }
 }
