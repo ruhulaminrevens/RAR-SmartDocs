@@ -166,6 +166,20 @@ void main() {
       expect(LiveRepository(bridge, clock: () => later).storage().connected, isFalse);
     });
 
+    test('an hour-long browser connection can be made lasting with one tap', () async {
+      bridge.driveClientId = 'test';
+      final link = FakeDriveLink()..notConfigured = 'yes';
+      repo.driveLink = link;
+      await repo.connectCloud();
+      expect(repo.driveLinked, isFalse);
+
+      link.notConfigured = null; // the owner added the server secret
+      final note = await repo.keepDriveConnected();
+      expect(note, contains('দিনের পর দিন'));
+      expect(repo.driveLinked, isTrue);
+      expect(link.codes, ['test-code']);
+    });
+
     test('server not set up yet: falls back to the hour-long browser token', () async {
       bridge.driveClientId = 'test';
       final link = FakeDriveLink()..notConfigured = 'yes';

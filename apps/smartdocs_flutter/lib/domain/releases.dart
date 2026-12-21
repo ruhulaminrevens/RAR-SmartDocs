@@ -15,9 +15,18 @@ class ReleaseNote {
   final List<String> highlights;
 }
 
-const currentAppVersion = '0.4.0';
+const currentAppVersion = '0.4.1';
 
 const releaseNotes = <ReleaseNote>[
+  ReleaseNote(
+    version: '0.4.1',
+    date: '2026-12-21',
+    highlights: [
+      'Review queue preview fits the screen: one PDF page at a time with arrows, a page counter and small pages to jump between, instead of a long scroll.',
+      'If Google Drive is on the hour-long connection, a "keep it connected" button links it once so it stays connected for days; the Drive text now shows which one is in use.',
+      'New LC & Import Docs category: bills of exchange, commercial invoices, packing lists, bills of lading and L/C papers no longer land in TIN or BIN.',
+    ],
+  ),
   ReleaseNote(
     version: '0.4.0',
     date: '2026-12-21',

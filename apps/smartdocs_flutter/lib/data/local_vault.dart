@@ -356,7 +356,7 @@ class LiveRepository extends DocumentRepository {
     _syncKnownFileHints();
     _restoreDrive();
     _restoreClouds();
-    if (_token == null) unawaited(_refreshDrive());
+    unawaited(_refreshDrive());
   }
 
   // Google gives a Drive token for about an hour. It is kept with the vault
@@ -401,10 +401,14 @@ class LiveRepository extends DocumentRepository {
   /// The Google account whose Drive is linked, when known.
   String? driveAccount;
 
+  /// The current Drive access came from the server link, so it renews itself.
+  bool driveLinked = false;
+
   DriveLink? get driveLink => _driveLink;
   set driveLink(DriveLink? value) {
     _driveLink = value;
-    if (_token == null) unawaited(_refreshDrive());
+    // Even with a saved browser token, ask: a server link renews by itself.
+    unawaited(_refreshDrive());
   }
 
   /// True when Drive can stay connected for days (signed in to SmartDocs).
@@ -435,6 +439,7 @@ class LiveRepository extends DocumentRepository {
 
   void _useDriveGrant(DriveGrant grant) {
     _token = grant.token;
+    driveLinked = true;
     if (grant.email.isNotEmpty) driveAccount = grant.email;
     var life = grant.expiresIn - const Duration(minutes: 5);
     if (life < const Duration(minutes: 1)) life = const Duration(minutes: 1);
@@ -1514,8 +1519,29 @@ class LiveRepository extends DocumentRepository {
       }
     }
     driveAccount = null;
+    driveLinked = false;
     notifyListeners();
     return 'Sync stopped. Existing Drive copies and Google permissions are unchanged.';
+  }
+
+  /// Links Drive on the server once, so it stays connected for days even
+  /// when an hour-long browser token is in use now.
+  Future<String?> keepDriveConnected() async {
+    if (!driveCanStayLinked) return 'আগে Members থেকে email দিয়ে sign in করুন, তারপর এটা চাপুন।';
+    _driveServerMissing = false;
+    try {
+      final scope = _prefix;
+      final code = await bridge.driveCode();
+      final grant = await _driveLink!.linkDrive(code);
+      if (scope != _prefix) return 'Workspace changed. Please try again.';
+      _useDriveGrant(grant);
+      return 'Google Drive এখন দিনের পর দিন connect থাকবে।';
+    } on DriveLinkError catch (e) {
+      if (e.code == 'not_configured') _driveServerMissing = true;
+      return e.message;
+    } catch (e) {
+      return 'Google-এর অনুমতি পাওয়া যায়নি ($e)।';
+    }
   }
 
   @override
@@ -1548,6 +1574,7 @@ class LiveRepository extends DocumentRepository {
       final token = await bridge.driveSignIn();
       if (scope != _prefix || !allowDrops) return 'Workspace changed. Please reconnect.';
       _token = token;
+      driveLinked = false;
       _rememberDrive(token);
     } catch (e) {
       return 'Google sign-in হয়নি ($e)।';

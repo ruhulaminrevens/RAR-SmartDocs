@@ -142,4 +142,13 @@ void main() {
     final p = classify(fileName: 'My signature.png', categories: personalCategories, now: now);
     expect(p.category.code, 'seal-signature');
   });
+
+  test('LC and import papers go to LC & Import Docs, not TIN or BIN', () {
+    const text = 'BILL OF EXCHANGE No. 0001/TEST For USD 1,000.00 drawn under L/C NO. 123456 '
+        'TIN NO. 0000-0000-0000, VAT NO. 000000000-0000 COMMERCIAL INVOICE PACKING LIST';
+    for (final list in [companyCategories, personalCategories]) {
+      final r = classify(fileName: 'SAMPLE GOODS_2025-04-06.pdf', text: text, categories: list, now: now);
+      expect(r.category.code, 'trade-docs');
+    }
+  });
 }

@@ -61,6 +61,7 @@ const personalCategories = <DocCategory>[
   DocCategory(code: 'insurance', en: 'Insurance', bn: 'বীমা', keywords: ['insurance', 'policy no', 'বীমা']),
   DocCategory(code: 'travel', en: 'Travel', bn: 'ভ্রমণ', keywords: ['travel', 'itinerary', 'ভ্রমণ']),
   DocCategory(code: 'family', en: 'Family', bn: 'পরিবার', keywords: ['family', 'পরিবার']),
+  DocCategory(code: 'trade-docs', en: 'LC & Import Docs', bn: 'এলসি ও আমদানি নথি', perYear: true, keywords: ['bill of exchange', 'letter of credit', 'l/c no', 'lc no', 'l/c', 'commercial invoice', 'packing list', 'bill of lading', 'b/l no', 'proforma invoice', 'pro-forma invoice', 'certificate of origin', 'shipping documents', 'shipping advice', 'insurance cover note', 'lca', 'এলসি', 'ঋণপত্র', 'বিল অব এক্সচেঞ্জ']),
   DocCategory(code: 'receipts', en: 'Receipts & Bills', bn: 'রসিদ ও বিল', perYear: true, keywords: ['receipt', 'invoice', 'bill', 'bills', 'রসিদ', 'বিল']),
   DocCategory(code: 'letterhead', en: 'Letterhead & Pad', bn: 'লেটারহেড ও প্যাড', keywords: ['letterhead', 'letter head', 'letter pad', 'company pad', 'office pad', 'লেটারহেড', 'লেটার হেড', 'লেটার প্যাড', 'প্যাড'], nameKeywords: ['pad', 'lh']),
   DocCategory(code: 'seal-signature', en: 'Seal & Signature', bn: 'সিল ও স্বাক্ষর', keywords: ['specimen signature', 'signature specimen', 'signature card', 'company seal', 'common seal', 'office seal', 'rubber stamp', 'নমুনা স্বাক্ষর', 'সিলমোহর', 'সীলমোহর'], nameKeywords: ['seal', 'stamp', 'signature', 'sign', 'sig', 'signatory', 'সিল', 'সীল', 'মোহর', 'স্বাক্ষর', 'দস্তখত']),

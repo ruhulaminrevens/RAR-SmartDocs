@@ -390,7 +390,7 @@ class _Viewer extends StatelessWidget {
             ),
           ),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
             decoration: BoxDecoration(gradient: Palette.of(context).stage),
             child: Center(
               child: ConstrainedBox(
@@ -787,45 +787,18 @@ class _RealPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     if (_pdf) {
       return FutureBuilder<List<Uint8List>>(
-        future: repository.pdfPages(item.id, maxPages: 3, width: 1100),
+        future: repository.pdfPages(item.id, maxPages: _PdfPager.maxPages, width: 1100),
         builder: (context, snap) {
           if (snap.connectionState != ConnectionState.done) {
-            return const SizedBox(height: 420, child: Center(child: CircularProgressIndicator()));
+            return SizedBox(height: viewerHeight(context), child: const Center(child: CircularProgressIndicator()));
           }
           final pages = snap.data ?? const [];
           if (pages.isEmpty) return _textPage(context);
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var i = 0; i < pages.length; i++) ...[
-                if (i > 0) const SizedBox(height: 14),
-                GestureDetector(
-                  onTap: () => repository.openPreview(item.id),
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.zoomIn,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(6),
-                        boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 22, offset: Offset(0, 8))],
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(6),
-                        child: Image.memory(pages[i], fit: BoxFit.fitWidth, gaplessPlayback: true,
-                            semanticLabel: '${item.fileName}, page ${i + 1}'),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 12),
-              Center(
-                child: TextButton.icon(
-                  onPressed: () => repository.openPreview(item.id),
-                  icon: const Icon(Icons.open_in_full_rounded, size: 18),
-                  label: const Text('সব page বড় করে দেখুন'),
-                ),
-              ),
-            ],
+          return _PdfPager(
+            key: ValueKey(item.id),
+            pages: pages,
+            label: item.fileName,
+            onOpen: () => repository.openPreview(item.id),
           );
         },
       );
@@ -843,7 +816,7 @@ class _RealPreview extends StatelessWidget {
             child: Image.memory(
               bytes,
               fit: BoxFit.contain,
-              height: 460,
+              height: viewerHeight(context),
               semanticLabel: item.fileName,
               errorBuilder: (_, __, ___) => const _NoPreview(text: 'এই ছবির ধরন browser দেখাতে পারছে না (যেমন HEIC)।'),
             ),
@@ -886,6 +859,161 @@ class _RealPreview extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Height of the page area: the page fits the screen, so the queue never
+/// turns into a long scroll.
+double viewerHeight(BuildContext context) =>
+    (MediaQuery.sizeOf(context).height - 440).clamp(340.0, 640.0);
+
+/// One PDF page at a time, fitted to the screen, with arrows and a strip of
+/// small pages to jump between them.
+class _PdfPager extends StatefulWidget {
+  const _PdfPager({super.key, required this.pages, required this.label, required this.onOpen});
+
+  static const maxPages = 8;
+
+  final List<Uint8List> pages;
+  final String label;
+  final VoidCallback onOpen;
+
+  @override
+  State<_PdfPager> createState() => _PdfPagerState();
+}
+
+class _PdfPagerState extends State<_PdfPager> {
+  var _page = 0;
+
+  void _go(int to) {
+    if (to < 0 || to >= widget.pages.length || to == _page) return;
+    setState(() => _page = to);
+  }
+
+  Widget _arrow(IconData icon, String tip, VoidCallback? onTap) => Material(
+        color: const Color(0xAA0B1020),
+        shape: const CircleBorder(),
+        child: IconButton(
+          tooltip: tip,
+          onPressed: onTap,
+          icon: Icon(icon, color: Colors.white),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = widget.pages;
+    final p = Palette.of(context);
+    final more = pages.length >= _PdfPager.maxPages;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: viewerHeight(context),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  onTap: widget.onOpen,
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.zoomIn,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      switchInCurve: Curves.easeOutCubic,
+                      child: Center(
+                        key: ValueKey(_page),
+                        child: DecoratedBox(
+                          decoration: const BoxDecoration(
+                            boxShadow: [BoxShadow(color: Color(0x66000000), blurRadius: 22, offset: Offset(0, 8))],
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: Image.memory(
+                              pages[_page],
+                              fit: BoxFit.contain,
+                              gaplessPlayback: true,
+                              semanticLabel: '${widget.label}, page ${_page + 1}',
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (pages.length > 1) ...[
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(child: _arrow(Icons.chevron_left_rounded, 'আগের page', _page > 0 ? () => _go(_page - 1) : null)),
+                ),
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: _arrow(Icons.chevron_right_rounded, 'পরের page', _page < pages.length - 1 ? () => _go(_page + 1) : null),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: p.panel,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: p.line),
+              ),
+              child: Text('Page ${_page + 1} / ${pages.length}${more ? '+' : ''}',
+                  style: TextStyle(fontSize: 12, color: p.dim, fontFeatures: const [FontFeature.tabularFigures()])),
+            ),
+            const SizedBox(width: 10),
+            if (pages.length > 1)
+              Expanded(
+                child: SizedBox(
+                  height: 58,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: pages.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 6),
+                    itemBuilder: (context, i) => GestureDetector(
+                      onTap: () => _go(i),
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          width: 44,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(color: i == _page ? p.accent : p.line, width: i == _page ? 2 : 1),
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(3),
+                            child: Image.memory(pages[i], fit: BoxFit.cover, gaplessPlayback: true),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            else
+              const Spacer(),
+            TextButton.icon(
+              onPressed: widget.onOpen,
+              icon: const Icon(Icons.open_in_full_rounded, size: 18),
+              label: Text(more ? 'সব page বড় করে' : 'বড় করে দেখুন'),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
