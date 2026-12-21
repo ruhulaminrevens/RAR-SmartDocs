@@ -322,4 +322,82 @@ void main() {
     expect(r.spaces.length,2);
     expect(r.documents(),hasLength(1));
   });
+
+  group('OneDrive individual filing and dual-cloud sync', () {
+    test('OneDrive uploads files into Workspace/Category/Year folders with SHA-256 verification', () async {
+      repo.setPrimaryStorage(CloudProvider.oneDrive);
+      await repo.addPicked([file('Trade_License_2026.pdf', 'tl-content')]);
+      final msg = await repo.connectOneDrive();
+      expect(msg, contains('SHA-256 যাচাই'));
+      expect(bridge.oneDriveUploadedFolders.single, 'My Company/Trade License/2026');
+      final doc = repo.documents().single;
+      expect(doc.status, DocStatus.verified);
+      expect(doc.oneDriveVerified, isTrue);
+      expect(doc.oneDriveLink, contains('onedrive'));
+      expect(repo.storage().inOneDrive, 1);
+      expect(repo.vaultHealthPercent(), 100);
+    });
+
+    test('OneDrive checksum mismatch is reported as failed', () async {
+      repo.setPrimaryStorage(CloudProvider.oneDrive);
+      bridge.oneDriveShaOverride = '0' * 64;
+      await repo.addPicked([file('TIN_certificate.pdf', 'tin')]);
+      await repo.connectOneDrive();
+      expect(repo.documents().single.status, DocStatus.failed);
+      expect(repo.documents().single.oneDriveVerified, isFalse);
+      expect(repo.vaultHealthPercent(), 0);
+    });
+
+    test('dual-cloud primary Google Drive + secondary OneDrive syncs new and approved docs to both', () async {
+      bridge.driveClientId = 'test';
+      repo.setPrimaryStorage(CloudProvider.googleDrive);
+      repo.setSecondaryStorage(CloudProvider.oneDrive);
+      await repo.connectCloud();
+      await repo.connectOneDrive();
+
+      await repo.addPicked([file('BIN_certificate.pdf', 'bin-bytes'), file('unknown.pdf', 'rev-bytes')]);
+      expect(bridge.uploads, 1);
+      expect(bridge.oneDriveUploads, 1);
+      expect(bridge.uploadedFolders.single, 'RAR SmartDocs/My Company/BIN (VAT)');
+      expect(bridge.oneDriveUploadedFolders.single, 'My Company/BIN (VAT)');
+
+      final reviewId = repo.reviewQueue().single.id;
+      await repo.approve(reviewId, categoryCode: 'tin');
+      expect(bridge.uploads, 2);
+      expect(bridge.oneDriveUploads, 2);
+      expect(repo.documents().every((d) => d.googleDriveVerified && d.oneDriveVerified), isTrue);
+    });
+
+    test('disabling autoSync keeps filings local until syncAllClouds is triggered', () async {
+      bridge.driveClientId = 'test';
+      repo.setPrimaryStorage(CloudProvider.googleDrive);
+      repo.setSecondaryStorage(CloudProvider.oneDrive);
+      await repo.connectCloud();
+      await repo.connectOneDrive();
+      repo.setAutoSync(false);
+
+      await repo.addPicked([file('TIN_certificate.pdf', 'manual-sync')]);
+      expect(bridge.uploads, 0);
+      expect(bridge.oneDriveUploads, 0);
+
+      final result = await repo.syncAllClouds();
+      expect(result, isNotNull);
+      expect(bridge.uploads, 1);
+      expect(bridge.oneDriveUploads, 1);
+    });
+
+    test('switching primary provider migrates existing documents on syncAllClouds', () async {
+      bridge.driveClientId = 'test';
+      await repo.connectCloud();
+      await repo.addPicked([file('Trade_License_2026.pdf', 'migrate-me')]);
+      expect(repo.storage().inCloud, 1);
+      expect(repo.storage().inOneDrive, 0);
+
+      repo.setPrimaryStorage(CloudProvider.oneDrive);
+      await repo.connectOneDrive();
+      expect(repo.storage().inOneDrive, 1);
+      expect(repo.documents().single.googleDriveVerified, isTrue);
+      expect(repo.documents().single.oneDriveVerified, isTrue);
+    });
+  });
 }

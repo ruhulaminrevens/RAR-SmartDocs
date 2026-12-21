@@ -249,6 +249,7 @@ class _VaultScreenState extends State<VaultScreen> {
           sample: repo.isSample,
           onDownload: () => widget.run(() => repo.downloadOriginal(doc.id)),
           onOpen: () => widget.run(() => repo.openInCloud(doc.id)),
+          onOpenOneDrive: repo is LiveRepository ? () => widget.run(() => repo.openInOneDrive(doc.id)) : null,
           onRemove: () => _remove(doc),
           onReminder: () => widget.run(() => repo.exportReminders(id: doc.id)),
           onToggleOcrPrivate: repo is LiveRepository && repo.canEditVault
@@ -629,6 +630,7 @@ class _DetailPanel extends StatelessWidget {
     required this.sample,
     required this.onDownload,
     required this.onOpen,
+    this.onOpenOneDrive,
     required this.onRemove,
     required this.onReminder,
     this.onToggleOcrPrivate,
@@ -639,12 +641,17 @@ class _DetailPanel extends StatelessWidget {
   final bool sample;
   final VoidCallback onDownload;
   final VoidCallback onOpen;
+  final VoidCallback? onOpenOneDrive;
   final VoidCallback onRemove;
   final ValueChanged<bool>? onToggleOcrPrivate;
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
+    final clouds = <String>[
+      if (doc.googleDriveVerified) 'Google Drive',
+      if (doc.oneDriveVerified) 'OneDrive',
+    ];
     Widget fact(String k, String v, {bool mono = false}) => Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Row(
@@ -668,6 +675,7 @@ class _DetailPanel extends StatelessWidget {
           fact('Expires', doc.expires),
           fact('Original', doc.originalName, mono: true),
           fact('Size', doc.size),
+          if (!sample) fact('Cloud', clouds.isEmpty ? 'Local device only' : clouds.join(' + ')),
           if (!sample)
             fact(
               'OCR sync',
@@ -681,8 +689,10 @@ class _DetailPanel extends StatelessWidget {
             runSpacing: 8,
             children: [
               SecondaryButton(label: 'Download', icon: Icons.download_rounded, onPressed: onDownload),
-              if (doc.status == DocStatus.verified && doc.driveLink != null)
+              if (doc.googleDriveVerified && doc.driveLink != null)
                 SecondaryButton(label: 'Open in Drive', icon: Icons.open_in_new_rounded, onPressed: onOpen),
+              if (doc.oneDriveVerified && doc.oneDriveLink != null && onOpenOneDrive != null)
+                SecondaryButton(label: 'Open in OneDrive', icon: Icons.open_in_new_rounded, onPressed: onOpenOneDrive),
               if (!sample && doc.expiryDate != null)
                 SecondaryButton(label: 'Reminder', icon: Icons.event_available_outlined, onPressed: onReminder),
               if (!sample && onToggleOcrPrivate != null)

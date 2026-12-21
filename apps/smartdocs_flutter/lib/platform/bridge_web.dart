@@ -61,6 +61,27 @@ external JSPromise<JSString> _driveToken(JSString clientId);
 @JS('smartdocsDriveUpload')
 external JSPromise<JSString> _driveUpload(JSString token, JSString folders, JSString name, JSString type, JSUint8Array bytes);
 
+@JS('smartdocsDriveListBackups')
+external JSPromise<JSString> _driveListBackups(JSString token, JSString folders);
+
+@JS('smartdocsDriveDownload')
+external JSPromise<JSUint8Array> _driveDownload(JSString token, JSString fileId, JSNumber maxBytes);
+
+@JS('smartdocsOneDriveToken')
+external JSPromise<JSString> _oneDriveToken();
+
+@JS('smartdocsOneDriveUpload')
+external JSPromise<JSString> _oneDriveUpload(JSString token, JSString folders, JSString name, JSString type, JSUint8Array bytes);
+
+@JS('smartdocsStorageQuota')
+external JSPromise<JSString> _storageQuota();
+
+@JS('smartdocsEncrypt')
+external JSPromise<JSUint8Array> _encrypt(JSUint8Array bytes, JSString passphrase);
+
+@JS('smartdocsDecrypt')
+external JSPromise<JSUint8Array> _decrypt(JSUint8Array bytes, JSString passphrase);
+
 extension type _Record(JSObject _) implements JSObject {
   external JSString get name;
   external JSString get path;
@@ -179,4 +200,75 @@ class WebBridge implements PlatformBridge {
     final m = jsonDecode(raw) as Map<String, dynamic>;
     return DriveUpload(fileId: m['id'] as String, md5: (m['md5'] as String?) ?? '', link: (m['link'] as String?) ?? '');
   }
+
+  @override
+  Future<List<CloudBackupEntry>> driveListBackups({
+    required String token,
+    required List<String> folders,
+  }) async {
+    final raw = (await _driveListBackups(token.toJS, jsonEncode(folders).toJS).toDart).toDart;
+    final items = jsonDecode(raw) as List;
+    return [
+      for (final item in items)
+        if (item is Map<String, dynamic>)
+          CloudBackupEntry(
+            id: item['id'] as String,
+            name: (item['name'] as String?) ?? 'backup.smartdocs',
+            size: (item['size'] as num?)?.toInt() ?? 0,
+            modifiedAt: DateTime.tryParse((item['modifiedTime'] as String?) ?? '') ?? DateTime.now(),
+            encrypted: (item['encrypted'] as bool?) ?? false,
+            md5: (item['md5'] as String?) ?? '',
+          ),
+    ];
+  }
+
+  @override
+  Future<Uint8List> driveDownloadFile({
+    required String token,
+    required String fileId,
+    required int maxBytes,
+  }) async =>
+      (await _driveDownload(token.toJS, fileId.toJS, maxBytes.toJS).toDart).toDart;
+
+  @override
+  bool get oneDriveConfigured => true;
+
+  @override
+  Future<String> oneDriveSignIn() async => (await _oneDriveToken().toDart).toDart;
+
+  @override
+  Future<CloudUpload> oneDriveUpload({
+    required String token,
+    required List<String> folders,
+    required String name,
+    required String mime,
+    required Uint8List bytes,
+  }) async {
+    final raw = (await _oneDriveUpload(token.toJS, jsonEncode(folders).toJS, name.toJS, mime.toJS, bytes.toJS).toDart).toDart;
+    final m = jsonDecode(raw) as Map<String, dynamic>;
+    return CloudUpload(fileId: m['id'] as String, sha256: (m['sha256'] as String?) ?? '', link: (m['link'] as String?) ?? '');
+  }
+
+  @override
+  Future<StorageQuota?> storageQuota() async {
+    try {
+      final raw = (await _storageQuota().toDart).toDart;
+      if (raw.isEmpty) return null;
+      final m = jsonDecode(raw) as Map<String, dynamic>;
+      final used = (m['used'] as num?)?.toInt();
+      final quota = (m['quota'] as num?)?.toInt();
+      if (used == null || quota == null || quota <= 0) return null;
+      return StorageQuota(usedBytes: used, quotaBytes: quota);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<Uint8List> encryptBackup(Uint8List plaintext, String passphrase) async =>
+      (await _encrypt(plaintext.toJS, passphrase.toJS).toDart).toDart;
+
+  @override
+  Future<Uint8List> decryptBackup(Uint8List ciphertext, String passphrase) async =>
+      (await _decrypt(ciphertext.toJS, passphrase.toJS).toDart).toDart;
 }
