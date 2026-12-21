@@ -324,6 +324,14 @@ class LiveRepository extends DocumentRepository {
       }
       _purgeTrash();
     }
+    _syncKnownFileHints();
+  }
+
+  void _syncKnownFileHints() {
+    bridge.setKnownFileHints([
+      for (final d in _docs)
+        if (d.decision != Decision.rejected) '${d.originalName.toLowerCase()}|${d.size}',
+    ]);
   }
 
   /// Deletes Trash items older than [trashDays], and their saved originals.
@@ -360,6 +368,7 @@ class LiveRepository extends DocumentRepository {
     }
     bridge.writeSetting(_dupKey, jsonEncode({'count': _duplicates, 'bytes': _duplicateBytes}));
     bridge.writeSetting(_docsKey, jsonEncode([for (final d in _docs) d.toJson()]));
+    _syncKnownFileHints();
   }
 
   void setWorkspace({required String name, required String kind}) {
@@ -392,8 +401,26 @@ class LiveRepository extends DocumentRepository {
   @override
   bool get isEmpty => _docs.isEmpty;
 
+  double? _busyProgress;
+  bool _canCancelBusy = false;
+  bool _cancelRequested = false;
+
   @override
   String? get busyMessage => _busy;
+
+  @override
+  double? get busyProgress => _busyProgress;
+
+  @override
+  bool get canCancelBusy => _canCancelBusy && !_cancelRequested;
+
+  @override
+  void cancelBusy() {
+    if (!_canCancelBusy || _cancelRequested) return;
+    _cancelRequested = true;
+    _busy = 'Cancelling after current file…';
+    notifyListeners();
+  }
 
   Iterable<LocalDoc> get _filed => _docs.where((d) => d.decision == Decision.filed);
   Iterable<LocalDoc> get _waiting => _docs.where((d) => d.decision == Decision.waiting);
@@ -704,8 +731,11 @@ class LiveRepository extends DocumentRepository {
 
   // ---- actions ------------------------------------------------------------
 
-  void _setBusy(String? m) {
+  void _setBusy(String? m, {double? progress, bool cancelable = false}) {
     _busy = m;
+    _busyProgress = m == null ? null : progress;
+    _canCancelBusy = m != null && cancelable;
+    if (m == null) _cancelRequested = false;
     notifyListeners();
   }
 
@@ -713,25 +743,96 @@ class LiveRepository extends DocumentRepository {
   Future<String?> addFiles({bool folder = false}) async {
     if (!canEditVault) return viewerNote;
     final scope = _prefix;
-    final picked = await bridge.pickFiles(folder: folder);
-    if (scope != _prefix || !allowDrops) return 'Workspace changed. Pick the files again.';
-    if (picked.isEmpty) return folder ? 'এই folder-এ কোনো ছবি বা PDF পাওয়া যায়নি।' : null;
-    return addPicked(picked);
+    _syncKnownFileHints();
+    final batch = await bridge.pickBatch(folder: folder);
+    if (batch == null || batch.files.isEmpty) {
+      batch?.dispose();
+      return folder ? 'এই folder-এ কোনো ছবি বা PDF পাওয়া যায়নি।' : null;
+    }
+    if (scope != _prefix || !allowDrops) {
+      batch.dispose();
+      return 'Workspace changed. Pick the files again.';
+    }
+    return addPickedBatch(batch);
   }
 
   /// Reads, de-duplicates, classifies and files each picked file.
-  Future<String?> addPicked(List<PickedFile> files, {String? extracted}) async {
+  Future<String?> addPicked(List<PickedFile> files, {String? extracted}) =>
+      addPickedBatch(PickedBatch.fromList(files), extracted: extracted);
+
+  /// Streams a [PickedBatch] one file at a time to keep RAM usage flat,
+  /// checkpoints vault persistence every 10 files, survives per-file read
+  /// errors, and supports graceful user cancellation.
+  Future<String?> addPickedBatch(PickedBatch batch, {String? extracted}) async {
     final scope = _prefix;
     final routed = <String, String>{};
-    if (!canEditVault) return viewerNote;
-    if (_busy != null) return 'আগের file-গুলো এখনো process হচ্ছে, একটু পরে চেষ্টা করুন।';
-    var added = 0, auto = 0, review = 0, dup = 0;
+    if (!canEditVault) {
+      batch.dispose();
+      return viewerNote;
+    }
+    if (_busy != null) {
+      batch.dispose();
+      return 'আগের file-গুলো এখনো process হচ্ছে, একটু পরে চেষ্টা করুন।';
+    }
+    final total = batch.files.length;
+    if (total == 0) {
+      batch.dispose();
+      return null;
+    }
+    var added = 0, auto = 0, review = 0, dup = 0, failed = 0;
+    var cancelled = false;
+    final unsaved = <LocalDoc>[];
     final rejected = {for (final d in _docs) if (d.decision == Decision.rejected) d.id};
     final existing = {for (final d in _docs) if (d.decision != Decision.rejected) d.id};
+
+    Future<void> flushUnsaved() async {
+      if (unsaved.isEmpty) return;
+      try {
+        _save();
+        unsaved.clear();
+      } catch (_) {
+        for (final doc in unsaved) {
+          _docs.remove(doc);
+          existing.remove(doc.id);
+          await bridge.deleteOriginal(_blob(doc.id));
+        }
+        unsaved.clear();
+        rethrow;
+      }
+    }
+
     try {
-      for (var i = 0; i < files.length; i++) {
-        final f = files[i];
-        _setBusy('Reading ${i + 1} of ${files.length}: ${f.name}');
+      for (var i = 0; i < total; i++) {
+        if (_cancelRequested) {
+          cancelled = true;
+          break;
+        }
+        final handle = batch.files[i];
+        _setBusy(
+          'Reading ${i + 1} of $total: ${handle.name}',
+          progress: i / total,
+          cancelable: total > 1,
+        );
+        if (i > 0 && total > 1) {
+          // Yield a frame so the progress bar and Cancel button stay responsive.
+          await Future<void>.delayed(Duration.zero);
+          if (_cancelRequested) {
+            cancelled = true;
+            break;
+          }
+        }
+        Uint8List? bytes;
+        try {
+          bytes = await batch.readBytes(handle.index);
+        } catch (_) {
+          failed++;
+          continue;
+        }
+        if (bytes == null || bytes.isEmpty) {
+          failed++;
+          continue;
+        }
+        final f = PickedFile(name: handle.name, path: handle.path, mime: handle.mime, bytes: bytes);
         final id = sha256.convert(f.bytes).toString();
         if (existing.contains(id)) {
           final known = _docs.where((d) => d.id == id).firstOrNull;
@@ -815,22 +916,22 @@ class LiveRepository extends DocumentRepository {
         }
         existing.add(id);
         _docs.add(doc);
-        try {
-          _save();
-        } catch (_) {
-          _docs.remove(doc);
-          await bridge.deleteOriginal(_blob(id));
-          rethrow;
-        }
+        unsaved.add(doc);
         added++;
+        // Checkpoint vault metadata every 10 files instead of serializing full JSON on every file.
+        if (unsaved.length >= 10) {
+          await flushUnsaved();
+        }
       }
+      await flushUnsaved();
       if (dup > 0) _save();
     } finally {
+      batch.dispose();
       _setBusy(null);
     }
     if (_prefix != scope) return null;
-    if (routed.length == 1 && added == 0 && dup == 0) switchSpace(routed.keys.single);
-    if (autoSync && auto > 0) {
+    if (routed.length == 1 && added == 0 && dup == 0 && failed == 0) switchSpace(routed.keys.single);
+    if (!cancelled && autoSync && auto > 0) {
       await _autoSyncConnectedClouds();
     }
     final parts = <String>[
@@ -839,6 +940,8 @@ class LiveRepository extends DocumentRepository {
       if (auto > 0) '$autoটা নিজে থেকে ঠিক জায়গায় গেছে',
       if (review > 0) '$reviewটা Review-এ আপনার জন্য অপেক্ষা করছে',
       if (dup > 0) '$dupটা আগে থেকেই ছিল, তাই বাদ',
+      if (failed > 0) '$failedটা পড়া যায়নি',
+      if (cancelled) 'বাতিল করা হয়েছে',
     ];
     return parts.isEmpty ? null : '${parts.join(', ')}।';
   }

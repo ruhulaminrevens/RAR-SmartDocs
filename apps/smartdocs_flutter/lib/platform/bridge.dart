@@ -22,6 +22,51 @@ class PickedFile {
   final Uint8List bytes;
 }
 
+/// Lightweight handle to a user-selected file whose bytes are loaded on demand
+/// so large folder imports (up to 500 files / 512 MiB) stay low-RAM.
+class StagedFile {
+  const StagedFile({
+    required this.index,
+    required this.name,
+    required this.path,
+    required this.mime,
+    required this.size,
+  });
+
+  final int index;
+  final String name;
+  final String path;
+  final String mime;
+  final int size;
+}
+
+class PickedBatch {
+  const PickedBatch({
+    required this.files,
+    required this.readBytes,
+    required this.dispose,
+  });
+
+  final List<StagedFile> files;
+  final Future<Uint8List?> Function(int index) readBytes;
+  final void Function() dispose;
+
+  factory PickedBatch.fromList(List<PickedFile> list) => PickedBatch(
+        files: [
+          for (var i = 0; i < list.length; i++)
+            StagedFile(
+              index: i,
+              name: list[i].name,
+              path: list[i].path,
+              mime: list[i].mime,
+              size: list[i].bytes.length,
+            ),
+        ],
+        readBytes: (index) async => (index >= 0 && index < list.length) ? list[index].bytes : null,
+        dispose: () {},
+      );
+}
+
 class DriveUpload {
   const DriveUpload({required this.fileId, required this.md5, required this.link});
 
@@ -67,6 +112,14 @@ abstract class PlatformBridge {
   /// Images and PDFs the user chose. [folder] opens a folder picker and
   /// returns every image and PDF inside it, sub-folders included.
   Future<List<PickedFile>> pickFiles({bool folder = false});
+
+  /// Streams user-selected files one at a time without loading every file into
+  /// memory upfront. Returns null when the user cancels or no files match.
+  Future<PickedBatch?> pickBatch({bool folder = false});
+
+  /// Shares lightweight `"lowercasedName|size"` hints of files already in the
+  /// active vault so the folder picker can flag & auto-uncheck likely duplicates.
+  void setKnownFileHints(List<String> keys);
 
   Future<Uint8List?> pickBackup();
 

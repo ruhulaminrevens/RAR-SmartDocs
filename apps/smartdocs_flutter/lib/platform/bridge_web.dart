@@ -19,6 +19,18 @@ external JSPromise<JSString> _install();
 @JS('smartdocsPick')
 external JSPromise<JSArray<_Record>> _pick(JSBoolean folder);
 
+@JS('smartdocsPickStream')
+external JSPromise<JSString> _pickStream(JSBoolean folder);
+
+@JS('smartdocsReadStaged')
+external JSPromise<JSUint8Array?> _readStaged(JSString token, JSNumber index);
+
+@JS('smartdocsClearStaged')
+external void _clearStaged(JSString token);
+
+@JS('smartdocsSetKnownFiles')
+external void _setKnownFiles(JSArray<JSString> keys);
+
 @JS('smartdocsScan')
 external JSPromise<JSArray<_ScanRecord>> _scan();
 
@@ -128,6 +140,40 @@ class WebBridge implements PlatformBridge {
   Future<List<PickedFile>> pickFiles({bool folder = false}) async {
     final records = await _pick(folder.toJS).toDart;
     return records.toDart.map(_toPicked).toList();
+  }
+
+  @override
+  Future<PickedBatch?> pickBatch({bool folder = false}) async {
+    final raw = (await _pickStream(folder.toJS).toDart).toDart;
+    final parsed = jsonDecode(raw) as Map<String, dynamic>;
+    final token = (parsed['token'] as String?) ?? '';
+    final list = (parsed['files'] as List?) ?? const [];
+    if (token.isEmpty || list.isEmpty) return null;
+    final files = [
+      for (final item in list)
+        if (item is Map<String, dynamic>)
+          StagedFile(
+            index: (item['index'] as num).toInt(),
+            name: (item['name'] as String?) ?? 'file',
+            path: (item['path'] as String?) ?? 'file',
+            mime: (item['type'] as String?) ?? 'application/octet-stream',
+            size: (item['size'] as num?)?.toInt() ?? 0,
+          ),
+    ];
+    if (files.isEmpty) {
+      _clearStaged(token.toJS);
+      return null;
+    }
+    return PickedBatch(
+      files: files,
+      readBytes: (index) async => (await _readStaged(token.toJS, index.toJS).toDart)?.toDart,
+      dispose: () => _clearStaged(token.toJS),
+    );
+  }
+
+  @override
+  void setKnownFileHints(List<String> keys) {
+    _setKnownFiles([for (final k in keys) k.toJS].toJS);
   }
 
   @override

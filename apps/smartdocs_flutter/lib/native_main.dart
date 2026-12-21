@@ -166,6 +166,15 @@ class NativeVault implements PlatformBridge {
   }
 
   @override
+  Future<PickedBatch?> pickBatch({bool folder = false}) async {
+    final list = await pickFiles(folder: folder);
+    return list.isEmpty ? null : PickedBatch.fromList(list);
+  }
+
+  @override
+  void setKnownFileHints(List<String> keys) {}
+
+  @override
   Future<Uint8List?> pickBackup() async {
     final file = (await FilePicker.platform.pickFiles())?.files.firstOrNull;
     if (file == null || file.path == null || file.size > 128 * 1024 * 1024) return null;

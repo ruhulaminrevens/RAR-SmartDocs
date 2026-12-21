@@ -581,4 +581,85 @@ void main() {
       expect(multi.dropboxConnected, isFalse);
     });
   });
+
+  group('Smart Folder Importer v2 (streaming, batched saves, cancel & duplicate hints)', () {
+    test('streams one file at a time, survives unreadable file errors, disposes batch, and syncs known file hints', () async {
+      var disposed = false;
+      final reads = <int>[];
+      final payloads = [
+        Uint8List.fromList(utf8.encode('tin-file-1')),
+        Uint8List.fromList(utf8.encode('corrupt')),
+        Uint8List.fromList(utf8.encode('bin-file-3')),
+      ];
+      bridge.nextBatch = PickedBatch(
+        files: [
+          StagedFile(index: 0, name: 'TIN_2026.pdf', path: 'Downloads/TIN_2026.pdf', mime: 'application/pdf', size: payloads[0].length),
+          StagedFile(index: 1, name: 'broken.pdf', path: 'Downloads/broken.pdf', mime: 'application/pdf', size: payloads[1].length),
+          StagedFile(index: 2, name: 'BIN_2026.pdf', path: 'Downloads/BIN_2026.pdf', mime: 'application/pdf', size: payloads[2].length),
+        ],
+        readBytes: (i) async {
+          reads.add(i);
+          if (i == 1) throw StateError('unreadable file');
+          return payloads[i];
+        },
+        dispose: () => disposed = true,
+      );
+
+      final msg = await repo.addFiles(folder: true);
+      expect(disposed, isTrue);
+      expect(reads, [0, 1, 2]);
+      expect(msg, contains('2টা file যোগ হয়েছে'));
+      expect(msg, contains('1টা পড়া যায়নি'));
+      expect(repo.documents(), hasLength(2));
+      expect(bridge.knownHints, contains('tin_2026.pdf|${payloads[0].length}'));
+      expect(bridge.knownHints, contains('bin_2026.pdf|${payloads[2].length}'));
+      expect(repo.busyProgress, isNull);
+      expect(repo.canCancelBusy, isFalse);
+    });
+
+    test('gracefully cancels mid-batch, saves already imported files, and disposes staged handles', () async {
+      var disposed = false;
+      final sawProgress = <double>[];
+      repo.addListener(() {
+        if (repo.busyProgress != null) sawProgress.add(repo.busyProgress!);
+      });
+      final payloads = [
+        for (var i = 0; i < 5; i++) Uint8List.fromList(utf8.encode('doc-content-$i')),
+      ];
+      bridge.nextBatch = PickedBatch(
+        files: [
+          for (var i = 0; i < 5; i++)
+            StagedFile(index: i, name: 'TIN_$i.pdf', path: 'Downloads/TIN_$i.pdf', mime: 'application/pdf', size: payloads[i].length),
+        ],
+        readBytes: (i) async {
+          if (i == 1) {
+            expect(repo.canCancelBusy, isTrue);
+            repo.cancelBusy();
+          }
+          return payloads[i];
+        },
+        dispose: () => disposed = true,
+      );
+
+      final msg = await repo.addFiles(folder: true);
+      expect(disposed, isTrue);
+      expect(msg, contains('2টা file যোগ হয়েছে'));
+      expect(msg, contains('বাতিল করা হয়েছে'));
+      expect(repo.documents(), hasLength(2));
+      expect(sawProgress, isNotEmpty);
+      expect(repo.busyMessage, isNull);
+      expect(repo.busyProgress, isNull);
+    });
+
+    test('batches vault persistence cleanly across more than 10 files', () async {
+      final batch = [
+        for (var i = 0; i < 14; i++) file('TIN_batch_$i.pdf', 'unique-tin-content-$i'),
+      ];
+      final msg = await repo.addPicked(batch);
+      expect(msg, contains('14টা file যোগ হয়েছে'));
+      // Reload from bridge settings to verify all 14 persisted cleanly
+      final reloaded = LiveRepository(bridge, clock: () => now);
+      expect(reloaded.documents(), hasLength(14));
+    });
+  });
 }

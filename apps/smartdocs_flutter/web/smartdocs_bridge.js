@@ -54,11 +54,101 @@
     return (ACCEPT.test(mimeOf(file)) || ((!file.type || file.type === 'application/octet-stream') && EXT.test(file.name))) && file.size > 0 && file.size <= MAX_BYTES;
   }
 
-  // Review directory contents before allocating buffers or running OCR.
-  const batchLimit = 128 * 1024 * 1024;
+  // ---- Smart Folder Importer v2 (pre-scored, filtered, low-RAM streaming) -
+  const DEFAULT_AUTO_FILES = 100;
+  const DEFAULT_AUTO_BYTES = 128 * 1024 * 1024;
+  const MAX_BATCH_FILES = 500;
+  const MAX_BATCH_BYTES = 512 * 1024 * 1024;
+  const TINY_IMAGE_BYTES = 15 * 1024;
+  const RECENT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
   const relativeName = (entry) => entry.path || entry.file.webkitRelativePath || entry.file.name;
+
+  // Known vault file hints ("lowercasedName|size") synced from Dart so already-imported
+  // files are flagged and auto-unchecked before consuming batch slots.
+  let knownFileHints = new Set();
+  window.smartdocsSetKnownFiles = function (keys) {
+    knownFileHints = new Set(Array.isArray(keys) ? keys : []);
+  };
+
+  // Instant filename/path pre-classifier for Smart Docs triage (English + Bangla).
+  const SMART_RULES = [
+    ['NID', /\b(nid|national[\s_-]*id|smart[\s_-]*card|voter[\s_-]*id)\b|জাতীয়\s*পরিচয়|ভোটার/i],
+    ['Passport', /\b(passport|mrp|e-?passport)\b|পাসপোর্ট/i],
+    ['TIN', /\b(e-?tin|tin[\s_-]*(cert|certificate|doc)?|tax[\s_-]*return|psr|income[\s_-]*tax|আয়কর|টিন)\b/i],
+    ['BIN', /\b(bin|vat[\s_-]*(reg|cert|return)?|mushak|মূসক|ভ্যাট)\b/i],
+    ['Trade License', /\b(trade[\s_-]*licen[cs]e|tl[\s_-]*20\d\d|ট্রেড\s*লাইসেন্স)\b/i],
+    ['License', /\b(bsti|fire[\s_-]*licen[cs]e|irc|erc|rjsc|incorporation|certificate|licen[cs]e|লাইসেন্স|সনদ)\b/i],
+    ['Deed', /\b(deed|dalil|khatian|porcha|mutation|namjari|land|property|দলিল|খতিয়ান|নামজারি)\b/i],
+    ['Visa / Travel', /\b(visa|ticket|boarding|flight|itinerary|ভিসা|টিকিট)\b/i],
+    ['Bank', /\b(bank|statement|cheque|check|solvency|lc[\s_-]|remittance|ব্যাংক|স্টেটমেন্ট)\b/i],
+    ['Invoice / Bill', /\b(invoice|bill|receipt|challan|voucher|quotation|po[\s_-]|utility|electricity|gas|wasa|বিল|রশিদ|চালান)\b/i],
+    ['Medical', /\b(prescription|medical|lab[\s_-]*report|diagnostic|hospital|pathology|vaccine|প্রেসক্রিপশন|রিপোর্ট)\b/i],
+    ['Certificate', /\b(birth|marriage|kabin|nikah|transcript|marksheet|degree|contract|agreement|জন্ম|বিবাহ|চুক্তি)\b/i],
+  ];
+
+  function smartTagFor(rel) {
+    const norm = rel.replace(/[_\-./\\()]+/g, ' ');
+    for (let i = 0; i < SMART_RULES.length; i++) {
+      if (SMART_RULES[i][1].test(norm)) return SMART_RULES[i][0];
+    }
+    return '';
+  }
+
+  function fmtSize(bytes) {
+    if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' MB';
+    if (bytes >= 1024) return Math.round(bytes / 1024) + ' KB';
+    return bytes + ' B';
+  }
+
+  function fmtDate(ms) {
+    if (!ms || ms <= 0) return '';
+    try {
+      return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+    } catch (_) { return ''; }
+  }
+
+  function folderOf(rel) {
+    const idx = rel.lastIndexOf('/');
+    return idx > 0 ? rel.slice(0, idx) : '';
+  }
+
   function confirmBatch(entries, skipped) {
     return new Promise((resolve) => {
+      const nowMs = Date.now();
+      const largeScan = entries.length > 20;
+      const folderCounts = new Map();
+      const items = entries.map((entry, idx) => {
+        const rel = relativeName(entry);
+        const mime = mimeOf(entry.file);
+        const isPdf = mime === 'application/pdf';
+        const isImg = mime.startsWith('image/');
+        const size = entry.file.size || 0;
+        const mtime = entry.file.lastModified || 0;
+        const tag = smartTagFor(rel);
+        const isTinyImg = isImg && size < TINY_IMAGE_BYTES;
+        const isRecent = mtime > 0 && (nowMs - mtime) <= RECENT_WINDOW_MS;
+        const hintKey = (entry.file.name || '').toLowerCase() + '|' + size;
+        const inVault = knownFileHints.has(hintKey);
+        const folder = folderOf(rel);
+        if (folder) folderCounts.set(folder, (folderCounts.get(folder) || 0) + 1);
+        const score = (tag ? 100 : 0) + (isPdf ? 40 : (isImg && !isTinyImg ? 15 : 0)) + (isRecent ? 10 : 0) - (inVault ? 200 : 0);
+        return { entry, idx, rel, relLower: rel.toLowerCase(), folder, isPdf, isImg, size, mtime, tag, isTinyImg, isRecent, inVault, score };
+      });
+
+      const smartCount = items.filter((x) => x.tag).length;
+      const pdfCount = items.filter((x) => x.isPdf).length;
+      const imgCount = items.filter((x) => x.isImg).length;
+      const recentCount = items.filter((x) => x.isRecent).length;
+      const tinyCount = items.filter((x) => x.isTinyImg).length;
+      const dupCount = items.filter((x) => x.inVault).length;
+      const topFolders = Array.from(folderCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 60);
+
+      let activeFilter = 'all';
+      let activeSort = largeScan ? 'smart' : 'name';
+      let activeFolder = '';
+      let hideTiny = largeScan && tinyCount > 0;
+      let hideDup = false;
+
       const dialog = document.createElement('dialog');
       dialog.className = 'sd-import';
       const mode = localStorage.getItem('smartdocs.theme') || 'dark';
@@ -68,73 +158,253 @@
       dialog.setAttribute('aria-labelledby', 'import-title');
       dialog.innerHTML = `
         <h2 id="import-title">Choose documents</h2>
-        <p>Local copies · Connected Drive sessions also sync filed items. Originals stay unchanged.</p>
-        <input type="search" placeholder="Filter by filename or folder" aria-label="Filter files">
-        <div class="sd-tools"><button data-all>Select visible</button><button data-none>Clear visible</button></div>
+        <p>Local copies · Connected clouds (Drive, OneDrive, WebDAV, Dropbox) sync filed items. Originals stay unchanged.</p>
+        <div class="sd-search-row">
+          <input type="search" placeholder="Filter by filename, category or folder" aria-label="Filter files">
+          <select data-sort aria-label="Sort files">
+            <option value="smart">Sort: Smart match</option>
+            <option value="newest">Sort: Newest first</option>
+            <option value="largest">Sort: Largest first</option>
+            <option value="name">Sort: Name (A–Z)</option>
+          </select>
+          ${topFolders.length > 1 ? '<select data-folder aria-label="Filter by subfolder"><option value="">All folders (' + topFolders.length + ')</option></select>' : ''}
+        </div>
+        <div class="sd-chips" role="group" aria-label="Quick filters">
+          <button type="button" class="sd-chip" data-filter="all" aria-pressed="true">All (${items.length})</button>
+          ${smartCount ? `<button type="button" class="sd-chip" data-filter="smart" aria-pressed="false">Smart docs (${smartCount})</button>` : ''}
+          ${pdfCount ? `<button type="button" class="sd-chip" data-filter="pdf" aria-pressed="false">PDFs (${pdfCount})</button>` : ''}
+          ${imgCount ? `<button type="button" class="sd-chip" data-filter="img" aria-pressed="false">Images (${imgCount})</button>` : ''}
+          ${recentCount ? `<button type="button" class="sd-chip" data-filter="recent" aria-pressed="false">Recent 30d (${recentCount})</button>` : ''}
+        </div>
+        <div class="sd-tools">
+          <div class="sd-tools-group">
+            <button type="button" data-all>Select visible</button>
+            <button type="button" data-none>Clear visible</button>
+            ${items.length > 50 ? '<button type="button" data-top>Select top 100</button>' : ''}
+            ${items.length > 50 ? '<button type="button" data-clear-all>Clear all</button>' : ''}
+          </div>
+          <div class="sd-tools-group">
+            ${tinyCount ? `<label class="sd-check"><input type="checkbox" data-hide-tiny ${hideTiny ? 'checked' : ''}>Skip tiny icons (${tinyCount})</label>` : ''}
+            ${dupCount ? `<label class="sd-check"><input type="checkbox" data-hide-dup>Hide in-vault (${dupCount})</label>` : ''}
+          </div>
+        </div>
         <div class="sd-files"></div>
         <span class="sd-summary" role="status"></span>
-        <div class="sd-tools"><button data-back>Cancel</button><button data-import>Import selected</button></div>`;
+        <div class="sd-tools">
+          <button type="button" data-back>Cancel</button>
+          <button type="button" data-import>Import selected</button>
+        </div>`;
+
       const find = (selector) => dialog.querySelector(selector);
-      const selected = new Set();
-      let total = 0;
-      for (const entry of entries) {
-        if (total + entry.file.size <= batchLimit && selected.size < 100) {
-          selected.add(entry);
-          total += entry.file.size;
+      const sortSel = find('[data-sort]');
+      sortSel.value = activeSort;
+      const folderSel = find('[data-folder]');
+      if (folderSel) {
+        for (const [f, count] of topFolders) {
+          const opt = document.createElement('option');
+          opt.value = f;
+          opt.textContent = (f.length > 40 ? '…' + f.slice(-39) : f) + ' (' + count + ')';
+          folderSel.append(opt);
         }
       }
+
+      const selected = new Set();
+      let total = 0;
+      const select = (item, value) => {
+        if (selected.has(item) === value) return;
+        if (value) selected.add(item); else selected.delete(item);
+        total += value ? item.size : -item.size;
+      };
+
+      const query = find('input[type=search]');
+      function sortedList(list) {
+        const copy = list.slice();
+        if (activeSort === 'smart') {
+          copy.sort((a, b) => (b.score - a.score) || (b.mtime - a.mtime) || (a.idx - b.idx));
+        } else if (activeSort === 'newest') {
+          copy.sort((a, b) => (b.mtime - a.mtime) || (a.idx - b.idx));
+        } else if (activeSort === 'largest') {
+          copy.sort((a, b) => (b.size - a.size) || (a.idx - b.idx));
+        } else {
+          copy.sort((a, b) => a.relLower.localeCompare(b.relLower));
+        }
+        return copy;
+      }
+
+      function filtered() {
+        const q = query.value.trim().toLowerCase();
+        const out = [];
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i];
+          if (hideTiny && it.isTinyImg) continue;
+          if (hideDup && it.inVault) continue;
+          if (activeFolder && it.folder !== activeFolder && !it.folder.startsWith(activeFolder + '/')) continue;
+          if (activeFilter === 'smart' && !it.tag) continue;
+          if (activeFilter === 'pdf' && !it.isPdf) continue;
+          if (activeFilter === 'img' && !it.isImg) continue;
+          if (activeFilter === 'recent' && !it.isRecent) continue;
+          if (q && !it.relLower.includes(q) && (!it.tag || !it.tag.toLowerCase().includes(q))) continue;
+          out.push(it);
+        }
+        return sortedList(out);
+      }
+
+      // Initial smart auto-select: prioritize highest-scoring non-duplicate items up to 100 / 128 MiB.
+      for (const item of filtered()) {
+        if (item.inVault) continue;
+        if (total + item.size <= DEFAULT_AUTO_BYTES && selected.size < DEFAULT_AUTO_FILES) {
+          select(item, true);
+        }
+        if (selected.size >= DEFAULT_AUTO_FILES) break;
+      }
+
       function update() {
-        const tooLarge = total > batchLimit || selected.size > 100;
-        find('[data-import]').disabled = tooLarge || !selected.size;
-        find('.sd-summary').textContent = selected.size + ' / ' + entries.length + ' selected · ' +
-          (total / 1048576).toFixed(1) + ' MiB · Limit 100 files / 128 MiB' +
+        const tooLarge = total > MAX_BATCH_BYTES || selected.size > MAX_BATCH_FILES;
+        const btn = find('[data-import]');
+        btn.disabled = tooLarge || !selected.size;
+        btn.textContent = selected.size ? 'Import selected (' + selected.size + ')' : 'Import selected';
+        find('.sd-summary').textContent = selected.size + ' / ' + items.length + ' selected · ' +
+          (total / 1048576).toFixed(1) + ' MiB · Limit ' + MAX_BATCH_FILES + ' files / 512 MiB' +
+          (dupCount ? ' · ' + dupCount + ' already in vault' : '') +
           (skipped ? ' · ' + skipped + ' unsupported, empty or over 50 MiB' : '') +
           (tooLarge ? ' · Reduce selection to continue' : '');
       }
-      const query = find('input');
-      const filtered = () => entries.filter((e) => relativeName(e).toLowerCase().includes(query.value.trim().toLowerCase()));
-      const select = (e, value) => {
-        if (selected.has(e) === value) return;
-        if (value) selected.add(e); else selected.delete(e);
-        total += value ? e.file.size : -e.file.size;
-      };
+
       let page = 0;
+      const PAGE_SIZE = 50;
       function render() {
         const list = find('.sd-files');
         list.replaceChildren();
         const all = filtered();
-        const current = all.slice(page * 50, (page + 1) * 50);
-        if (!current.length) list.textContent = 'No matching files';
-        for (const entry of current) {
+        const totalPages = Math.max(1, Math.ceil(all.length / PAGE_SIZE));
+        if (page >= totalPages) page = totalPages - 1;
+        const current = all.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+        if (!current.length) {
+          const empty = document.createElement('p');
+          empty.style.padding = '12px 6px';
+          empty.textContent = 'No matching files';
+          list.append(empty);
+        }
+        const frag = document.createDocumentFragment();
+        for (const item of current) {
           const row = document.createElement('label');
+          if (item.inVault) row.className = 'sd-dup';
           const check = document.createElement('input');
           check.type = 'checkbox';
-          check.checked = selected.has(entry);
-          check.onchange = () => { select(entry, check.checked); update(); };
-          row.append(check, document.createTextNode(relativeName(entry)));
-          list.append(row);
+          check.checked = selected.has(item);
+          check.onchange = () => { select(item, check.checked); update(); };
+          const body = document.createElement('div');
+          body.className = 'sd-row-body';
+          const nameEl = document.createElement('span');
+          nameEl.className = 'sd-row-name';
+          nameEl.textContent = item.rel;
+          const meta = document.createElement('div');
+          meta.className = 'sd-row-meta';
+          const kindBadge = document.createElement('span');
+          kindBadge.className = 'sd-badge';
+          kindBadge.textContent = item.isPdf ? 'PDF' : (item.isImg ? 'IMG' : 'FILE');
+          meta.append(kindBadge);
+          if (item.tag) {
+            const tagBadge = document.createElement('span');
+            tagBadge.className = 'sd-badge sd-badge-smart';
+            tagBadge.textContent = item.tag;
+            meta.append(tagBadge);
+          }
+          if (item.inVault) {
+            const dupBadge = document.createElement('span');
+            dupBadge.className = 'sd-badge sd-badge-dup';
+            dupBadge.textContent = 'In vault';
+            meta.append(dupBadge);
+          }
+          const info = [fmtSize(item.size), fmtDate(item.mtime)].filter(Boolean).join(' · ');
+          if (info) meta.append(document.createTextNode(info));
+          body.append(nameEl, meta);
+          row.append(check, body);
+          frag.append(row);
         }
-        for (const delta of [-1, 1]) {
-          if (page + delta < 0 || (page + delta) * 50 >= all.length) continue;
-          const control = document.createElement('button');
-          control.textContent = delta < 0 ? 'Previous' : 'Next';
-          control.onclick = () => { page += delta; render(); list.scrollTop = 0; };
-          list.append(control);
+        if (totalPages > 1) {
+          const pager = document.createElement('div');
+          pager.className = 'sd-pager';
+          const prev = document.createElement('button');
+          prev.type = 'button';
+          prev.textContent = 'Previous';
+          prev.disabled = page <= 0;
+          prev.onclick = () => { page--; render(); list.scrollTop = 0; };
+          const label = document.createElement('span');
+          label.textContent = 'Page ' + (page + 1) + ' of ' + totalPages + ' (' + all.length + ' shown)';
+          const next = document.createElement('button');
+          next.type = 'button';
+          next.textContent = 'Next';
+          next.disabled = (page + 1) >= totalPages;
+          next.onclick = () => { page++; render(); list.scrollTop = 0; };
+          pager.append(prev, label, next);
+          frag.append(pager);
         }
+        list.append(frag);
         update();
       }
-      query.oninput = () => { page = 0; render(); };
-      for (const on of [true, false]) {
-        find(on ? '[data-all]' : '[data-none]').onclick = () => {
-          for (const entry of filtered().slice(page * 50, (page + 1) * 50)) select(entry, on);
+
+      let searchTimer = null;
+      query.oninput = () => {
+        page = 0;
+        if (items.length <= 500) {
+          render();
+        } else {
+          clearTimeout(searchTimer);
+          searchTimer = setTimeout(render, 90);
+        }
+      };
+      sortSel.onchange = () => { activeSort = sortSel.value; page = 0; render(); };
+      if (folderSel) {
+        folderSel.onchange = () => { activeFolder = folderSel.value; page = 0; render(); };
+      }
+      for (const chip of dialog.querySelectorAll('[data-filter]')) {
+        chip.onclick = () => {
+          activeFilter = chip.getAttribute('data-filter');
+          for (const c of dialog.querySelectorAll('[data-filter]')) {
+            c.setAttribute('aria-pressed', c === chip ? 'true' : 'false');
+          }
+          page = 0;
           render();
         };
+      }
+      const tinyToggle = find('[data-hide-tiny]');
+      if (tinyToggle) tinyToggle.onchange = () => { hideTiny = tinyToggle.checked; page = 0; render(); };
+      const dupToggle = find('[data-hide-dup]');
+      if (dupToggle) dupToggle.onchange = () => { hideDup = dupToggle.checked; page = 0; render(); };
+
+      for (const on of [true, false]) {
+        find(on ? '[data-all]' : '[data-none]').onclick = () => {
+          for (const item of filtered().slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)) {
+            if (on && selected.size >= MAX_BATCH_FILES) break;
+            select(item, on);
+          }
+          render();
+        };
+      }
+      const topBtn = find('[data-top]');
+      if (topBtn) {
+        topBtn.onclick = () => {
+          let added = 0;
+          for (const item of filtered()) {
+            if (selected.has(item) || item.inVault) continue;
+            if (selected.size >= MAX_BATCH_FILES || total + item.size > MAX_BATCH_BYTES) break;
+            select(item, true);
+            if (++added >= 100) break;
+          }
+          render();
+        };
+      }
+      const clearAllBtn = find('[data-clear-all]');
+      if (clearAllBtn) {
+        clearAllBtn.onclick = () => { selected.clear(); total = 0; render(); };
       }
       find('[data-back]').onclick = () => dialog.close();
       find('[data-import]').onclick = () => dialog.close('ok');
       dialog.onclose = () => {
+        clearTimeout(searchTimer);
         dialog.remove();
-        resolve(dialog.returnValue === 'ok' ? entries.filter((e) => selected.has(e)) : []);
+        resolve(dialog.returnValue === 'ok' ? items.filter((it) => selected.has(it)).map((it) => it.entry) : []);
       };
       document.body.append(dialog);
       render();
@@ -142,15 +412,23 @@
     });
   }
 
-  async function toRecords(files, review) {
-    const valid = files.filter((e) => wanted(e.file) &&
+  function filterValidEntries(files) {
+    return files.filter((e) => wanted(e.file) &&
       !/(^|\/)(?:\.git|\.ssh|\.aws|AppData|Windows|System Volume Information|node_modules)(?:\/|$)/i.test(relativeName(e)));
+  }
+
+  async function selectEntries(files, review) {
+    const valid = filterValidEntries(files);
     if (!valid.length) {
       if (files.length) window.alert('No supported images or PDFs up to 50 MiB.');
       return [];
     }
-    const chosen = review || files.length > 1
+    return review || files.length > 1
       ? await confirmBatch(valid, files.length - valid.length) : valid;
+  }
+
+  async function toRecords(files, review) {
+    const chosen = await selectEntries(files, review);
     const out = [];
     let failed = 0;
     for (const f of chosen) {
@@ -163,8 +441,44 @@
     return out;
   }
 
+  // ---- Staged streaming batches (reads 1 file at a time into RAM) ---------
+  let nextStageToken = 1;
+  const stagedBatches = new Map();
+
+  function stageEntries(chosen) {
+    const token = 's' + (nextStageToken++);
+    stagedBatches.set(token, chosen);
+    return {
+      token,
+      files: chosen.map((f, index) => ({
+        index,
+        name: f.file.name,
+        path: relativeName(f),
+        type: mimeOf(f.file),
+        size: f.file.size || 0,
+      })),
+    };
+  }
+
+  window.smartdocsReadStaged = async function (token, index) {
+    const batch = stagedBatches.get(token);
+    if (!batch || index < 0 || index >= batch.length) return null;
+    const f = batch[index];
+    if (!f) return null;
+    try {
+      return new Uint8Array(await f.file.arrayBuffer());
+    } finally {
+      // Release File reference immediately after reading to keep RAM minimal.
+      batch[index] = null;
+    }
+  };
+
+  window.smartdocsClearStaged = function (token) {
+    stagedBatches.delete(token);
+  };
+
   // ---- Picking -----------------------------------------------------------
-  window.smartdocsPick = function (folder) {
+  function openRawPicker(folder) {
     return new Promise((resolve) => {
       const input = document.createElement('input');
       input.type = 'file';
@@ -176,18 +490,30 @@
       }
       input.style.display = 'none';
       let done = false;
-      const finish = async () => {
+      const finish = () => {
         if (done) return;
         done = true;
         const files = Array.from(input.files || []).map((file) => ({ file }));
         input.remove();
-        resolve(await toRecords(files, folder));
+        resolve(files);
       };
       input.addEventListener('change', finish);
       input.addEventListener('cancel', () => { done = true; input.remove(); resolve([]); });
       document.body.appendChild(input);
       input.click();
     });
+  }
+
+  window.smartdocsPick = async function (folder) {
+    const files = await openRawPicker(folder);
+    return toRecords(files, folder);
+  };
+
+  window.smartdocsPickStream = async function (folder) {
+    const files = await openRawPicker(folder);
+    const chosen = await selectEntries(files, folder);
+    if (!chosen.length) return JSON.stringify({ token: '', files: [] });
+    return JSON.stringify(stageEntries(chosen));
   };
 
   // ---- Drag and drop (files and whole folders) ----------------------------
@@ -392,16 +718,17 @@
         const page = await doc.getPage(i);
         const content = await page.getTextContent();
         let pageText = content.items.map((it) => it.str || '').join(' ');
-        if (!pageText.trim() && i <= 2) {
-          const size = page.getViewport({scale: 1});
-          const viewport = page.getViewport({scale: Math.min(2, 1800 / Math.max(size.width, size.height))});
+        // Only rasterize & OCR scanned pages when the PDF text layer is effectively empty.
+        if (!pageText.trim() && i <= 2 && text.trim().length < 25) {
+          const size = page.getViewport({ scale: 1 });
+          const viewport = page.getViewport({ scale: Math.min(2, 1600 / Math.max(size.width, size.height)) });
           const canvas = document.createElement('canvas');
           canvas.width = Math.ceil(viewport.width);
           canvas.height = Math.ceil(viewport.height);
           try {
-            await page.render({canvasContext: canvas.getContext('2d'), viewport}).promise;
-            const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-            if (blob) pageText = await window.smartdocsOcr(new Uint8Array(await blob.arrayBuffer()), 'image/png');
+            await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+            const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.88));
+            if (blob) pageText = await window.smartdocsOcr(new Uint8Array(await blob.arrayBuffer()), 'image/jpeg');
           } finally { canvas.width = canvas.height = 0; }
         }
         text += pageText + '\n';
@@ -420,6 +747,8 @@
   };
 
   let ocrWorker = null;
+  const OCR_MAX_SIDE = 1600;
+  const OCR_MIN_DIM = 120;
   function loadScript(src) {
     return new Promise((resolve, reject) => {
       const s = document.createElement('script');
@@ -430,8 +759,49 @@
     });
   }
 
+  // Downscale large photos (e.g. 12MP) to 1600px grayscale/high-contrast before
+  // Tesseract WASM (~3-5x faster & sharper) and skip tiny web icons/thumbnails.
+  async function prepareImageForOcr(blob) {
+    if (typeof createImageBitmap !== 'function') return blob;
+    let bitmap = null;
+    try {
+      bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+      const w = bitmap.width || 0;
+      const h = bitmap.height || 0;
+      if (w < OCR_MIN_DIM && h < OCR_MIN_DIM) return null;
+      const maxDim = Math.max(w, h);
+      const scale = maxDim > OCR_MAX_SIDE ? (OCR_MAX_SIDE / maxDim) : 1;
+      const tw = Math.max(1, Math.round(w * scale));
+      const th = Math.max(1, Math.round(h * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = tw;
+      canvas.height = th;
+      try {
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, tw, th);
+        ctx.filter = 'grayscale(1) contrast(1.22)';
+        ctx.drawImage(bitmap, 0, 0, tw, th);
+        const out = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.88));
+        return out || blob;
+      } finally {
+        canvas.width = canvas.height = 0;
+      }
+    } catch (_) {
+      return blob;
+    } finally {
+      try { if (bitmap && bitmap.close) bitmap.close(); } catch (_) {}
+    }
+  }
+
   window.smartdocsOcr = async function (bytes, type) {
     try {
+      const rawBlob = new Blob([bytes], { type: type || 'image/jpeg' });
+      const prepared = await prepareImageForOcr(rawBlob);
+      if (prepared === null) {
+        window.smartdocsLastTextError = '';
+        return '';
+      }
       if (!ocrWorker) {
         if (!window.Tesseract) await loadScript(base('vendor/tesseract/tesseract.min.js'));
         ocrWorker = await window.Tesseract.createWorker(['ben', 'eng'], 1, {
@@ -441,8 +811,7 @@
           gzip: true,
         });
       }
-      const blob = new Blob([bytes], { type: type || 'image/jpeg' });
-      const result = await ocrWorker.recognize(blob);
+      const result = await ocrWorker.recognize(prepared);
       window.smartdocsLastTextError = '';
       return (result && result.data && result.data.text) || '';
     } catch (err) {

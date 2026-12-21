@@ -18,6 +18,15 @@ abstract class DocumentRepository extends ChangeNotifier {
   /// Shown while files are being read, classified or uploaded.
   String? get busyMessage;
 
+  /// Determinate progress (0.0..1.0) during multi-file intake, or null when indeterminate.
+  double? get busyProgress => null;
+
+  /// True when the current bulk operation supports user cancellation.
+  bool get canCancelBusy => false;
+
+  /// Requests graceful cancellation after the active file finishes.
+  void cancelBusy() {}
+
   List<PipelineStage> pipeline();
   List<Kpi> kpis();
   List<IntakeItem> intake();

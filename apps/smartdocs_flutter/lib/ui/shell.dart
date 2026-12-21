@@ -294,7 +294,12 @@ class _AppShellState extends State<AppShell> {
                   onWorkspace: () => _settings('Workspace'),
                   onSearch: _search,
                 ),
-                if (repo.busyMessage != null) _BusyBar(message: repo.busyMessage!),
+                if (repo.busyMessage != null)
+                  _BusyBar(
+                    message: repo.busyMessage!,
+                    progress: repo.busyProgress,
+                    onCancel: repo.canCancelBusy ? repo.cancelBusy : null,
+                  ),
                 Expanded(
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -499,23 +504,60 @@ String _initials(String name) {
 }
 
 class _BusyBar extends StatelessWidget {
-  const _BusyBar({required this.message});
+  const _BusyBar({required this.message, this.progress, this.onCancel});
 
   final String message;
+  final double? progress;
+  final VoidCallback? onCancel;
 
   @override
   Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final pct = progress == null ? null : '${(progress!.clamp(0.0, 1.0) * 100).round()}%';
     return Semantics(
       liveRegion: true,
       child: Container(
-        color: Palette.of(context).selection,
-        padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+        color: p.selection,
+        padding: const EdgeInsets.fromLTRB(24, 8, 16, 0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(message, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: Palette.of(context).accent)),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    message,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, color: p.accent),
+                  ),
+                ),
+                if (pct != null) ...[
+                  const SizedBox(width: 8),
+                  Text(pct, style: monoStyle(context).copyWith(fontSize: 12, color: p.accent, fontWeight: FontWeight.w600)),
+                ],
+                if (onCancel != null) ...[
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: onCancel,
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      minimumSize: const Size(0, 30),
+                      foregroundColor: p.amber,
+                    ),
+                    child: const Text('Cancel'),
+                  ),
+                ],
+              ],
+            ),
             const SizedBox(height: 6),
-            LinearProgressIndicator(minHeight: 2, color: Palette.of(context).accent, backgroundColor: Colors.transparent),
+            LinearProgressIndicator(
+              value: progress?.clamp(0.0, 1.0),
+              minHeight: 3,
+              color: p.accent,
+              backgroundColor: p.line,
+            ),
           ],
         ),
       ),

@@ -42,11 +42,29 @@ class MemoryBridge implements PlatformBridge {
 
   void drop(List<PickedFile> files) => _drops.add(files);
 
+  List<String> knownHints = const [];
+
+  @override
+  void setKnownFileHints(List<String> keys) => knownHints = List.of(keys);
+
   @override
   Future<List<PickedFile>> pickFiles({bool folder = false}) async {
     final out = nextPick;
     nextPick = const [];
     return out;
+  }
+
+  PickedBatch? nextBatch;
+
+  @override
+  Future<PickedBatch?> pickBatch({bool folder = false}) async {
+    if (nextBatch != null) {
+      final b = nextBatch;
+      nextBatch = null;
+      return b;
+    }
+    final list = await pickFiles(folder: folder);
+    return list.isEmpty ? null : PickedBatch.fromList(list);
   }
 
   @override
