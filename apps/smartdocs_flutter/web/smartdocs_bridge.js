@@ -165,7 +165,9 @@
   const DEFAULT_AUTO_BYTES = 128 * 1024 * 1024;
   const MAX_BATCH_FILES = 500;
   const MAX_BATCH_BYTES = 512 * 1024 * 1024;
-  const TINY_IMAGE_BYTES = 15 * 1024;
+  // Below this an image is probably an icon or sticker. Seal and signature
+  // PNGs can be this small too, so a named one is never treated as tiny.
+  const TINY_IMAGE_BYTES = 8 * 1024;
   const RECENT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
   const relativeName = (entry) => entry.path || entry.file.webkitRelativePath || entry.file.name;
 
@@ -183,6 +185,7 @@
     ['TIN', /\b(e-?tin|tin[\s_-]*(cert|certificate|doc)?|tax[\s_-]*return|psr|income[\s_-]*tax|আয়কর|টিন)\b/i],
     ['BIN', /\b(bin|vat[\s_-]*(reg|cert|return)?|mushak|মূসক|ভ্যাট)\b/i],
     ['Trade License', /\b(trade[\s_-]*licen[cs]e|tl[\s_-]*20\d\d|ট্রেড\s*লাইসেন্স)\b/i],
+    ['Letterhead / Seal', /\b(letter[\s_-]*head|letter[\s_-]*pad|company[\s_-]*pad|office[\s_-]*pad|pad|lh|seal|stamp|signature|sign|sig|signatory|specimen)\b|লেটার\s*হেড|লেটারহেড|প্যাড|সিল|সীল|মোহর|স্বাক্ষর|দস্তখত/i],
     ['License', /\b(bsti|fire[\s_-]*licen[cs]e|irc|erc|rjsc|incorporation|certificate|licen[cs]e|লাইসেন্স|সনদ)\b/i],
     ['Deed', /\b(deed|dalil|khatian|porcha|mutation|namjari|land|property|দলিল|খতিয়ান|নামজারি)\b/i],
     ['Visa / Travel', /\b(visa|ticket|boarding|flight|itinerary|ভিসা|টিকিট)\b/i],
@@ -231,7 +234,7 @@
         const size = entry.file.size || 0;
         const mtime = entry.file.lastModified || 0;
         const tag = smartTagFor(rel);
-        const isTinyImg = isImg && size < TINY_IMAGE_BYTES;
+        const isTinyImg = isImg && !tag && size < TINY_IMAGE_BYTES;
         const isRecent = mtime > 0 && (nowMs - mtime) <= RECENT_WINDOW_MS;
         const hintKey = (entry.file.name || '').toLowerCase() + '|' + size;
         const inVault = knownFileHints.has(hintKey);
@@ -721,7 +724,10 @@
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    if (clean) ctx.filter = 'grayscale(1) contrast(1.45) brightness(1.08)';
+    // 'color' sharpens text but keeps seal, logo and signature ink in colour;
+    // 'bw' is the old black-and-white look, best for plain typed pages.
+    if (clean === 'color') ctx.filter = 'contrast(1.22) brightness(1.06) saturate(1.15)';
+    else if (clean === 'bw') ctx.filter = 'grayscale(1) contrast(1.45) brightness(1.08)';
     ctx.translate(canvas.width / 2, canvas.height / 2);
     ctx.rotate(page.rotate * Math.PI / 180);
     ctx.drawImage(b, -w / 2, -h / 2, w, h);
@@ -730,7 +736,7 @@
   window.smartdocsScan = function () {
     return new Promise((resolve) => {
       const pages = [];
-      let clean = true;
+      let clean = 'color';
       const dialog = document.createElement('dialog');
       dialog.className = 'sd-import sd-scan';
       themeClass(dialog);
@@ -739,7 +745,11 @@
         <h2 id="scan-title">Camera scan</h2>
         <p>প্রতিটা পাতার ছবি তুলুন। পাতাগুলো এই ক্রমে একটা PDF হবে।</p>
         <div class="sd-pages" aria-live="polite"></div>
-        <label class="sd-check"><input type="checkbox" data-clean checked> Document look: সাদা-কালো, লেখা আরও পরিষ্কার</label>
+        <label class="sd-check">Look <select data-clean>
+          <option value="color" selected>রঙিন: লেখা পরিষ্কার, সিল-লোগো-স্বাক্ষরের রঙ ঠিক থাকে</option>
+          <option value="bw">সাদা-কালো: শুধু লেখা</option>
+          <option value="none">Original photo</option>
+        </select></label>
         <div class="sd-tools"><button data-camera>📷 Take photo</button><button data-gallery>Choose photos</button></div>
         <div class="sd-tools"><button data-back>Cancel</button><button data-import disabled>Make PDF</button></div>`;
       const find = (q) => dialog.querySelector(q);
@@ -808,7 +818,7 @@
         dialog.remove();
         resolve(out);
       };
-      find('[data-clean]').onchange = (e) => { clean = e.target.checked; render(); };
+      find('[data-clean]').onchange = (e) => { clean = e.target.value; render(); };
       find('[data-camera]').onclick = () => pick(true);
       find('[data-gallery]').onclick = () => pick(false);
       find('[data-back]').onclick = () => finish(false);

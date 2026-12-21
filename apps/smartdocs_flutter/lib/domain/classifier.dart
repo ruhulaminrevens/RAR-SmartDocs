@@ -87,6 +87,12 @@ Classification classify({
         hits.add('text: $k');
       }
     }
+    for (final k in c.nameKeywords.toSet()) {
+      if (_contains(name, k)) {
+        s += 45;
+        hits.add('name: $k');
+      }
+    }
     if (s > 0) {
       scores[c] = s;
       why[c] = hits;
@@ -98,6 +104,20 @@ Classification classify({
 
   final year = _findYear('$name $body', today);
   final expiry = _findExpiry(body, today);
+
+  if (scores.isEmpty && _looksLikeLetterhead(body)) {
+    final pad = categories.where((c) => c.code == 'letterhead').firstOrNull;
+    if (pad != null) {
+      // A blank pad has the company's name and contact lines and little else.
+      return Classification(
+        category: pad,
+        confidence: 60,
+        year: year,
+        expiry: expiry,
+        reasons: const ['text: company name and contact lines only'],
+      );
+    }
+  }
 
   if (scores.isEmpty) {
     return Classification(
@@ -125,6 +145,21 @@ Classification classify({
     expiry: expiry,
     reasons: why[best.key] ?? const [],
   );
+}
+
+final _contactCues = [
+  RegExp(r'(^|[^a-z])(tel|phone|mobile|cell|hotline|fax)([^a-z]|$)'),
+  RegExp(r'[a-z0-9._%-]+@[a-z0-9.-]+ [a-z]{2,}|[a-z0-9._%-]+@[a-z0-9-]+\b'),
+  RegExp(r'(^|[^a-z])(www|website|web)([^a-z]|$)'),
+  RegExp(r'(^|[^a-z])(address|head office|corporate office|factory)([^a-z]|$)'),
+  RegExp(normalizeText('ঠিকানা|ফোন|মোবাইল|প্রধান কার্যালয়')),
+];
+
+/// A scanned blank pad: short text with at least two kinds of contact line.
+bool _looksLikeLetterhead(String body) {
+  final t = body.trim();
+  if (t.isEmpty || t.length > 600) return false;
+  return _contactCues.where((r) => r.hasMatch(t)).length >= 2;
 }
 
 String? _findYear(String s, DateTime today) {

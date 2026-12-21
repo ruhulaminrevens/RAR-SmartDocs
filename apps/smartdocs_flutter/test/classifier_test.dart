@@ -107,4 +107,31 @@ void main() {
       if (result.category.restricted) expect(shouldAutoFile(result),isFalse);
     }
   });
+
+  test('letterhead, company pad, seal and signature files are recognised', () {
+    expect(c('Nabiad_Letterhead_2026.pdf').category.code, 'letterhead');
+    expect(c('company pad.jpg').category.code, 'letterhead');
+    expect(c('লেটার প্যাড.png').category.code, 'letterhead');
+    expect(c('MD_Seal.png').category.code, 'seal-signature');
+    expect(c('signature MD.png').category.code, 'seal-signature');
+    expect(c('অফিস সিল.jpg').category.code, 'seal-signature');
+    expect(c('scan.jpg', 'Specimen Signature of the Managing Director').category.code, 'seal-signature');
+    expect(shouldAutoFile(c('Nabiad_Letterhead_2026.pdf')), isTrue);
+  });
+
+  test('a "signature" line inside a document does not make it a signature', () {
+    final r = c('Trade_License_2026.pdf', 'Trade License 2026 ... Authorised signature and seal of the officer');
+    expect(r.category.code, 'trade-license');
+    expect(c('signed_agreement.pdf').category.code, isNot('seal-signature'));
+    expect(c('design_brief.pdf').category.code, isNot('seal-signature'));
+  });
+
+  test('a scanned blank pad with only contact lines goes to Letterhead for review', () {
+    final r = c('Scan_20261221.pdf', 'NABIAD DISTRIBUTION LTD\nHead Office: Dhaka\nPhone: 0000 000000\nEmail: info@example.com\nwww.example.com');
+    expect(r.category.code, 'letterhead');
+    expect(shouldAutoFile(r), isFalse);
+    // A personal vault has no letterhead category, so the hint is ignored.
+    final p = classify(fileName: 'Scan.pdf', text: 'Phone: 0000\nEmail: a@example.com', categories: personalCategories, now: now);
+    expect(p.category.code, otherCode);
+  });
 }

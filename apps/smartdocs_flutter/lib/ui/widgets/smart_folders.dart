@@ -19,7 +19,8 @@ enum SmartFolder {
     {'trade-license','wholesale-license','import-license','factory-license',
      'fire-license','formulation-license','advertisement-license','other-licenses'}),
   business('Business', Icons.domain_outlined, 0xFF8060E6,
-    {'bin','bida','rjsc','irc','bsti','trademark','membership'});
+    {'bin','bida','rjsc','irc','bsti','trademark','membership',
+     'letterhead','seal-signature'});
 
   const SmartFolder(this.label, this.icon, this.tint, this.codes);
   final String label;

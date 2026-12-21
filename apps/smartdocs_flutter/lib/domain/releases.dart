@@ -15,9 +15,18 @@ class ReleaseNote {
   final List<String> highlights;
 }
 
-const currentAppVersion = '0.3.6';
+const currentAppVersion = '0.3.7';
 
 const releaseNotes = <ReleaseNote>[
+  ReleaseNote(
+    version: '0.3.7',
+    date: '2026-12-21',
+    highlights: [
+      'Letterhead, company pad, seal and signature files are now recognised: two new company folders, "Letterhead & Pad" and "Seal & Signature", under the Business smart folder.',
+      'Folder scan no longer hides small seal or signature images as "tiny icons" when their name says what they are, and a scanned blank pad with only contact lines goes to Letterhead for review.',
+      'Camera scan keeps colour by default, so blue seals, logos and signatures stay visible; black-and-white and original photo are still one tap away.',
+    ],
+  ),
   ReleaseNote(
     version: '0.3.6',
     date: '2026-12-21',

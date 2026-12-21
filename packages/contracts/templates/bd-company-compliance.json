@@ -18,6 +18,8 @@
     {"code": "advertisement-license", "label": {"en": "Advertisement License", "bn": "বিজ্ঞাপন লাইসেন্স"}, "group": "legal-compliance", "aliases": ["advertisement lic", "advertisement license", "advertisement licence", "বিজ্ঞাপন"]},
     {"code": "trademark", "label": {"en": "Trademark", "bn": "ট্রেডমার্ক"}, "group": "legal-compliance", "aliases": ["trademark", "trade mark", "ট্রেডমার্ক"]},
     {"code": "membership", "label": {"en": "Membership", "bn": "সদস্যপদ"}, "group": "legal-compliance", "aliases": ["membership", "chamber", "association certificate", "সদস্যপদ"]},
+    {"code": "letterhead", "label": {"en": "Letterhead & Pad", "bn": "লেটারহেড ও প্যাড"}, "group": "brand-identity", "aliases": ["letterhead", "letter head", "letter pad", "company pad", "office pad", "লেটারহেড", "লেটার হেড", "লেটার প্যাড", "প্যাড", "pad"]},
+    {"code": "seal-signature", "label": {"en": "Seal & Signature", "bn": "সিল ও স্বাক্ষর"}, "group": "brand-identity", "aliases": ["specimen signature", "signature card", "company seal", "common seal", "rubber stamp", "seal", "stamp", "signature", "নমুনা স্বাক্ষর", "সিলমোহর", "সিল", "স্বাক্ষর"]},
     {"code": "other-licenses", "label": {"en": "Other Licenses", "bn": "অন্যান্য লাইসেন্স"}, "group": "legal-compliance", "aliases": ["license", "licence", "লাইসেন্স"]},
     {"code": "tin", "label": {"en": "TIN", "bn": "টিআইএন"}, "group": "tax", "aliases": ["tin", "e-tin", "etin", "taxpayer identification", "করদাতা শনাক্তকরণ"]},
     {"code": "nid", "label": {"en": "NID", "bn": "জাতীয় পরিচয়পত্র"}, "group": "identity", "restricted": true, "reviewRequired": true, "aliases": ["nid", "national id", "national identity", "জাতীয় পরিচয়পত্র"]},
