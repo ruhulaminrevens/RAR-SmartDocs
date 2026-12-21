@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'widgets/aurora.dart';
 import 'widgets/common.dart';
 import 'widgets/document_search.dart';
+import 'widgets/motion.dart';
 import 'widgets/smart_folders.dart';
 
 import '../cloud/cloud_account.dart';
@@ -286,7 +287,17 @@ class _AppShellState extends State<AppShell> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (wide) SizedBox(width: 232, child: sidebar),
-                      Expanded(child: _content()),
+                      Expanded(
+                        child: AnimatedSwitcher(
+                          duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 420),
+                          switchInCurve: kGlide,
+                          transitionBuilder: sectionTransition,
+                          // The old screen leaves at once; only the new one glides in,
+                          // so two screens never overlap or share taps.
+                          layoutBuilder: (current, previous) => current ?? const SizedBox.shrink(),
+                          child: _content(),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -602,11 +613,7 @@ class _SearchField extends StatelessWidget {
         child: Container(
           height: 44, padding: const EdgeInsets.symmetric(horizontal: 14),
           child: Row(children: [
-            ShaderMask(
-              blendMode: BlendMode.srcIn,
-              shaderCallback: (b) => AppGradients.ink(p.light).createShader(Offset.zero & b.size),
-              child: const Icon(Icons.auto_awesome_rounded, size: 20),
-            ),
+            Icon(Icons.auto_awesome_rounded, size: 20, color: p.accent),
             const SizedBox(width: 10),
             Expanded(child: Text('Search documents', overflow: TextOverflow.ellipsis,
               style: TextStyle(color: Palette.of(context).muted))),

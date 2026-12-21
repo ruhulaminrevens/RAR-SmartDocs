@@ -24,3 +24,11 @@ Keep every screen, flow and test; change the visual layer only.
 
 ## Rollback
 Revert this commit; no data, storage or database change.
+
+## Motion (Dec 2026)
+
+- One easing curve for the whole app, `kGlide` (fast start, long soft landing).
+- Mouse-wheel notches glide to their target instead of jumping (`SmoothWheel`); trackpads and touch keep their native feel, with elastic overscroll everywhere (`AppScrollBehavior`).
+- Changing screens fades the new screen in with a slight lift; the old screen leaves at once, so two screens never take taps together.
+- Page sections fade up one after another on first show (`Reveal`); folder cards lift on hover (`HoverLift`).
+- Reduced motion turns all of this off.

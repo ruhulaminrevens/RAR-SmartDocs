@@ -6,6 +6,7 @@ import 'data/repository.dart';
 import 'platform/bridge.dart';
 import 'theme/app_theme.dart';
 import 'ui/shell.dart';
+import 'ui/widgets/motion.dart';
 
 class SmartDocsApp extends StatefulWidget {
   const SmartDocsApp({super.key, this.bridge, this.startInDemo = false, this.cloudConfig = CloudConfig.fromEnvironment, this.cloudTransport});
@@ -37,6 +38,7 @@ class _SmartDocsAppState extends State<SmartDocsApp> {
     return MaterialApp(
       title: 'RAR SmartDocs',
       debugShowCheckedModeBanner: false,
+      scrollBehavior: const AppScrollBehavior(),
       theme: buildAppTheme(light: true),
       darkTheme: buildAppTheme(),
       themeMode: _mode,

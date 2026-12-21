@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../data/models.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
+import 'motion.dart';
 
 /// True when the user asked the OS for reduced motion.
 bool reduceMotion(BuildContext context) =>
@@ -493,28 +494,47 @@ class SampleBanner extends StatelessWidget {
 }
 
 /// Shared page frame: scrollable, padded, centred up to a comfortable width.
-class PageFrame extends StatelessWidget {
+/// Sections glide in one after another, and mouse wheeling is smoothed.
+class PageFrame extends StatefulWidget {
   const PageFrame({super.key, required this.children});
 
   final List<Widget> children;
 
   @override
+  State<PageFrame> createState() => _PageFrameState();
+}
+
+class _PageFrameState extends State<PageFrame> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final narrow = MediaQuery.sizeOf(context).width < 600;
+    final children = widget.children;
     return SingleChildScrollView(
+      controller: _scroll,
       padding: EdgeInsets.fromLTRB(narrow ? 16 : 32, narrow ? 16 : 28, narrow ? 16 : 32, 48),
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1480),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var i = 0; i < children.length; i++) ...[
-                if (i > 0) SizedBox(height: narrow ? Space.lg : Space.xl),
-                children[i],
+      child: SmoothWheel(
+        controller: _scroll,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1480),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < children.length; i++) ...[
+                  if (i > 0) SizedBox(height: narrow ? Space.lg : Space.xl),
+                  Reveal(delay: Duration(milliseconds: math.min(i, 6) * 55), child: children[i]),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),

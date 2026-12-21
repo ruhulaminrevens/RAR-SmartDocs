@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
 import '../../theme/tokens.dart';
+import 'motion.dart';
 
 /// Saved views of the active vault. Never use OCR substrings as folder IDs.
 enum SmartFolder {
@@ -113,7 +114,7 @@ class _FolderTile extends StatelessWidget {
       Text(count == 1 ? '1 file' : '$count files', style: t.bodySmall),
     ]);
     final arrow = Icon(Icons.north_east_rounded, size: 16, color: palette.dim);
-    return Material(
+    return HoverLift(glow: tint, child: Material(
       color: palette.panel, clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18),
         side: BorderSide(color: palette.line)),
@@ -127,6 +128,6 @@ class _FolderTile extends StatelessWidget {
               ]),
         ),
       ),
-    );
+    ));
   }
 }
