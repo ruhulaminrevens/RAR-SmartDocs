@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../../data/models.dart';
+import '../../domain/register.dart';
 import '../../data/local_vault.dart';
 import '../../data/repository.dart';
 import '../../theme/app_theme.dart';
@@ -32,6 +33,7 @@ class _VaultScreenState extends State<VaultScreen> {
   String _type = 'All files';
   String _order = 'Newest';
   bool _pending = false;
+  String _expiry = 'All dates';
 
   @override
   void initState() {
@@ -95,7 +97,9 @@ class _VaultScreenState extends State<VaultScreen> {
     final repo = widget.repository;
     final folders = repo.folders();
     final documents = repo.documents();
+    final today = DateTime.now();
     final matches = documents.where(_inFolder).where((d) {
+      if (!matchesExpiry(_expiry, daysUntil(d.expiryDate, today))) return false;
       final name = d.fileName.toLowerCase();
       final pdf = d.mime == 'application/pdf' || name.endsWith('.pdf');
       final photo = d.mime.startsWith('image/') || RegExp(r'\.(jpg|jpeg|webp|png)$').hasMatch(name);
@@ -133,6 +137,15 @@ class _VaultScreenState extends State<VaultScreen> {
             onPressed: busy || matches.isEmpty || repo is! LiveRepository ? null
                 : () => widget.run(() => repo.exportSelection(matches.map((d) => d.id).toSet())),
           ),
+          if (repo is LiveRepository && documents.isNotEmpty)
+            SecondaryButton(
+              label: 'CSV report',
+              icon: Icons.table_view_outlined,
+              onPressed: busy || matches.isEmpty ? null : () => widget.run(() async {
+                repo.bridge.download('SmartDocs-register.csv', registerCsv(matches, today), 'text/csv');
+                return '${matches.length} documents · CSV contains private file details. Keep it safe.';
+              }),
+            ),
           if (repo.trash().isNotEmpty)
             SecondaryButton(
               label: 'Trash (${repo.trash().length})',
@@ -163,17 +176,19 @@ class _VaultScreenState extends State<VaultScreen> {
         ]),
       if (documents.isNotEmpty) Wrap(spacing: 10, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
         _picker('File type', const ['All files', 'PDF', 'Images'], _type, (v) => _type = v),
+        _picker('Expiry range', expiryFilters, _expiry, (v) => _expiry = v),
         _picker('Sort files', const ['Newest', 'Name A–Z', 'Expiry first'], _order, (v) => _order = v),
         FilterChip(label: const Text('Unverified'), selected: _pending, onSelected: (v) => setState(() {
           _pending = v;
           _reset();
         })),
-        if (_folder.isNotEmpty || _pending || _type != 'All files' || _order != 'Newest')
+        if (_expiry != 'All dates' || _folder.isNotEmpty || _pending || _type != 'All files' || _order != 'Newest')
           TextButton(onPressed: () => setState(() {
             _folder = '';
             _type = 'All files';
             _order = 'Newest';
             _pending = false;
+            _expiry = 'All dates';
             _reset();
           }), child: const Text('Reset filters')),
         if (pages > 1) ...[

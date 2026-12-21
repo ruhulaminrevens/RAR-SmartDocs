@@ -6,7 +6,8 @@ const _metadataLimit = 8 * 1024 * 1024;
 /// Length-prefixed JSON followed by original bytes. No archive paths, executable
 /// links, session credentials or provider state are imported from backups.
 extension VaultBackup on LiveRepository {
-  Future<String?> backup() async {
+  Future<String?> backup({bool jsonFile = false}) async {
+    if (jsonFile && teamWorkspaceId != null) return 'Select a local vault for JSON export.';
     if (_busy != null) return 'Please finish the current operation.';
     final docs = _docs.where((d) => d.decision != Decision.rejected).toList();
     if (docs.isEmpty) return 'No documents to back up.';
@@ -15,7 +16,7 @@ extension VaultBackup on LiveRepository {
       final header = utf8.encode(jsonEncode({
         'format': 'SmartDocs/1', 'kind': _wsKind, 'name': _wsName,
         'files': [for (final d in docs) d.toJson()
-          ..removeWhere((k, _) => k.startsWith('cloud') || k == 'history' || k == 'path')]
+          ..removeWhere((k, _) => k.startsWith('cloud') || k == 'syncHash' || k == 'history' || k == 'path')]
       }));
       final data = BytesBuilder(copy: false);
       data.add((ByteData(4)..setUint32(0, header.length)).buffer.asUint8List());
@@ -31,6 +32,19 @@ extension VaultBackup on LiveRepository {
         }
         data.add(bytes);
       }
+      if (jsonFile) {
+        if (data.length > 90 * 1024 * 1024) return 'Use the binary backup for large vaults.';
+        final payload = data.takeBytes();
+        final output = utf8.encode(jsonEncode({
+          'schema': 'SmartDocs-JSON/1',
+          'database': jsonDecode(utf8.decode(header)),
+          'originalsBase64': base64Encode(Uint8List.sublistView(payload, header.length + 4)),
+        }));
+        if (output.length > _limit) return 'JSON exceeds 128 MiB.';
+        bridge.download('SmartDocs-${_clock().millisecondsSinceEpoch}.json',
+          Uint8List.fromList(output), 'application/json');
+        return 'Exported ${docs.length} documents. Keep this JSON private.';
+      }
       bridge.download('SmartDocs-${_safeSegment(_wsName)}-${_clock().millisecondsSinceEpoch}.smartdocs',
         data.takeBytes(), 'application/octet-stream');
       return 'Backup prepared · ${docs.length} files. Keep this unencrypted file private.';
@@ -43,9 +57,23 @@ extension VaultBackup on LiveRepository {
     if (_busy != null) return 'Please finish the current operation.';
     _setBusy('Checking backup…');
     try {
-      final data = await bridge.pickBackup();
-      if (data == null) return null;
+      final picked = await bridge.pickBackup();
+      if (picked == null) return null;
+      var data = picked;
+
       if (data.length < 5 || data.length > _limit) throw const FormatException();
+      if (data.first == 123) {
+        if (teamWorkspaceId != null) return 'Select a local vault for JSON import.';
+        final json = jsonDecode(utf8.decode(data)) as Map;
+        if (json['schema'] != 'SmartDocs-JSON/1') throw const FormatException();
+        final manifest = utf8.encode(jsonEncode(json['database']));
+        if (manifest.length > _metadataLimit) throw const FormatException();
+        final binary = BytesBuilder(copy: false)
+          ..add((ByteData(4)..setUint32(0, manifest.length)).buffer.asUint8List())
+          ..add(manifest)
+          ..add(base64Decode(json['originalsBase64'] as String));
+        data = binary.takeBytes();
+      }
       final length = ByteData.sublistView(data).getUint32(0);
       if (length > _metadataLimit || length + 4 > data.length) throw const FormatException();
       var offset = 4 + length;
@@ -55,9 +83,11 @@ extension VaultBackup on LiveRepository {
       final files = header['files'] as List;
       if (files.isEmpty || files.length > 5000) throw const FormatException();
       final pending = <LocalDoc, Uint8List>{};
-      final seen = _docs.map((d) => d.id).toSet();
+      final seen = {..._docs.map((d) => d.id), ..._trash.map((d) => d.id)};
       for (final file in files) {
-        final d = LocalDoc.fromJson(file as Map<String, dynamic>);
+        final clean = Map<String, dynamic>.from(file as Map)
+          ..removeWhere((k, _) => const {'local','syncHash','trashedAt','path','history'}.contains(k));
+        final d = LocalDoc.fromJson(clean);
         if (d.size < 1 || d.size > 50 * 1024 * 1024 || offset + d.size > data.length ||
             d.originalName.length > 512 || d.originalName.isEmpty ||
             RegExp(r'[/\\\x00-\x1f]').hasMatch(d.originalName) ||
