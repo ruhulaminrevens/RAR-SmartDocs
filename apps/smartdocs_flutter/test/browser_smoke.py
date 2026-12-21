@@ -46,6 +46,26 @@ def check(width):
         command(root + "/url", {"url": "http://127.0.0.1:8123/"})
         wait_for(lambda: script("return !document.querySelector('#boot') && !!document.querySelector('flutter-view')"))
         print("Flutter first frame", width, flush=True)
+        # A real mouse-wheel notch over the app is held back and replayed as
+        # small eased steps (Apple-style glide); trackpad-sized deltas pass.
+        script("""
+          window.wheelLog = [];
+          document.querySelector('flutter-view').addEventListener('wheel',
+            (e) => window.wheelLog.push([e.isTrusted, e.deltaY, e.wheelDeltaY]), {capture:false});
+        """)
+        command(root + "/goog/cdp/execute", {"cmd": "Input.dispatchMouseEvent", "params": {
+            "type": "mouseWheel", "x": width // 2, "y": 400, "deltaX": 0, "deltaY": 120}})
+        wait_for(lambda: script("return window.wheelLog.length >= 4 && window.smartdocsWheelGlide.pending().y === 0"), 5)
+        log = script("return window.wheelLog")
+        assert all(not trusted for trusted, _, _ in log), log
+        assert abs(sum(d for _, d, _ in log) - 120) < 0.01, log
+        assert max(d for _, d, _ in log) < 40, log
+        script("window.wheelLog = []")
+        command(root + "/goog/cdp/execute", {"cmd": "Input.dispatchMouseEvent", "params": {
+            "type": "mouseWheel", "x": width // 2, "y": 400, "deltaX": 0, "deltaY": 7}})
+        wait_for(lambda: script("return window.wheelLog.length >= 1"), 5)
+        assert script("return window.wheelLog.length === 1 && window.wheelLog[0][0] === true"), script("return window.wheelLog")
+        print("PASS wheel glide: notch eased into small steps, trackpad passes", width, flush=True)
         script("""
           window.testPick = function(count) {
             window.pickedNames = null;

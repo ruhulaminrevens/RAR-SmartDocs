@@ -29,6 +29,7 @@ const types = {
   'jpeg': 'image/jpeg',
   'webp': 'image/webp',
   'vcf': 'text/vcard',
+  'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 };
 
 const _blockedSegments = {

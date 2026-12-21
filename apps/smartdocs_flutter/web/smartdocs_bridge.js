@@ -6,6 +6,50 @@
 (function () {
   'use strict';
 
+  // ---- Apple-style wheel glide for every Flutter scroll view --------------
+  // A mouse wheel notch arrives as one ~100 px jump. Here each notch is held
+  // back and replayed as small steps over a few frames with an ease-out, so
+  // every list, panel and dialog in the app glides instead of jumping.
+  // Trackpads already send smooth streams and are left alone, as are pinch
+  // zoom (ctrl), native page parts (HTML dialogs scroll themselves) and
+  // reduced motion.
+  (function wheelGlide() {
+    const reduce = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+    let pendX = 0, pendY = 0, raf = 0, last = null;
+    const isNotch = (e) => e.deltaMode === 1 ||
+      (e.deltaMode === 0 && typeof e.wheelDeltaY === 'number' && e.wheelDeltaY !== 0 && e.wheelDeltaY % 120 === 0 && Math.abs(e.deltaY) >= 50) ||
+      (e.deltaMode === 0 && typeof e.wheelDeltaX === 'number' && e.wheelDeltaX !== 0 && e.wheelDeltaX % 120 === 0 && Math.abs(e.deltaX) >= 50);
+    function step() {
+      raf = 0;
+      if (!last || !last.target.isConnected) { pendX = pendY = 0; return; }
+      let dx = pendX * 0.2, dy = pendY * 0.2;
+      if (Math.abs(pendX - dx) < 0.75) dx = pendX;
+      if (Math.abs(pendY - dy) < 0.75) dy = pendY;
+      pendX -= dx; pendY -= dy;
+      last.target.dispatchEvent(new WheelEvent('wheel', {
+        deltaX: dx, deltaY: dy, deltaMode: 0, clientX: last.clientX, clientY: last.clientY,
+        screenX: last.screenX, screenY: last.screenY, shiftKey: last.shiftKey,
+        bubbles: true, cancelable: true, composed: true,
+      }));
+      if (pendX !== 0 || pendY !== 0) raf = requestAnimationFrame(step);
+    }
+    window.addEventListener('wheel', (e) => {
+      if (!e.isTrusted || e.ctrlKey || e.metaKey || reduce.matches) return;
+      const t = e.target;
+      if (!t || !t.closest || !t.closest('flutter-view') || !isNotch(e)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const k = e.deltaMode === 1 ? 40 : 1;
+      // A new direction cancels the rest of the old glide.
+      if (Math.sign(e.deltaY) !== Math.sign(pendY) && pendY !== 0) pendY = 0;
+      if (Math.sign(e.deltaX) !== Math.sign(pendX) && pendX !== 0) pendX = 0;
+      pendX += e.deltaX * k; pendY += e.deltaY * k;
+      last = { target: t, clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY, shiftKey: e.shiftKey };
+      if (!raf) raf = requestAnimationFrame(step);
+    }, { capture: true, passive: false });
+    window.smartdocsWheelGlide = { pending: () => ({ x: pendX, y: pendY }) };
+  })();
+
   let installEvent;
   window.addEventListener('beforeinstallprompt', (event) => {
     event.preventDefault();
@@ -139,8 +183,8 @@
     input.click();
   });
 
-  const ACCEPT = /^(image\/(jpeg|png|webp|gif|bmp|tiff|heic|heif)|application\/pdf|text\/vcard)$/i;
-  const EXT = /\.(jpe?g|png|webp|gif|bmp|tiff?|heic|heif|pdf)$/i;
+  const ACCEPT = /^(image\/(jpeg|png|webp|gif|bmp|tiff|heic|heif)|application\/pdf|text\/vcard|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document)$/i;
+  const EXT = /\.(jpe?g|png|webp|gif|bmp|tiff?|heic|heif|pdf|docx)$/i;
   const MAX_BYTES = 50 * 1024 * 1024;
   const base = (p) => new URL(p, document.baseURI).href;
 
@@ -149,6 +193,7 @@
     if (file.type && file.type !== 'application/octet-stream') return file.type;
     const n = file.name.toLowerCase();
     if (n.endsWith('.pdf')) return 'application/pdf';
+    if (n.endsWith('.docx')) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     if (/\.jpe?g$/.test(n)) return 'image/jpeg';
     if (n.endsWith('.png')) return 'image/png';
     if (n.endsWith('.webp')) return 'image/webp';
@@ -271,13 +316,14 @@
         <h2 id="import-title">Choose documents</h2>
         <p>Local copies · Connected clouds (Drive, OneDrive, WebDAV, Dropbox) sync filed items. Originals stay unchanged.</p>
         ${usedMobileFallback ? '<p data-mobile-note>Mobile browser: Gallery / File Manager থেকে একাধিক ফাইল বাছা হয়েছে (পুরো folder scan-এর জন্য Android APK অথবা Share → SmartDocs ব্যবহার করুন)।</p>' : ''}
+        <div class="sd-filters">
         <div class="sd-search-row">
-          <input type="search" placeholder="Filter by filename, category or folder" aria-label="Filter files">
+          <input type="search" placeholder="Search name, type or folder" aria-label="Filter files">
           <select data-sort aria-label="Sort files">
-            <option value="smart">Sort: Smart match</option>
-            <option value="newest">Sort: Newest first</option>
-            <option value="largest">Sort: Largest first</option>
-            <option value="name">Sort: Name (A–Z)</option>
+            <option value="smart">Smart match</option>
+            <option value="newest">Newest first</option>
+            <option value="largest">Largest first</option>
+            <option value="name">Name (A–Z)</option>
           </select>
           ${topFolders.length > 1 ? '<select data-folder aria-label="Filter by subfolder"><option value="">All folders (' + topFolders.length + ')</option></select>' : ''}
         </div>
@@ -290,15 +336,16 @@
         </div>
         <div class="sd-tools">
           <div class="sd-tools-group">
-            <button type="button" data-all>Select visible</button>
-            <button type="button" data-none>Clear visible</button>
-            ${items.length > 50 ? '<button type="button" data-top>Select top 100</button>' : ''}
+            <button type="button" data-all title="Tick every file shown">Select shown</button>
+            <button type="button" data-none title="Untick every file shown">Clear shown</button>
+            ${items.length > 50 ? '<button type="button" data-top title="Tick the 100 best matches">Top 100</button>' : ''}
             ${items.length > 50 ? '<button type="button" data-clear-all>Clear all</button>' : ''}
           </div>
           <div class="sd-tools-group">
             ${tinyCount ? `<label class="sd-check"><input type="checkbox" data-hide-tiny ${hideTiny ? 'checked' : ''}>Skip tiny icons (${tinyCount})</label>` : ''}
             ${dupCount ? `<label class="sd-check"><input type="checkbox" data-hide-dup>Hide in-vault (${dupCount})</label>` : ''}
           </div>
+        </div>
         </div>
         <div class="sd-files"></div>
         <span class="sd-summary" role="status"></span>
@@ -614,7 +661,7 @@
       if (folder && !mobileFallback) {
         input.webkitdirectory = true;
       } else {
-        input.accept = 'image/*,application/pdf,.pdf,.vcf,text/vcard';
+        input.accept = 'image/*,application/pdf,.pdf,.docx,.vcf,text/vcard';
       }
       input.style.display = 'none';
       let done = false;

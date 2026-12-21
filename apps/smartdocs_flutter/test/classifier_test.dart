@@ -130,8 +130,8 @@ void main() {
     final r = c('Scan_20261221.pdf', 'NABIAD DISTRIBUTION LTD\nHead Office: Dhaka\nPhone: 0000 000000\nEmail: info@example.com\nwww.example.com');
     expect(r.category.code, 'letterhead');
     expect(shouldAutoFile(r), isFalse);
-    // A personal vault has no letterhead category, so the hint is ignored.
-    final p = classify(fileName: 'Scan.pdf', text: 'Phone: 0000\nEmail: a@example.com', categories: personalCategories, now: now);
-    expect(p.category.code, otherCode);
+    // Personal vaults have the same two folders.
+    final p = classify(fileName: 'My signature.png', categories: personalCategories, now: now);
+    expect(p.category.code, 'seal-signature');
   });
 }

@@ -62,6 +62,8 @@ const personalCategories = <DocCategory>[
   DocCategory(code: 'travel', en: 'Travel', bn: 'ভ্রমণ', keywords: ['travel', 'itinerary', 'ভ্রমণ']),
   DocCategory(code: 'family', en: 'Family', bn: 'পরিবার', keywords: ['family', 'পরিবার']),
   DocCategory(code: 'receipts', en: 'Receipts & Bills', bn: 'রসিদ ও বিল', perYear: true, keywords: ['receipt', 'invoice', 'bill', 'bills', 'রসিদ', 'বিল']),
+  DocCategory(code: 'letterhead', en: 'Letterhead & Pad', bn: 'লেটারহেড ও প্যাড', keywords: ['letterhead', 'letter head', 'letter pad', 'company pad', 'office pad', 'লেটারহেড', 'লেটার হেড', 'লেটার প্যাড', 'প্যাড'], nameKeywords: ['pad', 'lh']),
+  DocCategory(code: 'seal-signature', en: 'Seal & Signature', bn: 'সিল ও স্বাক্ষর', keywords: ['specimen signature', 'signature specimen', 'signature card', 'company seal', 'common seal', 'office seal', 'rubber stamp', 'নমুনা স্বাক্ষর', 'সিলমোহর', 'সীলমোহর'], nameKeywords: ['seal', 'stamp', 'signature', 'sign', 'sig', 'signatory', 'সিল', 'সীল', 'মোহর', 'স্বাক্ষর', 'দস্তখত']),
   DocCategory(code: otherCode, en: 'Other Documents', bn: 'অন্যান্য ডকুমেন্ট', keywords: []),
 ];
 
@@ -80,8 +82,6 @@ const companyCategories = <DocCategory>[
   DocCategory(code: 'advertisement-license', en: 'Advertisement License', bn: 'বিজ্ঞাপন লাইসেন্স', keywords: ['advertisement lic', 'advertisement license', 'advertisement licence', 'বিজ্ঞাপন']),
   DocCategory(code: 'trademark', en: 'Trademark', bn: 'ট্রেডমার্ক', keywords: ['trademark', 'trade mark', 'ট্রেডমার্ক']),
   DocCategory(code: 'membership', en: 'Membership', bn: 'সদস্যপদ', keywords: ['membership', 'chamber', 'association certificate', 'সদস্যপদ']),
-  DocCategory(code: 'letterhead', en: 'Letterhead & Pad', bn: 'লেটারহেড ও প্যাড', keywords: ['letterhead', 'letter head', 'letter pad', 'company pad', 'office pad', 'লেটারহেড', 'লেটার হেড', 'লেটার প্যাড', 'প্যাড'], nameKeywords: ['pad', 'lh']),
-  DocCategory(code: 'seal-signature', en: 'Seal & Signature', bn: 'সিল ও স্বাক্ষর', keywords: ['specimen signature', 'signature specimen', 'signature card', 'company seal', 'common seal', 'office seal', 'rubber stamp', 'নমুনা স্বাক্ষর', 'সিলমোহর', 'সীলমোহর'], nameKeywords: ['seal', 'stamp', 'signature', 'sign', 'sig', 'signatory', 'সিল', 'সীল', 'মোহর', 'স্বাক্ষর', 'দস্তখত']),
   DocCategory(code: 'other-licenses', en: 'Other Licenses', bn: 'অন্যান্য লাইসেন্স', keywords: ['license', 'licence', 'লাইসেন্স']),
   ...personalCategories,
 ];

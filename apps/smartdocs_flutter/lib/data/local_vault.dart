@@ -15,6 +15,7 @@ import '../cloud/storage_providers.dart';
 import '../domain/calendar.dart';
 import '../domain/categories.dart';
 import '../domain/classifier.dart';
+import '../domain/office_text.dart';
 import '../domain/scan_pdf.dart';
 import '../platform/bridge.dart';
 import 'models.dart';
@@ -852,7 +853,7 @@ class LiveRepository extends DocumentRepository {
         var text = '';
         String? readError;
         try {
-          text = extracted ?? await bridge.extractText(f);
+          text = extracted ?? (isDocx(f.name, f.mime) ? docxText(f.bytes) ?? '' : await bridge.extractText(f));
         } catch (e) {
           readError = '$e'.replaceFirst('Bad state: ', '');
         }

@@ -15,9 +15,18 @@ class ReleaseNote {
   final List<String> highlights;
 }
 
-const currentAppVersion = '0.3.7';
+const currentAppVersion = '0.3.8';
 
 const releaseNotes = <ReleaseNote>[
+  ReleaseNote(
+    version: '0.3.8',
+    date: '2026-12-21',
+    highlights: [
+      'Apple-style glide everywhere: every mouse-wheel scroll in the app (lists, panels, settings, dialogs) now eases smoothly instead of jumping, and every dialog fades and rises in.',
+      'Choose documents is more compact: search, folder and sort sit on one line, filters and select buttons stay on top while you scroll, and the file list gets more room.',
+      'Word (.docx) letterheads and pads are accepted, and their header text is read. Letterhead and Seal & Signature folders now exist in personal vaults too.',
+    ],
+  ),
   ReleaseNote(
     version: '0.3.7',
     date: '2026-12-21',

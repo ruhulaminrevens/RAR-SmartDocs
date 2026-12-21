@@ -182,3 +182,39 @@ class _HoverLiftState extends State<HoverLift> {
     );
   }
 }
+
+/// [showDialog] with the app's glide: the dialog fades in, rises a little
+/// and settles from 96% scale on [kGlide], and eases out faster on close.
+Future<T?> showGlideDialog<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool barrierDismissible = true,
+  bool useRootNavigator = true,
+}) {
+  final still = reduceMotion(context);
+  final themes = InheritedTheme.capture(from: context, to: Navigator.of(context, rootNavigator: useRootNavigator).context);
+  return showGeneralDialog<T>(
+    context: context,
+    useRootNavigator: useRootNavigator,
+    barrierDismissible: barrierDismissible,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    barrierColor: Colors.black54,
+    transitionDuration: Duration(milliseconds: still ? 1 : 360),
+    pageBuilder: (ctx, _, __) => themes.wrap(SafeArea(child: Builder(builder: builder))),
+    transitionBuilder: (ctx, animation, _, child) {
+      if (still) return child;
+      final curve = CurvedAnimation(parent: animation, curve: kGlide, reverseCurve: Curves.easeInCubic);
+      return FadeTransition(
+        opacity: curve,
+        child: AnimatedBuilder(
+          animation: curve,
+          builder: (_, c) => Transform.translate(
+            offset: Offset(0, 14 * (1 - curve.value)),
+            child: Transform.scale(scale: 0.96 + 0.04 * curve.value, child: c),
+          ),
+          child: child,
+        ),
+      );
+    },
+  );
+}

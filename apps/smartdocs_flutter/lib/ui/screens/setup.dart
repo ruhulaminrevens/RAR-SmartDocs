@@ -9,6 +9,7 @@ import '../../domain/releases.dart';
 import '../../platform/bridge.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
+import '../widgets/motion.dart' show showGlideDialog;
 import '../widgets/common.dart';
 import '../widgets/whats_new.dart';
 
@@ -59,7 +60,7 @@ class _SetupScreenState extends State<SetupScreen> {
     final id = repo.activeId;
     var name = rename ? repo.workspace.name : '';
     final form = GlobalKey<FormState>();
-    final result = await showDialog<String>(context: context, builder: (ctx) {
+    final result = await showGlideDialog<String>(context: context, builder: (ctx) {
       void save() {
         if (form.currentState!.validate()) Navigator.pop(ctx, name.trim());
       }
@@ -225,7 +226,7 @@ class _SetupScreenState extends State<SetupScreen> {
 
   Future<void> _confirmDrive(DocumentRepository repo) async {
     final count = repo.storage().waitingForCloud;
-    final connect = await showDialog<bool>(
+    final connect = await showGlideDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Connect and sync?'),
@@ -241,7 +242,7 @@ class _SetupScreenState extends State<SetupScreen> {
 
   Future<void> _confirmOneDrive(LiveRepository repo) async {
     final count = repo.storage().waitingForOneDrive;
-    final connect = await showDialog<bool>(
+    final connect = await showGlideDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Connect OneDrive?'),
@@ -260,7 +261,7 @@ class _SetupScreenState extends State<SetupScreen> {
     var user = repo.webDavSavedUser;
     var pass = '';
     final form = GlobalKey<FormState>();
-    final ok = await showDialog<bool>(
+    final ok = await showGlideDialog<bool>(
       context: context,
       builder: (ctx) {
         void submit() {
@@ -328,7 +329,7 @@ class _SetupScreenState extends State<SetupScreen> {
   Future<void> _connectDropboxDialog(LiveRepository repo) async {
     var token = '';
     final form = GlobalKey<FormState>();
-    final ok = await showDialog<bool>(
+    final ok = await showGlideDialog<bool>(
       context: context,
       builder: (ctx) {
         void submit() {
@@ -372,7 +373,7 @@ class _SetupScreenState extends State<SetupScreen> {
   Future<String?> _askNewPassphrase({required String title}) async {
     var pass = '';
     final form = GlobalKey<FormState>();
-    return showDialog<String>(
+    return showGlideDialog<String>(
       context: context,
       builder: (ctx) {
         void submit() {
@@ -418,7 +419,7 @@ class _SetupScreenState extends State<SetupScreen> {
   Future<String?> _askUnlockPassphrase() async {
     if (!mounted) return null;
     var pass = '';
-    return showDialog<String>(
+    return showGlideDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Encrypted backup'),
@@ -448,7 +449,7 @@ class _SetupScreenState extends State<SetupScreen> {
 
   Future<bool> _confirmRestore(LiveRepository repo, String source, int count) async {
     if (!mounted) return false;
-    return await showDialog<bool>(
+    return await showGlideDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Restore $count files?'),
@@ -468,7 +469,7 @@ class _SetupScreenState extends State<SetupScreen> {
       if (versions.isEmpty) {
         return 'Google Drive-এ RAR SmartDocs → ${repo.workspace.name} → Backups ফোল্ডারে কোনো backup পাওয়া যায়নি।';
       }
-      final picked = await showDialog<CloudBackupEntry>(
+      final picked = await showGlideDialog<CloudBackupEntry>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('Select Google Drive backup'),
@@ -1114,7 +1115,7 @@ class _SetupScreenState extends State<SetupScreen> {
                             : () async {
                                 final name = repo.workspace.name;
                                 final target = repo.backupTarget;
-                                final ok = await showDialog<bool>(
+                                final ok = await showGlideDialog<bool>(
                                   context: context,
                                   builder: (ctx) => AlertDialog(
                                     title: Text('Back up $name?'),

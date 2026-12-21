@@ -27,21 +27,52 @@
     .sd-import::backdrop { background:#091415aa; }
     .sd-import h2 { margin:0; letter-spacing:-.4px; font-size:19px; }
     .sd-import p,.sd-summary { color:#BDCCE7; margin:6px 0 10px; font-size:13px; }
-    .sd-search-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-    .sd-import input[type=search] { box-sizing:border-box; flex:1 1 220px; min-width:0; border:1px solid #657CA1; border-radius:8px;
-      color:white; padding:10px 12px; background:#05070F; font-size:14px; }
-    .sd-import select { box-sizing:border-box; max-width:100%; border:1px solid #3A477A; border-radius:8px;
-      color:#ECFAFF; padding:10px 10px; background:#05070F; font-size:13px; min-height:42px; }
-    .sd-chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; align-items:center; }
-    .sd-chip { cursor:pointer; padding:6px 11px; min-height:34px !important; border-radius:99px !important;
-      border:1px solid #2D3868 !important; background:#111834 !important; color:#C4D2EE !important; font-size:12px; font-weight:600; }
+    /* Compact filter header: one row on desktop, two on phones, stays on top
+       while the list scrolls so the file list gets the room. */
+    .sd-filters { position:sticky; top:calc(-1 * clamp(14px,3.5vw,24px)); z-index:2; margin:0 calc(-1 * clamp(14px,3.5vw,24px));
+      padding:8px clamp(14px,3.5vw,24px) 8px; background:linear-gradient(#0C1124 82%, #0C112400); }
+    .sd-search-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,200px) auto; grid-template-areas:"q f s"; gap:8px; align-items:center; }
+    .sd-search-row input[type=search] { grid-area:q; }
+    .sd-search-row [data-folder] { grid-area:f; }
+    .sd-search-row [data-sort] { grid-area:s; }
+    .sd-search-row:not(:has([data-folder])) { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"q s"; }
+    @media (max-width:560px) {
+      .sd-search-row { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"q q" "f s"; }
+      .sd-search-row:not(:has([data-folder])) { grid-template-areas:"q s"; }
+    }
+    .sd-import input[type=search] { box-sizing:border-box; width:100%; min-width:0; height:38px; border:1px solid #3A477A; border-radius:10px;
+      color:white; padding:0 12px 0 34px; font-size:13.5px; outline:none; transition:border-color .2s, box-shadow .2s;
+      background:#05070F url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2394A8CE' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='m11 11 3.5 3.5'/%3E%3C/svg%3E") no-repeat 11px 50%; }
+    .sd-import input[type=search]:focus { border-color:#6E8CFF; box-shadow:0 0 0 3px #5E8BFF33; }
+    .sd-import select { box-sizing:border-box; width:100%; max-width:100%; height:38px; border:1px solid #3A477A; border-radius:10px;
+      color:#ECFAFF; padding:0 10px; background:#05070F; font-size:12.5px; text-overflow:ellipsis; }
+    .sd-chips { display:flex; flex-wrap:nowrap; gap:6px; align-items:center; overflow-x:auto; scrollbar-width:none; flex:1; min-width:0;
+      -webkit-mask:linear-gradient(90deg,#000 90%,transparent); mask:linear-gradient(90deg,#000 90%,transparent); padding-right:18px; }
+    .sd-chips::-webkit-scrollbar { display:none; }
+    .sd-chip { cursor:pointer; flex:none; padding:0 12px !important; height:30px; border-radius:99px !important;
+      border:1px solid #2D3868 !important; background:#111834 !important; color:#C4D2EE !important; font-size:12px !important; font-weight:600;
+      transition:background .25s, border-color .25s, color .25s, transform .2s; }
+    .sd-chip:hover { transform:translateY(-1px); }
     .sd-chip[aria-pressed="true"] { background:#23316B !important; border-color:#5E8BFF !important; color:#FFFFFF !important; }
     .sd-tools { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-top:10px; }
-    .sd-tools-group { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+    .sd-filters .sd-tools { margin-top:6px; }
+    .sd-tools-group { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
+    .sd-filters .sd-tools-group button { padding:0 10px; height:28px; font-size:12px; font-weight:600; color:#AFC0E6;
+      background:transparent; border:1px solid #26305A; border-radius:99px; transition:background .2s, color .2s; }
+    .sd-filters .sd-tools-group button:hover { background:#161D3A; color:#FFFFFF; }
+    .sd-filters .sd-check { font-size:12px; }
+    .sd-import.light .sd-filters { background:linear-gradient(#FFFFFF 82%, #FFFFFF00); }
+    .sd-import.light .sd-filters .sd-tools-group button { color:#3A4B73; border-color:#D5DDEE; }
+    /* Dialogs glide in instead of popping. */
+    .sd-import[open] { animation:sd-in .42s cubic-bezier(.16,1,.3,1); }
+    .sd-import[open]::backdrop { animation:sd-fade .42s ease-out; }
+    @keyframes sd-in { from { opacity:0; transform:translateY(14px) scale(.97); } to { opacity:1; transform:none; } }
+    @keyframes sd-fade { from { opacity:0; } to { opacity:1; } }
+    @media (prefers-reduced-motion: reduce) { .sd-import[open], .sd-import[open]::backdrop { animation:none; } }
     .sd-import button { cursor:pointer; padding:10px 14px; color:#ECFAFF; border:0; background:#161D3A; border-radius:10px; font-weight:600; font-size:13px; }
     .sd-import button[data-import] { background:linear-gradient(135deg,#6D35FF,#3D6BFF 55%,#2FC4F0); color:white; }
     .sd-import button:disabled { opacity:.45; cursor:not-allowed; }
-    .sd-files { max-height:36dvh; overflow:auto; margin:10px 0; border-block:1px solid #253759; }
+    .sd-files { max-height:48dvh; overscroll-behavior:contain; scroll-behavior:smooth; overflow:auto; margin:10px 0; border-block:1px solid #253759; }
     .sd-files label { display:flex; gap:10px; align-items:flex-start; padding:9px 6px; overflow-wrap:anywhere; cursor:pointer; border-bottom:1px solid #16203E; }
     .sd-files label:last-child { border-bottom:0; }
     .sd-files label:hover { background:#161D3A; }
@@ -83,6 +114,8 @@
     .sd-import :focus-visible { outline:2px solid #81CDFF; outline-offset:2px; }
     .sd-import.light :focus-visible { outline-color:#1957DB; }
     .sd-import button { min-height:42px; }
+    .sd-filters button { min-height:0; }
+    @media (max-width:560px) { .sd-filters .sd-tools { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; } .sd-filters .sd-tools-group { flex-wrap:nowrap; } .sd-filters .sd-tools-group > * { flex:none; } }
     html.light, html.light body { background:#F4F5FD; }
     html.light #boot { color:#474C70; background: radial-gradient(60% 50% at 50% 42%, #5B2EE614, transparent 70%); }
   </style>

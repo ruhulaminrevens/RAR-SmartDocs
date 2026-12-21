@@ -122,7 +122,7 @@ class _AppShellState extends State<AppShell> {
     if (_searchOpen || ModalRoute.of(context)?.isCurrent != true) return;
     _searchOpen = true;
     try {
-      final hit = await showDialog<DocumentHit>(
+      final hit = await showGlideDialog<DocumentHit>(
         context: context, builder: (_) => DocumentSearch(repository: _repo));
       if (mounted && hit != null) _open(hit.id, hit.review);
     } finally {

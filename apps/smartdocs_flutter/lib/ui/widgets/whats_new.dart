@@ -1,3 +1,4 @@
+import 'motion.dart' show showGlideDialog;
 import 'package:flutter/material.dart';
 
 import '../../domain/releases.dart';
@@ -7,7 +8,7 @@ import '../../theme/tokens.dart';
 /// Shows the "What's new" release notes board modeled after a clean gradient
 /// header modal with scrollable version cards and a CURRENT pill badge.
 Future<void> showWhatsNewDialog(BuildContext context, {String? highlightVersion}) =>
-    showDialog<void>(
+    showGlideDialog<void>(
       context: context,
       builder: (_) => WhatsNewDialog(highlightVersion: highlightVersion ?? currentAppVersion),
     );

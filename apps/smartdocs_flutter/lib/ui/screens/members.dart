@@ -6,6 +6,7 @@ import '../../data/local_vault.dart';
 import '../../data/repository.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
+import '../widgets/motion.dart' show showGlideDialog;
 import '../widgets/common.dart';
 
 /// Sign-in, the workspace's members, invitations and roles.
@@ -332,7 +333,7 @@ class _MembersScreenState extends State<MembersScreen> {
   }
 
   Future<void> _confirmRemove(CloudMember m, bool mine) async {
-    final yes = await showDialog<bool>(
+    final yes = await showGlideDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: Palette.of(context).panelRaised,

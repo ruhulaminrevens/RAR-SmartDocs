@@ -7,6 +7,7 @@ import '../../data/local_vault.dart';
 import '../../data/repository.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
+import '../widgets/motion.dart' show showGlideDialog;
 import '../widgets/archive_art.dart';
 import '../widgets/common.dart';
 
@@ -37,7 +38,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
   }
 
   Future<void> _change(ReviewItem item) async {
-    final result = await showDialog<(String, String, DateTime?)>(
+    final result = await showGlideDialog<(String, String, DateTime?)>(
       context: context,
       builder: (_) => _ChangeDialog(item: item, repository: widget.repository),
     );
@@ -105,7 +106,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
           onApprove: () => widget.run(() => widget.repository.approve(item.id)),
           onChange: () => _change(item),
           onReject: () async {
-            final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+            final ok = await showGlideDialog<bool>(context: context, builder: (ctx) => AlertDialog(
               title: const Text('Reject this document?'),
               content: Text('${item.fileName} will be removed from this queue. The source file stays unchanged.'),
               actions: [

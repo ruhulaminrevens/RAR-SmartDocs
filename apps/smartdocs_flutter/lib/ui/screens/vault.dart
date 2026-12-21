@@ -8,6 +8,7 @@ import '../../data/local_vault.dart';
 import '../../data/repository.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
+import '../widgets/motion.dart' show showGlideDialog;
 import '../widgets/archive_art.dart';
 import '../widgets/common.dart';
 import '../widgets/smart_folders.dart';
@@ -73,7 +74,7 @@ class _VaultScreenState extends State<VaultScreen> {
       (_folder.isEmpty || d.folderKey == _folder || d.folderKey.startsWith('$_folder/'));
 
   Future<void> _remove(VaultDocument doc) async {
-    final ok = await showDialog<bool>(
+    final ok = await showGlideDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
         backgroundColor: Palette.of(context).panelRaised,
@@ -150,7 +151,7 @@ class _VaultScreenState extends State<VaultScreen> {
             SecondaryButton(
               label: 'Trash (${repo.trash().length})',
               icon: Icons.delete_outline_rounded,
-              onPressed: () => showDialog<void>(
+              onPressed: () => showGlideDialog<void>(
                 context: context,
                 builder: (_) => _TrashDialog(repository: repo, run: widget.run),
               ),
@@ -832,7 +833,7 @@ class _TrashDialog extends StatelessWidget {
                                       tooltip: 'Delete forever',
                                       icon: Icon(Icons.delete_forever_outlined, color: p.red),
                                       onPressed: () async {
-                                        final ok = await showDialog<bool>(
+                                        final ok = await showGlideDialog<bool>(
                                           context: context,
                                           builder: (c) => AlertDialog(
                                             backgroundColor: p.panelRaised,
