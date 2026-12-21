@@ -165,12 +165,21 @@ class _AppShellState extends State<AppShell> {
 
   void _toast(String message) {
     if (!mounted) return;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final wideToast = screenWidth >= 520;
+    final p = Palette.of(context);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
         content: Text(message),
         behavior: SnackBarBehavior.floating,
-        backgroundColor: Palette.of(context).panelRaised,
+        width: wideToast ? 460 : null,
+        margin: wideToast ? null : const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        showCloseIcon: true,
+        closeIconColor: p.muted,
+        dismissDirection: DismissDirection.horizontal,
+        elevation: 6,
+        backgroundColor: p.panelRaised,
         duration: const Duration(seconds: 6),
       ));
   }
