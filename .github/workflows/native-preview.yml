@@ -40,7 +40,12 @@ jobs:
           mkdir -p "$HOME/.gradle/init.d"
           cat > "$HOME/.gradle/init.d/central-mirror.gradle" <<'EOF'
           def centralMirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def redirect = { repo ->
+            if (repo instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository &&
+                repo.url?.host == 'repo.maven.apache.org') repo.url = centralMirror
+          }
           beforeSettings { settings ->
+            settings.dependencyResolutionManagement.repositories.all(redirect)
             settings.pluginManagement.repositories {
               maven { url = centralMirror }
               gradlePluginPortal()
@@ -48,7 +53,7 @@ jobs:
           }
           gradle.beforeProject { project ->
             project.buildscript.repositories.maven { url = centralMirror }
-            project.repositories.maven { url = centralMirror }
+            project.repositories.all(redirect)
           }
           EOF
       - name: Generate isolated QA runners
