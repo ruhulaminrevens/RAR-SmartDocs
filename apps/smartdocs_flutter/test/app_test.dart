@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart' show TextField, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartdocs/app.dart';
+import 'package:smartdocs/ui/widgets/smart_folders.dart';
 import 'package:smartdocs/cloud/cloud_account.dart';
 import 'package:smartdocs/platform/bridge.dart';
 import 'package:smartdocs/platform/bridge_memory.dart';
@@ -22,6 +23,61 @@ Future<void> pumpAt(WidgetTester tester, Size size, {bool demo = true, MemoryBri
 }
 
 void main() {
+  test('Smart folders use exact category boundaries and support years', () {
+    expect(SmartFolder.travel.containsKey('passport'), isTrue);
+    expect(SmartFolder.travel.containsKey('visa'), isTrue);
+    expect(SmartFolder.money.containsKey('tax/2026'), isTrue);
+    expect(SmartFolder.licenses.containsKey('trade-license/2026'), isTrue);
+    expect(SmartFolder.licenses.containsKey('trade-license-copy'), isFalse);
+    expect(SmartFolder.identity.containsKey('passport'), isFalse);
+  });
+
+  testWidgets('smart folders scope exports and clear on exit', (tester) async {
+    await pumpAt(tester, const Size(1440, 1000));
+    expect(find.text('3 files'), findsOneWidget);
+    await tester.tap(find.text('Licences'));
+    await tester.pumpAndSettle();
+    expect(find.text('Export results (3)'), findsOneWidget);
+    await tester.tap(find.text('Exit folder'));
+    await tester.pumpAndSettle();
+    expect(find.text('Export results (4)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('phone opens Travel and navigates without opening drawer', (tester) async {
+    await pumpAt(tester, const Size(360, 780), demo: false);
+    expect(find.text('Licences'), findsNothing);
+    await tester.ensureVisible(find.text('Travel'));
+    await tester.tap(find.text('Travel'));
+    await tester.pumpAndSettle();
+    expect(find.text('No files in Travel'), findsOneWidget);
+    await tester.tap(find.text('Review'));
+    await tester.pumpAndSettle();
+    expect(find.text('Review queue is clear'), findsOneWidget);
+    await tester.tap(find.text('Files'));
+    await tester.pumpAndSettle();
+    expect(find.text('All documents'), findsOneWidget);
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    expect(find.text('Smart folders'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('search chips combine with query and clear together', (tester) async {
+    await pumpAt(tester, const Size(1440, 920));
+    await tester.tap(find.text('Search documents'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Pending'));
+    await tester.pump();
+    expect(find.textContaining('4 results'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'xyz-no-result');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pump();
+    expect(find.textContaining('8 results'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('compact dashboard pairs metrics and shows the actual queue size', (tester) async {
     await pumpAt(tester, const Size(360, 800));
     final first = find.byKey(const ValueKey('metric-0'));

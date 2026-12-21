@@ -4,7 +4,8 @@ import '../../data/models.dart';
 import '../../data/repository.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
-import '../widgets/archive_art.dart';
+import '../widgets/scanner.dart';
+import '../widgets/smart_folders.dart';
 import '../widgets/common.dart';
 
 const _stageIcons = <IconData>[
@@ -34,6 +35,7 @@ class CommandCenterScreen extends StatelessWidget {
     required this.onBackup,
     required this.onStorage,
     required this.onDocument,
+    required this.onFolder,
   });
 
   final DocumentRepository repository;
@@ -44,15 +46,20 @@ class CommandCenterScreen extends StatelessWidget {
   final VoidCallback onBackup;
   final VoidCallback onStorage;
   final void Function(String, bool) onDocument;
+  final ValueChanged<SmartFolder> onFolder;
 
   @override
   Widget build(BuildContext context) {
     final busy = repository.busyMessage != null;
     final demo = repository.isSample;
     final empty = repository.isEmpty;
+    final folders = SmartFolders(repo: repository, onOpen: onFolder, onAll: onOpenVault);
+    final waiting = repository.waitingCount;
+    final storage = repository.storage();
+    final checkDrive = !demo && waiting == 0 && storage.filesInVault > storage.inCloud;
     return PageFrame(children: [
       if (empty)
-        _Welcome(repository: repository, run: run, onSetup: onSetup,
+        _Welcome(repository: repository, run: run, onSetup: onSetup, folders: folders,
             onBackup: onBackup, onStorage: onStorage)
       else ...[
         PageHeader(
@@ -68,19 +75,25 @@ class CommandCenterScreen extends StatelessWidget {
             ],
           ],
         ),
-        if (repository.waitingCount > 0)
-          Material(
-            color: Palette.of(context).amber.withAlpha(18),
-            borderRadius: BorderRadius.circular(14),
-            child: ListTile(
-              onTap: onOpenReview,
-              leading: Icon(Icons.fact_check_outlined, color: Palette.of(context).amber),
-              title: Text('${repository.waitingCount} awaiting review'),
-              subtitle: const Text('ফাইলের ধরন ও মেয়াদ মিলিয়ে নিন'),
-              trailing: Icon(Icons.arrow_forward_rounded, color: Palette.of(context).accent),
+        ScanSurface(
+          compact: true,
+          title: waiting > 0 ? '$waiting awaiting review'
+              : checkDrive ? '${storage.filesInVault - storage.inCloud} unverified in Drive'
+              : 'Review queue clear',
+          description: waiting > 0 ? 'ফাইলের ধরন ও মেয়াদ মিলিয়ে নিন।'
+              : checkDrive ? 'Drive-এ কোন কপিগুলো যাচাই করা বাকি, দেখে নিন।'
+              : 'ফাইল খুঁজতে নাম, ধরন বা নথির ভেতরের লেখা ব্যবহার করুন।',
+          actions: [
+            _ScanButton(
+              label: waiting > 0 ? 'Review next' : checkDrive ? 'Check storage' : 'Browse files',
+              icon: waiting > 0 ? Icons.fact_check_outlined
+                  : checkDrive ? Icons.cloud_outlined : Icons.folder_open_outlined,
+              onPressed: waiting > 0 ? onOpenReview : checkDrive ? onStorage : onOpenVault,
             ),
-          ),
+          ],
+        ),
         _KpiGrid(kpis: repository.kpis()),
+        folders,
       ],
       if (!empty) LayoutBuilder(builder: (context, c) {
         final intake = _IntakeTable(items: repository.intake(), onDocument: onDocument, onOpenVault: onOpenVault);
@@ -474,8 +487,35 @@ class _Aside extends StatelessWidget {
   }
 }
 
+class _ScanButton extends StatelessWidget {
+  const _ScanButton({required this.label, required this.onPressed, required this.icon, this.secondary = false});
+  final String label;
+  final IconData icon;
+  final VoidCallback? onPressed;
+  final bool secondary;
+
+  @override
+  Widget build(BuildContext context) {
+    return FilledButton.icon(
+      icon: Icon(icon, size: 19), label: Text(label),
+      onPressed: onPressed,
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        backgroundColor: secondary ? const Color(0x1FFFFFFF) : const Color(0xFF99EDFF),
+        foregroundColor: secondary ? Colors.white : const Color(0xFF041F45),
+        disabledForegroundColor: Colors.white70,
+        disabledBackgroundColor: Colors.white12,
+        side: secondary ? const BorderSide(color: Color(0x709FC9FF)) : null,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+    );
+  }
+}
+
 class _Welcome extends StatelessWidget {
-  const _Welcome({required this.repository, required this.run, required this.onSetup,
+  final Widget folders;
+  const _Welcome({required this.repository, required this.run, required this.onSetup, required this.folders,
     required this.onStorage, required this.onBackup});
   final DocumentRepository repository;
   final RunAction run;
@@ -496,50 +536,25 @@ class _Welcome extends StatelessWidget {
         IconButton(tooltip: 'Workspace settings', icon: const Icon(Icons.tune_rounded), onPressed: onSetup),
       ]),
       const SizedBox(height: Space.lg),
-      Panel(
-        padding: EdgeInsets.zero,
-        child: LayoutBuilder(builder: (_, c) {
-          final wide = c.maxWidth >= 700;
-          final content = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Icon(Icons.folder_outlined, size: 18, color: p.accent),
-              const SizedBox(width: Space.sm),
-              Expanded(child: Text(repository.workspace.name, style: t.labelLarge?.copyWith(color: p.accent),
-                  maxLines: 2, overflow: TextOverflow.ellipsis)),
-              if (!wide) const ArchiveArt(ArchiveScene.intake, width: 86),
-            ]),
-            SizedBox(height: wide ? Space.lg : Space.xs),
-            Text('প্রথম নথি যোগ করুন', style: t.headlineSmall?.copyWith(
-              fontSize: wide ? 28 : 22, height: 1.45, fontWeight: FontWeight.w600)),
-            const SizedBox(height: Space.sm),
-            Text(wide ? 'Drop PDFs, images or vCards here, or select them below.'
-                      : 'Choose a PDF, image or vCard from your device.', style: t.bodyMedium),
-            Text('নথির ধরন নিশ্চিত না হলে Review queue-তে দেখাবে।',
-              style: t.bodyMedium?.copyWith(color: p.muted)),
-            const SizedBox(height: Space.xl),
-            Wrap(spacing: Space.md, runSpacing: Space.sm, children: [
-              PrimaryButton(label: 'Add documents', icon: Icons.add_rounded,
-                onPressed: busy ? null : () => run(() => repository.addFiles())),
-              SecondaryButton(label: 'Scan a folder', icon: Icons.folder_open_rounded,
-                onPressed: busy ? null : () => run(() => repository.addFiles(folder: true))),
-            ]),
-          ]);
-          return Padding(
-            padding: EdgeInsets.all(wide ? 32 : Space.lg),
-            child: Row(children: [
-              Expanded(child: content),
-              if (wide) ArchiveArt(ArchiveScene.intake, width: c.maxWidth >= 900 ? 310 : 208),
-            ]),
-          );
-        }),
+      ScanSurface(
+        title: 'প্রথম নথি যোগ করুন',
+        description: MediaQuery.sizeOf(context).width < 700
+            ? 'PDF, ছবি বা vCard বেছে নিন। SmartDocs ধরন অনুযায়ী সাজাবে।'
+            : 'Drop PDFs, images or vCards here.\nবাংলা ও ইংরেজি নথি পড়ার পর ধরন অনুযায়ী সাজাবে।',
+        actions: [
+          _ScanButton(label: 'Add documents', icon: Icons.add_rounded,
+            onPressed: busy ? null : () => run(() => repository.addFiles())),
+          _ScanButton(label: 'Scan a folder', icon: Icons.folder_open_rounded, secondary: true,
+            onPressed: busy ? null : () => run(() => repository.addFiles(folder: true))),
+        ],
       ),
       const SizedBox(height: Space.lg),
-      Text('Before you import', style: t.titleLarge),
-      const SizedBox(height: Space.md),
+      folders,
+      const SizedBox(height: Space.xxl),
       Panel(padding: EdgeInsets.zero, child: Column(children: [
         ListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.xs),
-          leading: Icon(Icons.storage_outlined, color: p.accent),
+          leading: IconTile(icon: Icons.storage_outlined, color: p.accent),
           title: Text(connected ? 'Google Drive connected' : 'Saved in this browser', style: t.titleMedium),
           subtitle: Text(connected ? 'এই সেশনে filed documents Drive-এ sync হবে।'
               : 'মূল ফাইল আপনার কাছেই থাকবে। Browser data মুছলে এখানকার কপি হারাতে পারেন।', style: t.bodySmall),
@@ -548,7 +563,7 @@ class _Welcome extends StatelessWidget {
         const Divider(height: 1),
         ListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.xs),
-          leading: Icon(Icons.restore_rounded, color: p.accent),
+          leading: IconTile(icon: Icons.restore_rounded, color: p.accent),
           title: Text('Backup & restore', style: t.titleMedium),
           subtitle: Text('Guest ও account-এর নথি আলাদা। আগের নথি আনতে .smartdocs backup ব্যবহার করুন।',
               style: t.bodySmall),
@@ -556,7 +571,7 @@ class _Welcome extends StatelessWidget {
         ),
         const Divider(height: 1),
         ExpansionTile(
-          leading: Icon(Icons.chat_outlined, color: p.accent),
+          leading: IconTile(icon: Icons.chat_outlined, color: p.green),
           title: Text('WhatsApp attachments', style: t.titleMedium),
           expandedCrossAxisAlignment: CrossAxisAlignment.start,
           childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),

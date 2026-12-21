@@ -9,9 +9,11 @@ import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../widgets/archive_art.dart';
 import '../widgets/common.dart';
+import '../widgets/smart_folders.dart';
 
 class VaultScreen extends StatefulWidget {
-  const VaultScreen({super.key, required this.repository, required this.run, this.target});
+  const VaultScreen({super.key, required this.repository, required this.run, this.target, this.collection});
+  final SmartFolder? collection;
   final String? target;
 
   final DocumentRepository repository;
@@ -22,7 +24,8 @@ class VaultScreen extends StatefulWidget {
 }
 
 class _VaultScreenState extends State<VaultScreen> {
-  late String _folder = widget.repository.isSample ? 'trade-license/2026' : '';
+  late SmartFolder? _group = widget.collection;
+  late String _folder = widget.repository.isSample && _group == null ? 'trade-license/2026' : '';
   static const _pageSize = 12;
   int _page = 0;
   String? _selectedId;
@@ -64,7 +67,8 @@ class _VaultScreenState extends State<VaultScreen> {
 
   bool _grid = true;
 
-  bool _inFolder(VaultDocument d) => _folder.isEmpty || d.folderKey == _folder || d.folderKey.startsWith('$_folder/');
+  bool _inFolder(VaultDocument d) => _group?.containsKey(d.folderKey) ??
+      (_folder.isEmpty || d.folderKey == _folder || d.folderKey.startsWith('$_folder/'));
 
   Future<void> _remove(VaultDocument doc) async {
     final ok = await showDialog<bool>(
@@ -92,9 +96,11 @@ class _VaultScreenState extends State<VaultScreen> {
     final folders = repo.folders();
     final documents = repo.documents();
     final matches = documents.where(_inFolder).where((d) {
-      final pdf = d.mime == 'application/pdf' || d.fileName.toLowerCase().endsWith('.pdf');
+      final name = d.fileName.toLowerCase();
+      final pdf = d.mime == 'application/pdf' || name.endsWith('.pdf');
+      final photo = d.mime.startsWith('image/') || RegExp(r'\.(jpg|jpeg|webp|png)$').hasMatch(name);
       if (_pending && d.status == DocStatus.verified) return false;
-      return _type == 'All files' || (_type == 'PDF' ? pdf : !pdf);
+      return _type == 'All files' || (_type == 'PDF' ? pdf : photo);
     }).toList();
     if (_order == 'Name A–Z') matches.sort((a,b) => a.fileName.toLowerCase().compareTo(b.fileName.toLowerCase()));
     if (_order == 'Expiry first') {
@@ -118,7 +124,7 @@ class _VaultScreenState extends State<VaultScreen> {
     return PageFrame(children: [
       PageHeader(
         kicker: 'VAULT · ${repo.workspace.name.toUpperCase()}',
-        title: title,
+        title: _group?.label ?? title,
         actions: [
           if (repo.isSample) const SampleBanner(),
           if (documents.isNotEmpty) SecondaryButton(
@@ -135,6 +141,17 @@ class _VaultScreenState extends State<VaultScreen> {
           ),
         ],
       ),
+      if (_group case final group?)
+        Row(children: [
+          Icon(group.icon, color: Palette.of(context).accent),
+          const SizedBox(width: 10),
+          Expanded(child: Text(group.types(repo), style: Theme.of(context).textTheme.bodySmall)),
+          TextButton(onPressed: () => setState(() {
+            _group = null;
+            _folder = '';
+            _reset();
+          }), child: const Text('Exit folder')),
+        ]),
       if (documents.isNotEmpty) Wrap(spacing: 10, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
         _picker('File type', const ['All files', 'PDF', 'Images'], _type, (v) => _type = v),
         _picker('Sort files', const ['Newest', 'Name A–Z', 'Expiry first'], _order, (v) => _order = v),
@@ -163,15 +180,19 @@ class _VaultScreenState extends State<VaultScreen> {
       LayoutBuilder(builder: (context, c) {
         final tree = _FolderTree(
           folders: folders,
-          selected: _folder,
+          selected: _group == null ? _folder : null,
           provider: repo.storage().provider,
           onSelect: (k) => setState(() {
+            _group = null;
             _folder = k;
             _reset();
           }),
         );
         if (docs.isEmpty) {
-          final empty = repo.isEmpty
+          final empty = _group != null && !documents.any(_inFolder)
+              ? ArchiveEmpty(ArchiveScene.filed, 'No files in ${_group!.label}',
+                  'এই ধরনের নথি ফাইল হলে এখানে দেখা যাবে। অন্য নথি দেখতে Exit folder চাপুন।')
+              : repo.isEmpty
               ? const ArchiveEmpty(ArchiveScene.filed, 'Your vault is empty',
                   'Add documents দিয়ে ফাইল বেছে নিন। নথিগুলো এখানে সাজানো থাকবে।')
               : documents.isEmpty
@@ -283,7 +304,7 @@ class _FolderTree extends StatelessWidget {
   const _FolderTree({required this.folders, required this.selected, required this.provider, required this.onSelect});
 
   final List<VaultFolder> folders;
-  final String selected;
+  final String? selected;
   final String provider;
   final void Function(String key) onSelect;
 

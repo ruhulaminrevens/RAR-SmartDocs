@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-/// Archive surfaces, ink and functional colours. Pair status with text.
+/// Workspace surfaces, ink and functional colours. Pair status with text.
 abstract final class AppColors {
-  static const action = Color(0xFF09675C);
+  static const action = Color(0xFF1957DB);
   static const paper = Color(0xFFFBF6E7);
   static const paperShade = Color(0xFFEFE5CA);
   static const ink = Color(0xFF2E2A22);
@@ -17,8 +17,8 @@ abstract final class AppFonts {
 }
 
 abstract final class AppRadii {
-  static const card = 12.0;
-  static const control = 8.0;
+  static const card = 18.0;
+  static const control = 12.0;
   static const chip = 999.0;
 }
 
@@ -37,18 +37,18 @@ class Palette {
   final bool light;
   static Palette of(BuildContext context) => Palette(Theme.of(context).brightness == Brightness.light);
 
-  Color get background => _tone(0xFFF5F6F3, 0xFF101617);
-  Color get panel => _tone(0xFFFFFFFF, 0xFF192123);
-  Color get panelRaised => _tone(0xFFFFFFFF, 0xFF212D30);
-  Color get line => _tone(0xFFDCE2DD, 0xFF314244);
-  Color get lineStrong => _tone(0xFF87958F, 0xFF687F82);
-  Color get wash => _tone(0xFFEEF2EF, 0xFF253133);
-  Color get selection => _tone(0xFFDCEFE9, 0xFF173F39);
-  Color get text => _tone(0xFF162925, 0xFFEDF5F2);
-  Color get muted => _tone(0xFF465B55, 0xFFB6C9C6);
-  Color get dim => _tone(0xFF53665F, 0xFFA0B5B3);
-  Color get accent => _tone(0xFF075E53, 0xFF80DDC6);
-  Color get secondary => _tone(0xFF335D81, 0xFFA0CBF3);
+  Color get background => _tone(0xFFF2F5FC, 0xFF080F20);
+  Color get panel => _tone(0xFFFFFFFF, 0xFF101C33);
+  Color get panelRaised => _tone(0xFFFFFFFF, 0xFF162440);
+  Color get line => _tone(0xFFDDE5F3, 0xFF253759);
+  Color get lineStrong => _tone(0xFF7587A3, 0xFF657CA1);
+  Color get wash => _tone(0xFFECF1FA, 0xFF1A2B47);
+  Color get selection => _tone(0xFFE1ECFF, 0xFF183767);
+  Color get text => _tone(0xFF101F40, 0xFFECFAFF);
+  Color get muted => _tone(0xFF425479, 0xFFBDCCE7);
+  Color get dim => _tone(0xFF526484, 0xFFA4B7D6);
+  Color get accent => _tone(0xFF124DC7, 0xFF81CDFF);
+  Color get secondary => _tone(0xFF096575, 0xFF68E6DE);
   Color get green => _tone(0xFF216440, 0xFF88E4AA);
   Color get amber => _tone(0xFF8A4609, 0xFFF5BF70);
   Color get red => _tone(0xFFAC293B, 0xFFFF9BA8);

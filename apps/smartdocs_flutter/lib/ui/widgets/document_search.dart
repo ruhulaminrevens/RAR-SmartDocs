@@ -41,6 +41,7 @@ class _DocumentSearchState extends State<DocumentSearch> {
   final _input = TextEditingController();
   final _focus = FocusNode();
   String _query = '';
+  String _filter = 'All';
 
   @override
   void dispose() {
@@ -51,14 +52,25 @@ class _DocumentSearchState extends State<DocumentSearch> {
 
   void _clear() {
     _input.clear();
-    setState(() => _query = '');
+    setState(() {
+      _query = '';
+      _filter = 'All';
+    });
     _focus.requestFocus();
   }
 
   @override
   Widget build(BuildContext context) {
     final words = normalizeSearch(_query).split(' ');
-    final results = _index.where((hit) => words.every((w) => hit.index.contains(w))).toList();
+    final results = _index.where((hit) {
+      final matches = switch (_filter) {
+        'Pending' => hit.review,
+        'Filed' => !hit.review,
+        'PDF' => hit.title.toLowerCase().endsWith('.pdf'),
+        _ => true,
+      };
+      return matches && words.every((w) => hit.index.contains(w));
+    }).toList();
     return Dialog(
       insetPadding: const EdgeInsets.all(16),
       backgroundColor: Palette.of(context).panelRaised,
@@ -71,7 +83,7 @@ class _DocumentSearchState extends State<DocumentSearch> {
             hintText: 'Name, category or text',
             prefixIcon: const Icon(Icons.search_rounded),
             suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
-              if (_query.isNotEmpty)
+              if (_query.isNotEmpty || _filter != 'All')
                 IconButton(tooltip: 'Clear search', icon: const Icon(Icons.backspace_outlined),
                   onPressed: _clear),
               IconButton(tooltip: 'Close search', icon: const Icon(Icons.close),
@@ -83,6 +95,22 @@ class _DocumentSearchState extends State<DocumentSearch> {
             if (results.isNotEmpty) Navigator.pop(context, results.first);
           },
         )),
+        if (_index.isNotEmpty && constraints.maxHeight >= 200)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+            child: Row(children: [
+              for (final name in const ['All','Pending','Filed','PDF'])
+                Padding(padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text(name),
+                    showCheckmark: false,
+                    selected: _filter == name,
+                    selectedColor: Palette.of(context).selection,
+                    onSelected: (selected) => setState(() => _filter = selected ? name : 'All'),
+                  )),
+            ]),
+          ),
         const Divider(height: 1),
         Expanded(child: results.isEmpty
           ? Center(child: SingleChildScrollView(

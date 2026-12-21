@@ -2,6 +2,10 @@
 
 Date: 2026-12-20. This is the initial documentation checkpoint, not a software release.
 
+## 21 December 2026 · smart folders
+
+[ADR 0010](adr/0010-smart-folders.md) covers the next action, smart views and mobile navigation after PR #7. Smart folders একই vault-এর filed নথি দেখায়। মূল ফাইল ও folder অপরিবর্তিত। The preview ZIP remains older. No provider changes. Local Node contract tests passed (9). Flutter checks run on GitHub Actions because the local SDK is unavailable. See [branch CI](https://github.com/ruhulaminrevens/RAR-SmartDocs/actions/workflows/ci.yml?branch=feat%2Fsmartdocs-scan-workspace) and Pages history for actual status.
+
 ## 21 December 2026 · archive interface
 
 UI change based on merged PR #6 (4ee50e1). [ADR 0009](adr/0009-archive-interface.md) records the design audit, responsive behaviour and rollback. No database, permission or release version change. Previous release ZIP predates this UI.

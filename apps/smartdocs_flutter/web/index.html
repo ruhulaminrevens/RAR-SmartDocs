@@ -5,44 +5,44 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="RAR SmartDocs — company and personal document vault">
-  <meta name="theme-color" content="#101617">
+  <meta name="theme-color" content="#080F20">
   <title>RAR SmartDocs</title>
   <link rel="icon" href="smartdocs-192.png">
   <link rel="apple-touch-icon" href="smartdocs-192.png">
   <link rel="manifest" href="manifest.json">
   <style>
-    html, body { margin: 0; height: 100%; background: #101617; }
+    html, body { margin: 0; height: 100%; background: #080F20; }
     #boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-            color: #B6C9C6; font: 14px system-ui, sans-serif; }
-    .sd-import { box-sizing:border-box; width:min(580px,94vw); max-height:92dvh; overflow:auto; color:#edf5f2;
-      font:14px/1.5 system-ui,sans-serif; background:#192123; border:1px solid #314244; border-radius:12px; padding:clamp(14px,4vw,26px); }
+            color: #BDCCE7; font: 14px system-ui, sans-serif; }
+    .sd-import { box-sizing:border-box; width:min(580px,94vw); max-height:92dvh; overflow:auto; color:#ECFAFF;
+      font:14px/1.5 system-ui,sans-serif; background:#101C33; border:1px solid #253759; border-radius:12px; padding:clamp(14px,4vw,26px); }
     .sd-import::backdrop { background:#091415aa; }
     .sd-import h2 { margin:0; letter-spacing:-.5px; }
-    .sd-import p,.sd-summary { color:#b6c9c6; }
-    .sd-import input[type=search] { box-sizing:border-box; width:100%; border:1px solid #687f82; border-radius:8px;
-      color:white; padding:12px; background:#101617; }
+    .sd-import p,.sd-summary { color:#BDCCE7; }
+    .sd-import input[type=search] { box-sizing:border-box; width:100%; border:1px solid #657CA1; border-radius:8px;
+      color:white; padding:12px; background:#080F20; }
     .sd-tools { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; margin-top:14px; }
-    .sd-import button { cursor:pointer; padding:11px 14px; color:#edf5f2; border:0; background:#253133; border-radius:8px; font-weight:600; }
-    .sd-import button[data-import] { background:#09675c; color:white; }
+    .sd-import button { cursor:pointer; padding:11px 14px; color:#ECFAFF; border:0; background:#1A2B47; border-radius:8px; font-weight:600; }
+    .sd-import button[data-import] { background:#1957DB; color:white; }
     .sd-import button:disabled { opacity:.5; cursor:not-allowed; }
-    .sd-files { max-height:36dvh; overflow:auto; margin:12px 0; border-block:1px solid #314244; }
+    .sd-files { max-height:36dvh; overflow:auto; margin:12px 0; border-block:1px solid #253759; }
     .sd-files label { display:flex; gap:10px; align-items:center; padding:11px 4px; overflow-wrap:anywhere; cursor:pointer; }
-    .sd-files label:hover { background:#253133; }
-    .sd-files input { accent-color:#80ddc6; width:18px; height:18px; flex:none; }
+    .sd-files label:hover { background:#1A2B47; }
+    .sd-files input { accent-color:#81CDFF; width:18px; height:18px; flex:none; }
     .sd-summary { display:block; font-size:13px; }
-    .sd-import.light { background:#fff; color:#162925; border-color:#dce2dd; }
-    .sd-import.light p,.sd-import.light .sd-summary { color:#465b55; }
-    .sd-import.light input[type=search] { background:#f5f6f3; color:#162925; border-color:#87958f; }
-    .sd-import.light .sd-files label:hover { background:#eef2ef; }
-    .sd-import.light button:not([data-import]) { color:#162925; background:#eef2ef; }
-  .sd-import.light .sd-files { border-color:#dce2dd; }
-    .sd-import.light .sd-files input { accent-color:#09675c; }
-    .sd-import :focus-visible { outline:2px solid #80ddc6; outline-offset:2px; }
-    .sd-import.light :focus-visible { outline-color:#09675c; }
+    .sd-import.light { background:#fff; color:#101F40; border-color:#DDE5F3; }
+    .sd-import.light p,.sd-import.light .sd-summary { color:#425479; }
+    .sd-import.light input[type=search] { background:#F2F5FC; color:#101F40; border-color:#7587A3; }
+    .sd-import.light .sd-files label:hover { background:#ECF1FA; }
+    .sd-import.light button:not([data-import]) { color:#101F40; background:#ECF1FA; }
+  .sd-import.light .sd-files { border-color:#DDE5F3; }
+    .sd-import.light .sd-files input { accent-color:#1957DB; }
+    .sd-import :focus-visible { outline:2px solid #81CDFF; outline-offset:2px; }
+    .sd-import.light :focus-visible { outline-color:#1957DB; }
     .sd-import button { min-height:44px; }
     @media (prefers-color-scheme:light) {
-      html, body { background:#f5f6f3; }
-      #boot { color:#465b55; }
+      html, body { background:#F2F5FC; }
+      #boot { color:#425479; }
     }
   </style>
 </head>

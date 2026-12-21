@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'widgets/document_search.dart';
+import 'widgets/smart_folders.dart';
 
 import '../cloud/cloud_account.dart';
 import '../data/local_vault.dart';
@@ -94,6 +95,7 @@ class _AppShellState extends State<AppShell> {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   String? _target;
+  SmartFolder? _collection;
   int _navigation = 0;
   bool _searchOpen = false;
 
@@ -103,6 +105,7 @@ class _AppShellState extends State<AppShell> {
     setState(() {
       _demoMode = value;
       _target = null;
+      _collection = null;
       _section = AppSection.commandCenter;
     });
   }
@@ -178,12 +181,13 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
-  void _go(AppSection section, {String? target}) {
+  void _go(AppSection section, {String? target, SmartFolder? collection}) {
     if (_demoMode && _manageNav.any((e) => e.section == section)) {
       _setDemo(false);
     }
     setState(() {
       _target = target;
+      _collection = collection;
       _section = section;
       _navigation++;
     });
@@ -201,15 +205,16 @@ class _AppShellState extends State<AppShell> {
           key: key,
           repository: repo,
           onOpenReview: () => _go(AppSection.review),
-          onOpenVault: () => _go(AppSection.vault),
+          onOpenVault: () => _go(AppSection.vault, target: ''),
           onDocument: _open,
+          onFolder: (folder) => _go(AppSection.vault, collection: folder),
           onSetup: () => _settings('Workspace'),
           onStorage: () => _go(AppSection.setup),
           onBackup: () => _settings('Backup'),
           run: _run,
         ),
       AppSection.review => ReviewScreen(key: key, target: _target, repository: repo, run: _run),
-      AppSection.vault => VaultScreen(key: key, target: _target, repository: repo, run: _run),
+      AppSection.vault => VaultScreen(key: key, target: _target, collection: _collection, repository: repo, run: _run),
       AppSection.setup || AppSection.settings => SetupScreen(
           onTab: (tab) {
             if (_section == AppSection.settings) _settingsTab = tab;
@@ -283,12 +288,61 @@ class _AppShellState extends State<AppShell> {
                     ],
                   ),
                 ),
+                if (constraints.maxWidth < 760 && constraints.maxHeight > 450 &&
+                    MediaQuery.viewInsetsOf(context).bottom == 0)
+                  _Dock(section: _section, select: _go, reviewCount: repo.waitingCount,
+                    menu: () => _scaffoldKey.currentState?.openDrawer()),
               ],
             ),
           ),
         ),
       );
     });
+  }
+}
+
+class _Dock extends StatelessWidget {
+  const _Dock({required this.section, required this.select, required this.reviewCount, required this.menu});
+  final AppSection section;
+  final ValueChanged<AppSection> select;
+  final int reviewCount;
+  final VoidCallback menu;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    Widget item(String label, IconData icon, AppSection? dest) {
+      final active = dest == null ? _manageNav.any((e) => e.section == section) : section == dest;
+      final ink = active ? p.accent : p.dim;
+      final glyph = Icon(icon, size: 21, color: ink);
+      return Expanded(child: Semantics(selected: active, button: true, child: InkWell(
+        onTap: dest == null ? menu : () => select(dest),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            AnimatedContainer(
+              duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 160),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              decoration: BoxDecoration(color: active ? p.selection : Colors.transparent,
+                borderRadius: BorderRadius.circular(14)),
+              child: dest == AppSection.review && reviewCount > 0
+                ? Badge(label: Text(reviewCount > 99 ? '99+' : '$reviewCount'), child: glyph)
+                : glyph,
+            ),
+            Text(label, style: TextStyle(color: ink, fontWeight: FontWeight.w600, fontSize: 11)),
+          ]),
+        ),
+      )));
+    }
+    return Material(color: p.panel, child: DecoratedBox(
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: p.line))),
+      child: Row(children: [
+        item('Home', Icons.dashboard_rounded, AppSection.commandCenter),
+        item('Review', Icons.fact_check_outlined, AppSection.review),
+        item('Files', Icons.folder_copy_outlined, AppSection.vault),
+        item('More', Icons.grid_view_rounded, null),
+      ]),
+    ));
   }
 }
 
@@ -348,7 +402,7 @@ class _TopBar extends StatelessWidget {
           ],
           if (!compact || MediaQuery.sizeOf(context).width >= 360)
             _Brand(compact: compact),
-          SizedBox(width: compact ? 6 : 20),
+          SizedBox(width: compact ? 6 : (onMenu == null ? 76 : 20)),
           if (compact) ...[
             Expanded(child: InkWell(
               onTap: demo ? null : onWorkspace,
@@ -450,7 +504,8 @@ class _Brand extends StatelessWidget {
       height: compact ? 28 : 36,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(10),
-        color: AppColors.action,
+        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+          colors: [Color(0xFF26BCFA), Color(0xFF1957DB), Color(0xFF132F9F)]),
       ),
       child: Icon(Icons.layers_rounded, color: Colors.white, size: compact ? 18 : 24),
     );
@@ -465,7 +520,7 @@ class _Brand extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text('SmartDocs', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-            Text('RAR VAULT', style: Theme.of(context).textTheme.labelSmall),
+            Text('RAR  /  VAULT', style: Theme.of(context).textTheme.labelSmall),
           ],
         ),
       ],
@@ -541,7 +596,13 @@ class _SearchField extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(child: Text('Search documents', overflow: TextOverflow.ellipsis,
               style: TextStyle(color: Palette.of(context).muted))),
-            if (MediaQuery.sizeOf(context).width > 1100) SizedBox(width: 55, child: FittedBox(fit: BoxFit.scaleDown, child: Text('Ctrl K', style: monoStyle(context)))),
+            if (MediaQuery.sizeOf(context).width > 1100)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(color: Palette.of(context).panel,
+                  borderRadius: BorderRadius.circular(6), border: Border.all(color: Palette.of(context).line)),
+                child: Text('Ctrl K', style: monoStyle(context)),
+              ),
           ]),
         ),
       ),
@@ -601,6 +662,13 @@ class _Sidebar extends StatelessWidget {
         border: Border(right: BorderSide(color: Palette.of(context).line)),
       ),
       child: Column(children: [
+        if (MediaQuery.sizeOf(context).width < 1024)
+          Padding(padding: const EdgeInsets.fromLTRB(20, 8, 8, 0),
+            child: Row(children: [
+              const _Brand(compact: false), const Spacer(),
+              IconButton(tooltip: 'Close menu', onPressed: () => Scaffold.of(context).closeDrawer(),
+                icon: const Icon(Icons.close_rounded)),
+            ])),
         Expanded(child: ListView(
         padding: const EdgeInsets.fromLTRB(14, 20, 14, 12),
         children: [
@@ -648,7 +716,7 @@ class _NavTile extends StatelessWidget {
         selected: selected,
         button: true,
         child: Material(
-          color: selected ? Palette.of(context).selection : Colors.transparent,
+          color: selected ? AppColors.action : Colors.transparent,
           borderRadius: BorderRadius.circular(AppRadii.control),
           child: InkWell(
             onTap: onTap,
@@ -658,13 +726,13 @@ class _NavTile extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               child: Row(
                 children: [
-                  Icon(entry.icon, size: 19, color: selected ? Palette.of(context).accent : Palette.of(context).muted),
+                  Icon(entry.icon, size: 19, color: selected ? Colors.white : Palette.of(context).muted),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
                       entry.label,
                       style: TextStyle(
-                        color: selected ? Palette.of(context).accent : Palette.of(context).muted,
+                        color: selected ? Colors.white : Palette.of(context).muted,
                         fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                       ),
                     ),
@@ -673,7 +741,7 @@ class _NavTile extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
                       decoration: BoxDecoration(color: const Color(0x26F5B849), borderRadius: BorderRadius.circular(99)),
-                      child: Text(badge!, style: monoStyle(context).copyWith(color: Palette.of(context).amber, fontSize: 11)),
+                      child: Text(badge!, style: monoStyle(context).copyWith(color: selected ? Colors.white : Palette.of(context).amber, fontSize: 11)),
                     ),
                 ],
               ),
