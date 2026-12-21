@@ -2,7 +2,13 @@
 
 Date: 2026-12-20. This is the initial documentation checkpoint, not a software release.
 
-## 21 December 2026 · current web handover
+## 21 December 2026 · archive interface
+
+UI change based on merged PR #6 (4ee50e1). [ADR 0009](adr/0009-archive-interface.md) records the design audit, responsive behaviour and rollback. No database, permission or release version change. Previous release ZIP predates this UI.
+
+Local checks: 9 Node contract tests passed. Flutter SDK unavailable locally. Use the [task checks](https://github.com/ruhulaminrevens/RAR-SmartDocs/actions/workflows/ci.yml?branch=feat%2Fdocument-workspace-design) for the CI result and Pages history for deployment. New widget coverage includes real queue counts in the sample view, empty workspace shortcuts, dark mode and recovery from no matches. Live sign-in and external drives are outside this UI task.
+
+## 21 December 2026 · earlier web handover
 
 Web 0.3.0 preview is on main. PR #6 follows main ceaf254 and adjusts mobile navigation, settings and vault editing. See [ADR 0008](adr/0008-personal-workspaces.md) and [PR checks](https://github.com/ruhulaminrevens/RAR-SmartDocs/pull/6/checks). Latest release ZIP is the earlier 0.3.0 preview. No change to stored document formats or permissions in this UI patch.
 

@@ -127,18 +127,18 @@ class SampleRepository extends DocumentRepository {
       );
 
   @override
-  List<PipelineStage> pipeline() => const [
+  List<PipelineStage> pipeline() => [
         PipelineStage(label: 'Capture', count: 64, note: 'today'),
         PipelineStage(label: 'Read (OCR)', count: 58, note: 'বাংলা + English'),
         PipelineStage(label: 'Classify', count: 51, note: 'auto-filed'),
-        PipelineStage(label: 'Review', count: 7, note: 'needs you', needsUser: true),
+        PipelineStage(label: 'Review', count: waitingCount, note: waitingCount > 0 ? 'needs you' : 'clear', needsUser: waitingCount > 0),
         PipelineStage(label: 'Verify & file', count: 44, note: 'in Drive'),
       ];
 
   @override
-  List<Kpi> kpis() => const [
+  List<Kpi> kpis() => [
         Kpi(label: 'Verified in vault', value: '1,248', note: '+36 this week', trend: [30, 42, 38, 55, 48, 70, 82]),
-        Kpi(label: 'Waiting for your review', value: '7', note: 'Oldest: 2 days', trend: [20, 35, 60, 40, 50, 30, 45]),
+        Kpi(label: 'Waiting for your review', value: '$waitingCount', note: waitingCount > 0 ? 'Pending decisions' : 'Queue clear', trend: [20, 35, 60, 40, 50, 30, 45]),
         Kpi(label: 'Renewals in 60 days', value: '3', note: '1 due in 12 days', trend: [10, 10, 20, 20, 40, 60, 90]),
         Kpi(label: 'Duplicates prevented', value: '86', note: 'Saved 412 MB in Drive', trend: [60, 45, 70, 52, 66, 58, 74]),
       ];

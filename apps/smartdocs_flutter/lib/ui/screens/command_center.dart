@@ -4,17 +4,17 @@ import '../../data/models.dart';
 import '../../data/repository.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
+import '../widgets/archive_art.dart';
 import '../widgets/common.dart';
 
 const _stageIcons = <IconData>[
   Icons.smartphone_outlined,
   Icons.text_snippet_outlined,
-  Icons.auto_awesome_outlined,
+  Icons.label_outline,
   Icons.fact_check_outlined,
   Icons.verified_user_outlined,
 ];
-List<Color> _stageColors(BuildContext context) => <Color>[Palette.of(context).cyan, Palette.of(context).cyan, Palette.of(context).violet, Palette.of(context).amber, Palette.of(context).green];
-List<Color> _kpiColors(BuildContext context) => <Color>[Palette.of(context).green, Palette.of(context).amber, Palette.of(context).cyan, Palette.of(context).violetText];
+List<Color> _kpiColors(BuildContext context) => <Color>[Palette.of(context).green, Palette.of(context).amber, Palette.of(context).accent, Palette.of(context).secondary];
 
 String greeting(DateTime now) {
   final h = now.hour;
@@ -31,6 +31,8 @@ class CommandCenterScreen extends StatelessWidget {
     required this.onOpenVault,
     required this.run,
     required this.onSetup,
+    required this.onBackup,
+    required this.onStorage,
     required this.onDocument,
   });
 
@@ -39,6 +41,8 @@ class CommandCenterScreen extends StatelessWidget {
   final VoidCallback onOpenVault;
   final RunAction run;
   final VoidCallback onSetup;
+  final VoidCallback onBackup;
+  final VoidCallback onStorage;
   final void Function(String, bool) onDocument;
 
   @override
@@ -48,7 +52,8 @@ class CommandCenterScreen extends StatelessWidget {
     final empty = repository.isEmpty;
     return PageFrame(children: [
       if (empty)
-        _Welcome(repository: repository, run: run, onSetup: onSetup)
+        _Welcome(repository: repository, run: run, onSetup: onSetup,
+            onBackup: onBackup, onStorage: onStorage)
       else ...[
         PageHeader(
           kicker: 'COMMAND CENTER · ${repository.workspace.name.toUpperCase()}',
@@ -65,14 +70,14 @@ class CommandCenterScreen extends StatelessWidget {
         ),
         if (repository.waitingCount > 0)
           Material(
-            color: Palette.of(context).wash,
+            color: Palette.of(context).amber.withAlpha(18),
             borderRadius: BorderRadius.circular(14),
             child: ListTile(
               onTap: onOpenReview,
               leading: Icon(Icons.fact_check_outlined, color: Palette.of(context).amber),
               title: Text('${repository.waitingCount} awaiting review'),
               subtitle: const Text('ফাইলের ধরন ও মেয়াদ মিলিয়ে নিন'),
-              trailing: Icon(Icons.arrow_forward_rounded, color: Palette.of(context).cyan),
+              trailing: Icon(Icons.arrow_forward_rounded, color: Palette.of(context).accent),
             ),
           ),
         _KpiGrid(kpis: repository.kpis()),
@@ -111,7 +116,7 @@ class _Pipeline extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    return GlassCard(
+    return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -127,26 +132,23 @@ class _Pipeline extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           LayoutBuilder(builder: (context, c) {
-            final perRow = c.maxWidth >= 900 ? stages.length : (c.maxWidth >= 520 ? 3 : 2);
-            const gap = 10.0;
-            final w = (c.maxWidth - gap * (perRow - 1)) / perRow - 0.5;
-            return Wrap(
-              spacing: gap,
-              runSpacing: gap,
-              children: [
-                for (var i = 0; i < stages.length; i++)
-                  SizedBox(
-                    width: w,
-                    child: _StageTile(
-                      stage: stages[i],
-                      icon: _stageIcons[i % _stageIcons.length],
-                      color: _stageColors(context)[i % _stageColors(context).length],
-                      step: i + 1,
-                      onTap: stages[i].needsUser ? onOpenReview : null,
-                    ),
-                  ),
-              ],
-            );
+            final compact = c.maxWidth < 900 || MediaQuery.textScalerOf(context).scale(14) > 17;
+            final tiles = <Widget>[
+              for (var i = 0; i < stages.length; i++)
+                _StageTile(
+                  stage: stages[i], compact: compact,
+                  icon: _stageIcons[i % _stageIcons.length],
+                  onTap: stages[i].needsUser ? onOpenReview : null,
+                ),
+            ];
+            if (compact) {
+              return Column(children: [
+                for (final tile in tiles) ...[const Divider(height: 1), tile],
+              ]);
+            }
+            return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              for (final tile in tiles) Expanded(child: tile),
+            ]);
           }),
         ],
       ),
@@ -155,114 +157,93 @@ class _Pipeline extends StatelessWidget {
 }
 
 class _StageTile extends StatelessWidget {
-  const _StageTile({required this.stage, required this.icon, required this.color, required this.step, this.onTap});
-
+  const _StageTile({required this.stage, required this.icon, required this.compact, this.onTap});
   final PipelineStage stage;
   final IconData icon;
-  final Color color;
-  final int step;
+  final bool compact;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final hi = stage.needsUser;
-    final body = Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        color: hi ? const Color(0x12F5B849) : const Color(0x0894A3FF),
-        border: Border.all(color: hi ? const Color(0x73F5B849) : Palette.of(context).line),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              IconTile(icon: icon, color: color),
-              const SizedBox(width: 10),
-              Expanded(child: Text(stage.label, style: TextStyle(color: Palette.of(context).muted, fontSize: 13))),
-              Text('0$step', style: monoStyle(context).copyWith(color: Palette.of(context).dim, fontSize: 11)),
+    final p = Palette.of(context);
+    final t = Theme.of(context).textTheme;
+    final colour = stage.needsUser ? p.amber : p.muted;
+    final count = Text('${stage.count}', style: t.titleLarge);
+    final note = Text(stage.note, style: t.bodySmall);
+    return Material(
+      color: stage.needsUser ? colour.withAlpha(18) : Colors.transparent,
+      borderRadius: BorderRadius.circular(AppRadii.control),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadii.control),
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: 10, horizontal: compact ? 6 : 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(icon, color: colour, size: 18),
+              const SizedBox(width: Space.sm),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(stage.label, style: t.labelLarge),
+                if (compact) note,
+              ])),
+              if (compact) count,
+              if (onTap != null) Icon(Icons.chevron_right, color: colour, size: 18),
+            ]),
+            if (!compact) ...[
+              const SizedBox(height: Space.sm),
+              Wrap(spacing: Space.sm, crossAxisAlignment: WrapCrossAlignment.center,
+                children: [count, note]),
             ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.end,
-            spacing: 8,
-            children: [
-              Text('${stage.count}', style: Theme.of(context).textTheme.displaySmall?.copyWith(fontSize: 28)),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text(stage.note, style: TextStyle(color: color, fontSize: 12)),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-    if (onTap == null) return body;
-    return HoverLift(
-      child: Semantics(
-        button: true,
-        label: '${stage.count} files ${stage.note}, open review queue',
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(borderRadius: BorderRadius.circular(14), onTap: onTap, child: body),
+          ]),
         ),
       ),
     );
   }
 }
 
+/// One ledger, with the same reading order on phones and wide screens.
 class _KpiGrid extends StatelessWidget {
   const _KpiGrid({required this.kpis});
-
   final List<Kpi> kpis;
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, c) {
-      const gap = 16.0;
-      final cols = c.maxWidth >= 1000 ? 4 : (c.maxWidth >= 480 ? 2 : 1);
-      final w = (c.maxWidth - gap * (cols - 1)) / cols - 0.5;
-      return Wrap(
-        spacing: gap,
-        runSpacing: gap,
-        children: [
-          for (var i = 0; i < kpis.length; i++)
-            SizedBox(width: w, child: HoverLift(child: _KpiCard(kpi: kpis[i], color: _kpiColors(context)[i % _kpiColors(context).length]))),
-        ],
-      );
-    });
-  }
-}
-
-class _KpiCard extends StatelessWidget {
-  const _KpiCard({required this.kpi, required this.color});
-
-  final Kpi kpi;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return GlassCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(kpi.label, style: TextStyle(color: Palette.of(context).muted, fontSize: 13)),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: Text(kpi.value, style: Theme.of(context).textTheme.displaySmall?.copyWith(fontSize: 34)),
-              ),
-              if (kpi.trend.isNotEmpty) TrendBars(values: kpi.trend, color: color),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(kpi.note, style: TextStyle(color: color, fontSize: 12)),
-        ],
-      ),
+    final p = Palette.of(context);
+    final t = Theme.of(context).textTheme;
+    final colors = _kpiColors(context);
+    return Panel(
+      padding: EdgeInsets.zero,
+      child: LayoutBuilder(builder: (context, c) {
+        final large = MediaQuery.textScalerOf(context).scale(14) > 18;
+        final cols = c.maxWidth >= 880 && !large ? 4 : (c.maxWidth >= (large ? 440 : 280) ? 2 : 1);
+        final width = c.maxWidth / cols;
+        return Table(
+          border: TableBorder.symmetric(inside: BorderSide(color: p.line)),
+          children: [
+            for (int start = 0; start < kpis.length; start += cols)
+              TableRow(children: [
+                for (var i = start; i < start + cols; i++)
+                  if (i >= kpis.length) const SizedBox.shrink()
+                  else Padding(
+                    key: ValueKey('metric-$i'),
+                    padding: EdgeInsets.all(width < 200 ? Space.md : Space.lg),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(kpis[i].label, style: t.bodySmall),
+                      const SizedBox(height: Space.xs),
+                      Row(children: [
+                        Expanded(child: Text(kpis[i].value, style: t.headlineSmall?.copyWith(
+                          fontSize: width < 200 ? 24 : 30, fontWeight: FontWeight.w700))),
+                        if (width >= 230 && !large && kpis[i].trend.isNotEmpty)
+                          TrendBars(values: kpis[i].trend, color: colors[i % colors.length]),
+                      ]),
+                      const SizedBox(height: Space.xs),
+                      Text(kpis[i].note, style: t.bodySmall?.copyWith(color: colors[i % colors.length])),
+                    ]),
+                  ),
+              ]),
+          ],
+        );
+      }),
     );
   }
 }
@@ -286,7 +267,7 @@ class _IntakeTable extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    return GlassCard(
+    return Panel(
       padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -306,7 +287,7 @@ class _IntakeTable extends StatelessWidget {
                 for (final item in items)
                   ListTile(
                     onTap: () => onDocument(item.id, item.status == DocStatus.review),
-                    leading: Icon(sourceIcon(item.source), color: Palette.of(context).cyan),
+                    leading: Icon(sourceIcon(item.source), color: Palette.of(context).accent),
                     title: Text(item.fileName, maxLines: 1, overflow: TextOverflow.ellipsis),
                     subtitle: Text(item.filedAs, maxLines: 1, overflow: TextOverflow.ellipsis),
                     trailing: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 100),
@@ -393,7 +374,7 @@ class _IntakeTable extends StatelessWidget {
               child: LinearProgressIndicator(
                 value: item.confidence / 100,
                 minHeight: 5,
-                backgroundColor: const Color(0x1F94A3FF),
+                backgroundColor: Palette.of(context).line,
                 color: confidenceColor(context, item.confidence),
                 semanticsLabel: 'AI confidence',
                 semanticsValue: '${item.confidence}%',
@@ -426,7 +407,7 @@ class _Aside extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     return Column(
       children: [
-        GlassCard(
+        Panel(
           child: Row(
             children: [
               ConfidenceRing(percent: health, size: 84, color: Palette.of(context).green, label: 'Vault health'),
@@ -445,7 +426,7 @@ class _Aside extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 20),
-        GlassCard(
+        Panel(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -494,111 +475,96 @@ class _Aside extends StatelessWidget {
 }
 
 class _Welcome extends StatelessWidget {
-  const _Welcome({required this.repository, required this.run, required this.onSetup});
+  const _Welcome({required this.repository, required this.run, required this.onSetup,
+    required this.onStorage, required this.onBackup});
   final DocumentRepository repository;
   final RunAction run;
   final VoidCallback onSetup;
+  final VoidCallback onStorage;
+  final VoidCallback onBackup;
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
+    final p = Palette.of(context);
     final busy = repository.busyMessage != null;
+    final connected = repository.storage().connected;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      PageHeader(kicker: 'COMMAND CENTER · ${repository.workspace.name.toUpperCase()}',
-        title: 'Document workspace',
-        actions: [SecondaryButton(label: 'Workspace settings', icon: Icons.tune_rounded, onPressed: onSetup)]),
-      const SizedBox(height: 24),
-      Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          gradient: Palette.of(context).light
-            ? const LinearGradient(colors:[Color(0xFFE2E9FF), Color(0xFFF1EDFF), Color(0xFFD3F6FF)])
-            : const LinearGradient(colors: [Color(0xFF151F37), Color(0xFF22214D), Color(0xFF123856)]),
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: Palette.of(context).lineStrong),
-        ),
+      Row(children: [
+        Expanded(child: Text('Document workspace', style: t.displaySmall?.copyWith(
+          fontSize: MediaQuery.sizeOf(context).width < 600 ? 20 : 30))),
+        IconButton(tooltip: 'Workspace settings', icon: const Icon(Icons.tune_rounded), onPressed: onSetup),
+      ]),
+      const SizedBox(height: Space.lg),
+      Panel(
+        padding: EdgeInsets.zero,
         child: LayoutBuilder(builder: (_, c) {
-          final wide = c.maxWidth >= 720;
-          return Stack(alignment: Alignment.centerRight, children: [
-            if (wide) const Positioned(right: 0, top: 0, bottom: 0,
-              child: RepaintBoundary(child: SizedBox(width: 290, child: CustomPaint(painter: _FolderArt())))),
-            Padding(padding: EdgeInsets.fromLTRB(wide ? 36 : 20, 38, wide ? 290 : 20, 38),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Icon(Icons.drive_folder_upload_outlined, color: Palette.of(context).cyan, size: 34),
-                const SizedBox(height: 20),
-                Text('শুরু করুন: আপনার document যোগ করুন',
-                  style: t.headlineSmall?.copyWith(fontSize: wide ? 26 : 21, height: 1.4)),
-                const SizedBox(height: 10),
-                Text('Drop PDFs, photos or vCards here. SmartDocs reads বাংলা and English, groups files by category and flags uncertain matches.',
-                  style: t.bodyMedium?.copyWith(color: Palette.of(context).muted)),
-                const SizedBox(height: 24),
-                Wrap(spacing: 12, runSpacing: 10, children: [
-                  PrimaryButton(label: 'Add documents', icon: Icons.add_rounded,
-                    onPressed: busy ? null : () => run(() => repository.addFiles())),
-                  SecondaryButton(label: 'Scan a folder', icon: Icons.folder_open_rounded,
-                    onPressed: busy ? null : () => run(() => repository.addFiles(folder: true))),
-                ]),
-              ])),
+          final wide = c.maxWidth >= 700;
+          final content = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(Icons.folder_outlined, size: 18, color: p.accent),
+              const SizedBox(width: Space.sm),
+              Expanded(child: Text(repository.workspace.name, style: t.labelLarge?.copyWith(color: p.accent),
+                  maxLines: 2, overflow: TextOverflow.ellipsis)),
+              if (!wide) const ArchiveArt(ArchiveScene.intake, width: 86),
+            ]),
+            SizedBox(height: wide ? Space.lg : Space.xs),
+            Text('প্রথম নথি যোগ করুন', style: t.headlineSmall?.copyWith(
+              fontSize: wide ? 28 : 22, height: 1.45, fontWeight: FontWeight.w600)),
+            const SizedBox(height: Space.sm),
+            Text(wide ? 'Drop PDFs, images or vCards here, or select them below.'
+                      : 'Choose a PDF, image or vCard from your device.', style: t.bodyMedium),
+            Text('নথির ধরন নিশ্চিত না হলে Review queue-তে দেখাবে।',
+              style: t.bodyMedium?.copyWith(color: p.muted)),
+            const SizedBox(height: Space.xl),
+            Wrap(spacing: Space.md, runSpacing: Space.sm, children: [
+              PrimaryButton(label: 'Add documents', icon: Icons.add_rounded,
+                onPressed: busy ? null : () => run(() => repository.addFiles())),
+              SecondaryButton(label: 'Scan a folder', icon: Icons.folder_open_rounded,
+                onPressed: busy ? null : () => run(() => repository.addFiles(folder: true))),
+            ]),
           ]);
+          return Padding(
+            padding: EdgeInsets.all(wide ? 32 : Space.lg),
+            child: Row(children: [
+              Expanded(child: content),
+              if (wide) ArchiveArt(ArchiveScene.intake, width: c.maxWidth >= 900 ? 310 : 208),
+            ]),
+          );
         }),
       ),
-      const SizedBox(height: 24),
-      GlassCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Before you import', style: t.titleLarge),
-        const SizedBox(height: 12),
-        for (final tip in [
-          (Icons.switch_account_outlined, 'Separate vaults', 'Guest ও signed-in vault আলাদা। আগের browser files পেতে sign out করুন। Backup নিয়ে নিজের account-এ restore করা যায়।'),
-          (Icons.verified_user_outlined, 'Originals stay untouched', 'এই browser-এ কপি থাকবে। Browser data মুছলে কপি হারাতে পারেন।'),
-          (Icons.chat_bubble_outline_rounded, 'WhatsApp attachments', 'প্রথমে ছবিটি বা PDF ডাউনলোড করুন। তারপর Add documents থেকে বেছে নিন।'),
-          (Icons.cloud_outlined, 'Back up your vault', 'Use Export ZIP for a local backup. Check Drive availability under Sources & storage.'),
-        ])
-          Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Row(children: [
-            IconTile(icon: tip.$1, color: Palette.of(context).cyan, size: 38), const SizedBox(width: 14),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(tip.$2, style: t.titleMedium), const SizedBox(height: 3), Text(tip.$3, style: t.bodySmall),
-            ])),
-          ])),
+      const SizedBox(height: Space.lg),
+      Text('Before you import', style: t.titleLarge),
+      const SizedBox(height: Space.md),
+      Panel(padding: EdgeInsets.zero, child: Column(children: [
+        ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.xs),
+          leading: Icon(Icons.storage_outlined, color: p.accent),
+          title: Text(connected ? 'Google Drive connected' : 'Saved in this browser', style: t.titleMedium),
+          subtitle: Text(connected ? 'এই সেশনে filed documents Drive-এ sync হবে।'
+              : 'মূল ফাইল আপনার কাছেই থাকবে। Browser data মুছলে এখানকার কপি হারাতে পারেন।', style: t.bodySmall),
+          trailing: const Icon(Icons.chevron_right_rounded), onTap: onStorage,
+        ),
+        const Divider(height: 1),
+        ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.xs),
+          leading: Icon(Icons.restore_rounded, color: p.accent),
+          title: Text('Backup & restore', style: t.titleMedium),
+          subtitle: Text('Guest ও account-এর নথি আলাদা। আগের নথি আনতে .smartdocs backup ব্যবহার করুন।',
+              style: t.bodySmall),
+          trailing: const Icon(Icons.chevron_right_rounded), onTap: onBackup,
+        ),
+        const Divider(height: 1),
+        ExpansionTile(
+          leading: Icon(Icons.chat_outlined, color: p.accent),
+          title: Text('WhatsApp attachments', style: t.titleMedium),
+          expandedCrossAxisAlignment: CrossAxisAlignment.start,
+          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          children: const [
+            Text('WhatsApp থেকে ছবি বা PDF ডাউনলোড করুন। তারপর Add documents থেকে ফাইলটি বেছে নিন।'),
+          ],
+        ),
       ])),
     ]);
   }
-}
-
-class _FolderArt extends CustomPainter {
-  const _FolderArt();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.translate(138, size.height / 2);
-    for (final radius in [111.0, 137.0, 168.0, 209.0]) {
-      canvas.drawCircle(Offset.zero, radius, Paint()..color = const Color(0x225DD8FF)..style = PaintingStyle.stroke);
-    }
-    canvas.rotate(-0.12);
-    final back = Path()..moveTo(-96, 68)..lineTo(-96,-56)..quadraticBezierTo(-96,-70,-80,-70)
-      ..lineTo(-28,-70)..lineTo(-10,-52)..lineTo(75,-52)..quadraticBezierTo(93,-52,93,-36)
-      ..lineTo(93,68)..close();
-    canvas.drawPath(back, Paint()..color = const Color(0xFF8F85F8));
-    for (var i = 0; i < 2; i++) {
-      canvas.save();
-      canvas.rotate(i == 0 ? -0.14 : 0.22);
-      canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-60,-90,126,137), const Radius.circular(10)),
-        Paint()..color = i == 0 ? const Color(0xFF65D8EC) : const Color(0xFFE1EEFF));
-      for (var j = 0; j < 3; j++) {
-        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(-42,-71+j*13.0,j==0 ? 46 : 83,5),const Radius.circular(3)),
-          Paint()..color = const Color(0xFF839CCB));
-      }
-      canvas.restore();
-    }
-    final face = Path()..moveTo(-98,-16)..quadraticBezierTo(-98,-29,-83,-29)..lineTo(93,-29)
-      ..quadraticBezierTo(109,-29,106,-12)..lineTo(92,66)..quadraticBezierTo(89,80,73,80)
-      ..lineTo(-80,80)..quadraticBezierTo(-96,80,-96,64)..close();
-    canvas.drawPath(face, Paint()..shader = const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
-      colors: [Color(0xFF59DBF3), Color(0xFF417AEC),Color(0xFF5442CA)]).createShader(face.getBounds()));
-    canvas.drawPath(face, Paint()..style = PaintingStyle.stroke..color = const Color(0x8877EBFF));
-    final tick = Path()..moveTo(-16,23)..lineTo(-4,35)..lineTo(20,10);
-    canvas.drawPath(tick, Paint()..style = PaintingStyle.stroke..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round..strokeWidth = 6..color = Colors.white);
-  }
-
-  @override
-  bool shouldRepaint(_FolderArt oldDelegate) => false;
 }

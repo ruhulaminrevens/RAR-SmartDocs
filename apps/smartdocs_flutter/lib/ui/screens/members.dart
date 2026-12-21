@@ -66,7 +66,7 @@ class _MembersScreenState extends State<MembersScreen> {
           ),
           Text('Teams manage membership separately from your local vaults. Adding members does not share private documents. Use a private browser profile on shared devices.',
               style: TextStyle(color: Palette.of(context).muted)),
-          if (cloud.busy) LinearProgressIndicator(minHeight: 2, color: Palette.of(context).cyan, backgroundColor: Colors.transparent),
+          if (cloud.busy) LinearProgressIndicator(minHeight: 2, color: Palette.of(context).accent, backgroundColor: Colors.transparent),
           ...switch (cloud.state) {
             CloudState.unavailable => [_unavailable()],
             CloudState.signedOut => [_signIn()],
@@ -83,11 +83,11 @@ class _MembersScreenState extends State<MembersScreen> {
 
   Widget _card(String kicker, String title, List<Widget> children) {
     final t = Theme.of(context).textTheme;
-    return GlassCard(
+    return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(kicker, style: t.labelSmall?.copyWith(color: Palette.of(context).cyan)),
+          Text(kicker, style: t.labelSmall?.copyWith(color: Palette.of(context).accent)),
           const SizedBox(height: 4),
           Text(title, style: t.titleLarge),
           const SizedBox(height: 14),
@@ -255,9 +255,9 @@ class _MembersScreenState extends State<MembersScreen> {
           width: 36,
           height: 36,
           alignment: Alignment.center,
-          decoration: BoxDecoration(color: const Color(0x2E8B6CFF), borderRadius: BorderRadius.circular(10)),
+          decoration: BoxDecoration(color: Palette.of(context).selection, borderRadius: BorderRadius.circular(10)),
           child: Text(m.email.isEmpty ? '?' : m.email[0].toUpperCase(),
-              style: TextStyle(fontFamily: AppFonts.display, fontWeight: FontWeight.w700, color: Palette.of(context).violetText)),
+              style: TextStyle(fontFamily: AppFonts.display, fontWeight: FontWeight.w700, color: Palette.of(context).secondary)),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -440,7 +440,7 @@ class AuditScreen extends StatelessWidget {
                 SecondaryButton(label: 'Refresh', icon: Icons.refresh_rounded, onPressed: cloud.busy ? null : cloud.refresh),
             ],
           ),
-          GlassCard(
+          Panel(
             child: !signedIn
                 ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text('Sign in করে workspace বানালে এখানে member যোগ, role বদল আর invite-এর হিসাব থাকবে।', style: t.bodySmall),
@@ -454,7 +454,7 @@ class AuditScreen extends StatelessWidget {
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 8),
                             child: Row(children: [
-                              IconTile(icon: actionIcon(e.action), size: 34, color: Palette.of(context).cyan),
+                              IconTile(icon: actionIcon(e.action), size: 34, color: Palette.of(context).accent),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -484,14 +484,14 @@ class _Note extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0x145DD8FF),
+        color: Palette.of(context).selection,
         borderRadius: BorderRadius.circular(AppRadii.control),
-        border: Border.all(color: const Color(0x405DD8FF)),
+        border: Border.all(color: Palette.of(context).line),
       ),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(icon, size: 18, color: Palette.of(context).cyan),
+        Icon(icon, size: 18, color: Palette.of(context).accent),
         const SizedBox(width: 10),
-        Expanded(child: Text(text, style: TextStyle(fontSize: 13, color: Palette.of(context).cyan))),
+        Expanded(child: Text(text, style: TextStyle(fontSize: 13, color: Palette.of(context).accent))),
       ]),
     );
   }

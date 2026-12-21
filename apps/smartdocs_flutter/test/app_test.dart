@@ -22,6 +22,59 @@ Future<void> pumpAt(WidgetTester tester, Size size, {bool demo = true, MemoryBri
 }
 
 void main() {
+  testWidgets('compact dashboard pairs metrics and shows the actual queue size', (tester) async {
+    await pumpAt(tester, const Size(360, 800));
+    final first = find.byKey(const ValueKey('metric-0'));
+    final second = find.byKey(const ValueKey('metric-1'));
+    expect(tester.getTopLeft(first).dy, tester.getTopLeft(second).dy);
+    expect(find.descendant(of: second, matching: find.text('4')), findsOneWidget);
+    expect(find.text('4 awaiting review'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('phone welcome opens restore and shows WhatsApp instructions', (tester) async {
+    await pumpAt(tester, const Size(360, 800), demo: false);
+    expect(find.text('Add documents').hitTestable(), findsOneWidget);
+    await tester.ensureVisible(find.text('WhatsApp attachments'));
+    await tester.tap(find.text('WhatsApp attachments'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('WhatsApp থেকে ছবি'), findsOneWidget);
+    await tester.ensureVisible(find.text('Backup & restore'));
+    await tester.tap(find.text('Backup & restore'));
+    await tester.pumpAndSettle();
+    expect(find.text('Restore backup'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('dark desktop opens storage, empty review and empty vault', (tester) async {
+    final bridge = MemoryBridge()..writeSetting('theme', 'dark');
+    await pumpAt(tester, const Size(1366, 900), demo: false, bridge: bridge);
+    await tester.tap(find.text('Saved in this browser'));
+    await tester.pumpAndSettle();
+    expect(find.text('Export ZIP'), findsOneWidget);
+    await tester.tap(find.text('Review queue'));
+    await tester.pumpAndSettle();
+    expect(find.text('Review queue is clear'), findsOneWidget);
+    await tester.tap(find.text('Vault'));
+    await tester.pumpAndSettle();
+    expect(find.text('Your vault is empty'), findsOneWidget);
+    expect(find.text('Add documents'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('empty search results recover without closing search', (tester) async {
+    await pumpAt(tester, const Size(390, 800));
+    await tester.tap(find.byTooltip('Search documents'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.enterText(find.byType(TextField), 'no-results-xyz111');
+    await tester.pump();
+    await tester.tap(find.text('Show all documents'));
+    await tester.pump();
+    expect(find.text('No matching documents'), findsNothing);
+    expect(find.byTooltip('Close search'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('desktop: command center shows pipeline, KPIs and sample notice', (tester) async {
     await pumpAt(tester, const Size(1440, 1000));
     expect(find.textContaining('COMMAND CENTER'), findsOneWidget);
@@ -109,7 +162,7 @@ void main() {
   testWidgets('my vault: empty start, add files, review and file one', (tester) async {
     final bridge = MemoryBridge()..writeSetting('workspace.v1', '{"kind":"company","name":"My Company"}');
     await pumpAt(tester, const Size(1440, 1000), demo: false, bridge: bridge);
-    expect(find.text('শুরু করুন: আপনার document যোগ করুন'), findsOneWidget);
+    expect(find.text('প্রথম নথি যোগ করুন'), findsOneWidget);
     expect(find.textContaining('sample data'), findsNothing);
 
     bridge.nextPick = [
