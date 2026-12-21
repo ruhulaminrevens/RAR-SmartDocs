@@ -274,6 +274,7 @@ class _VaultScreenState extends State<VaultScreen> {
           doc: doc,
           sample: repo.isSample,
           onDownload: () => widget.run(() => repo.downloadOriginal(doc.id)),
+          onRetryCloud: () => widget.run(repo.syncToCloud),
           onPreview: () => widget.run(() => repo.openPreview(doc.id)),
           onMove: repo.isSample ? null : () => _move([doc.id], current: doc.folderKey.split('/').first),
           onOpen: () => widget.run(() => repo.openInCloud(doc.id)),
@@ -567,6 +568,8 @@ class _DocCard extends StatelessWidget {
                     children: [
                       doc.mime.startsWith('image/') && doc.hasOriginal
                           ? _Thumbnail(key: ValueKey(doc.id), id: doc.id, repository: repository)
+                          : (doc.mime == 'application/pdf' || doc.originalName.toLowerCase().endsWith('.pdf')) && doc.hasOriginal
+                          ? _PdfThumbnail(key: ValueKey('pdf-${doc.id}'), id: doc.id, repository: repository)
                           : Transform.translate(
                               offset: const Offset(0, 14),
                               child: Transform.rotate(angle: -0.035, child: const _Page()),
@@ -714,6 +717,7 @@ class _DetailPanel extends StatelessWidget {
     required this.doc,
     required this.sample,
     required this.onDownload,
+    this.onRetryCloud,
     required this.onPreview,
     this.onMove,
     required this.onOpen,
@@ -727,6 +731,7 @@ class _DetailPanel extends StatelessWidget {
   final VaultDocument doc;
   final bool sample;
   final VoidCallback onDownload;
+  final VoidCallback? onRetryCloud;
   final VoidCallback onPreview;
   final VoidCallback? onMove;
   final VoidCallback onOpen;
@@ -767,6 +772,17 @@ class _DetailPanel extends StatelessWidget {
           fact('Original', doc.originalName, mono: true),
           fact('Size', doc.size),
           if (!sample) fact('Cloud', clouds.isEmpty ? 'Local device only' : clouds.join(' + ')),
+          if (!sample && doc.cloudProblem != null)
+            Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Palette.of(context).red.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Palette.of(context).red.withValues(alpha: 0.35)),
+              ),
+              child: Text('কেন যায়নি: ${doc.cloudProblem}', style: const TextStyle(fontSize: 13, height: 1.35)),
+            ),
           if (!sample)
             fact(
               'OCR sync',
@@ -780,6 +796,8 @@ class _DetailPanel extends StatelessWidget {
             runSpacing: 8,
             children: [
               PrimaryButton(label: 'Preview', icon: Icons.visibility_outlined, onPressed: onPreview),
+              if (!sample && doc.cloudProblem != null && onRetryCloud != null)
+                SecondaryButton(label: 'আবার পাঠান', icon: Icons.cloud_upload_outlined, onPressed: onRetryCloud),
               if (onMove != null) SecondaryButton(label: 'Move', icon: Icons.drive_file_move_outline, onPressed: onMove),
               SecondaryButton(label: 'Download', icon: Icons.download_rounded, onPressed: onDownload),
               if (doc.googleDriveVerified && doc.driveLink != null)
@@ -1035,6 +1053,45 @@ class _SelectionBar extends StatelessWidget {
           PrimaryButton(label: 'Move to…', icon: Icons.drive_file_move_outline, onPressed: onMove),
         ],
       ),
+    );
+  }
+}
+
+
+/// The real first page of a PDF, drawn once and kept while the vault is open.
+class _PdfThumbnail extends StatelessWidget {
+  const _PdfThumbnail({super.key, required this.id, required this.repository});
+
+  final String id;
+  final DocumentRepository repository;
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<Uint8List>>(
+      future: repository.pdfPages(id, maxPages: 1, width: 480),
+      builder: (context, snap) {
+        final pages = snap.data ?? const [];
+        if (pages.isEmpty) {
+          return Transform.translate(
+            offset: const Offset(0, 14),
+            child: Transform.rotate(angle: -0.035, child: const _Page()),
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(28, 14, 28, 0),
+          child: DecoratedBox(
+            decoration: const BoxDecoration(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(4)),
+              boxShadow: [BoxShadow(color: Color(0x55000000), blurRadius: 14, offset: Offset(0, 4))],
+            ),
+            child: ClipRRect(
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+              child: Image.memory(pages.first, fit: BoxFit.cover, alignment: Alignment.topCenter,
+                  width: double.infinity, height: double.infinity, gaplessPlayback: true, excludeFromSemantics: true),
+            ),
+          ),
+        );
+      },
     );
   }
 }

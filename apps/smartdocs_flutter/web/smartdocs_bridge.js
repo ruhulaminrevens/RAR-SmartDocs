@@ -1021,6 +1021,42 @@
     });
   };
 
+  // The real pages of a PDF as JPEGs, for the review screen and thumbnails.
+  window.smartdocsPdfPages = async function (bytes, maxPages, width) {
+    let task = null;
+    const out = [];
+    try {
+      const lib = await loadPdfJs();
+      task = lib.getDocument({ data: bytes.slice(), isEvalSupported: false, enableXfa: false });
+      const doc = await task.promise;
+      const n = Math.min(doc.numPages, Math.max(1, maxPages | 0));
+      for (let i = 1; i <= n; i++) {
+        const page = await doc.getPage(i);
+        const vp1 = page.getViewport({ scale: 1 });
+        const vp = page.getViewport({ scale: Math.min(3, (width || 900) / vp1.width) });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(vp.width);
+        canvas.height = Math.ceil(vp.height);
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        try {
+          await page.render({ canvasContext: ctx, viewport: vp }).promise;
+          const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.86));
+          if (blob) out.push(new Uint8Array(await blob.arrayBuffer()));
+        } finally {
+          canvas.width = canvas.height = 0;
+          page.cleanup();
+        }
+      }
+    } catch (err) {
+      console.warn('SmartDocs: PDF pages could not be drawn', err);
+    } finally {
+      try { if (task && task.destroy) await task.destroy(); } catch (_) { /* gone */ }
+    }
+    return out;
+  };
+
   window.smartdocsPdfText = async function (bytes) {
     let task = null;
     try {
@@ -1193,6 +1229,25 @@
     });
   };
 
+  // One-time code for a lasting Drive link (exchanged by the drive-token
+  // Edge Function, which keeps Google's refresh token in Supabase Vault).
+  window.smartdocsDriveCode = async function (clientId) {
+    folderCache.clear();
+    if (!(window.google && google.accounts && google.accounts.oauth2)) {
+      await loadScript('https://accounts.google.com/gsi/client');
+    }
+    return new Promise((resolve, reject) => {
+      const client = google.accounts.oauth2.initCodeClient({
+        client_id: clientId,
+        scope: 'https://www.googleapis.com/auth/drive.file openid email',
+        ux_mode: 'popup',
+        callback: (r) => (r && r.code ? resolve(r.code) : reject(new Error((r && r.error) || 'no code'))),
+        error_callback: (e) => reject(new Error((e && e.type) || 'popup closed')),
+      });
+      client.requestCode();
+    });
+  };
+
   async function api(token, url, options) {
     const res = await fetch(url, Object.assign({}, options, {
       headers: Object.assign({ Authorization: 'Bearer ' + token }, (options && options.headers) || {}),
@@ -1233,6 +1288,17 @@
   }
 
   window.smartdocsDriveUpload = async function (token, foldersJson, name, type, bytes) {
+    try {
+      return await driveUploadOnce(token, foldersJson, name, type, bytes);
+    } catch (e) {
+      // A folder may have been deleted in Drive since it was cached: look again once.
+      if (!/Drive 404/.test(String(e && e.message))) throw e;
+      folderCache.clear();
+      return driveUploadOnce(token, foldersJson, name, type, bytes);
+    }
+  };
+
+  async function driveUploadOnce(token, foldersJson, name, type, bytes) {
     let parent = 'root';
     for (const f of JSON.parse(foldersJson)) parent = await ensureFolder(token, f, parent);
     const boundary = 'smartdocs' + Math.random().toString(36).slice(2);
@@ -1249,7 +1315,7 @@
       body,
     });
     return JSON.stringify({ id: res.id, md5: res.md5Checksum || '', link: res.webViewLink || '' });
-  };
+  }
 
   // Moves a file this app made into another folder path and renames it.
   window.smartdocsDriveMove = async function (token, fileId, foldersJson, name) {

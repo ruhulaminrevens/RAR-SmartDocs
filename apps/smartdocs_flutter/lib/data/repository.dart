@@ -65,6 +65,9 @@ abstract class DocumentRepository extends ChangeNotifier {
   Future<String?> restoreFromTrash(String id) async => null;
   Future<String?> deleteForever(String id) async => null;
 
+  /// The first pages of a stored PDF as images (empty when it has none here).
+  Future<List<Uint8List>> pdfPages(String id, {int maxPages = 3, int width = 900}) async => const [];
+
   /// Opens the file in the app's own viewer, without downloading it.
   Future<String?> openPreview(String id) async => _demoNote;
 

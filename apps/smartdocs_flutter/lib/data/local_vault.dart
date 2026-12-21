@@ -18,6 +18,7 @@ import '../domain/classifier.dart';
 import '../domain/office_text.dart';
 import '../domain/scan_pdf.dart';
 import '../platform/bridge.dart';
+import 'drive_link.dart';
 import 'models.dart';
 import 'repository.dart';
 import 'team_sync.dart';
@@ -198,6 +199,25 @@ class LocalDoc {
 
 const _monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+/// Turns a cloud upload error into one plain sentence for the owner.
+String cloudProblemText(String raw) {
+  final e = raw.toLowerCase();
+  if (e.contains('original not on this device')) {
+    return 'আসল file-টা এই browser-এ নেই, তাই cloud-এ পাঠানো যায়নি। যে device থেকে যোগ করেছেন সেখান থেকে sync করুন।';
+  }
+  if (e.contains('checksum')) return 'Drive-এর copy আর আসল file মেলেনি। আবার পাঠালে ঠিক হবে।';
+  if (e.contains('401')) return 'Google-এর অনুমতির সময় শেষ হয়ে গিয়েছিল। আবার connect করে পাঠান।';
+  if (e.contains('storagequotaexceeded') || e.contains('quota')) return 'Google Drive-এ জায়গা নেই।';
+  if (e.contains('403')) return 'Google Drive এই file রাখতে দেয়নি (অনুমতি বা সীমা)। একটু পরে আবার চেষ্টা করুন।';
+  if (e.contains('404')) return 'Drive-এ গন্তব্য folder-টা পাওয়া যায়নি (মুছে বা সরানো হয়েছে)। আবার পাঠালে নতুন folder বানাবে।';
+  if (e.contains('413') || e.contains('too large')) return 'File-টা Drive-এ এক বারে পাঠানোর জন্য খুব বড়।';
+  if (e.contains('failed to fetch') || e.contains('offline') || e.contains('network') || e.contains('timeout')) {
+    return 'Internet বা Google-এর সাথে যোগাযোগ কেটে গিয়েছিল। আবার পাঠান।';
+  }
+  final short = raw.length > 140 ? '${raw.substring(0, 140)}…' : raw;
+  return 'Drive-এ পাঠানো যায়নি: $short';
+}
+
 String formatDay(DateTime d) => '${d.day} ${_monthNames[d.month - 1]} ${d.year}';
 
 String formatWhen(DateTime d) {
@@ -258,6 +278,7 @@ class LiveRepository extends DocumentRepository {
     _pushTimer?.cancel();
     _pullTimer?.cancel();
     _team?.removeListener(_teamListener);
+    _driveTimer?.cancel();
     super.dispose();
   }
 
@@ -335,6 +356,7 @@ class LiveRepository extends DocumentRepository {
     _syncKnownFileHints();
     _restoreDrive();
     _restoreClouds();
+    if (_token == null) unawaited(_refreshDrive());
   }
 
   // Google gives a Drive token for about an hour. It is kept with the vault
@@ -357,14 +379,69 @@ class LiveRepository extends DocumentRepository {
     }
   }
 
-  void _rememberDrive(String token) => bridge.writeSetting(
+  void _rememberDrive(String token, [Duration life = _driveLife]) => bridge.writeSetting(
         _driveKey,
-        jsonEncode({'token': token, 'until': _clock().add(_driveLife).toIso8601String()}),
+        jsonEncode({'token': token, 'until': _clock().add(life).toIso8601String()}),
       );
 
   void _dropDrive() {
     _token = null;
     bridge.writeSetting(_driveKey, '{}');
+    unawaited(_refreshDrive());
+  }
+
+  // ---- Lasting Drive link through the server (ADR 0015) -------------------
+  DriveLink? _driveLink;
+  Timer? _driveTimer;
+  Future<bool>? _refreshing;
+
+  /// The server answered that its Drive part is not set up yet.
+  bool _driveServerMissing = false;
+
+  /// The Google account whose Drive is linked, when known.
+  String? driveAccount;
+
+  DriveLink? get driveLink => _driveLink;
+  set driveLink(DriveLink? value) {
+    _driveLink = value;
+    if (_token == null) unawaited(_refreshDrive());
+  }
+
+  /// True when Drive can stay connected for days (signed in to SmartDocs).
+  bool get driveCanStayLinked => _driveLink?.canLinkDrive ?? false;
+
+  /// Asks the server for a fresh Drive token. False when Drive is not linked
+  /// for this person, or the server cannot be reached.
+  Future<bool> _refreshDrive() {
+    final link = _driveLink;
+    if (link == null || !link.canLinkDrive) return Future.value(false);
+    return _refreshing ??= () async {
+      final scope = _prefix;
+      try {
+        final grant = await link.driveToken();
+        if (grant == null || scope != _prefix) return false;
+        _useDriveGrant(grant);
+        return true;
+      } on DriveLinkError catch (e) {
+        if (e.code == 'not_configured') _driveServerMissing = true;
+        return false;
+      } catch (_) {
+        return false;
+      } finally {
+        _refreshing = null;
+      }
+    }();
+  }
+
+  void _useDriveGrant(DriveGrant grant) {
+    _token = grant.token;
+    if (grant.email.isNotEmpty) driveAccount = grant.email;
+    var life = grant.expiresIn - const Duration(minutes: 5);
+    if (life < const Duration(minutes: 1)) life = const Duration(minutes: 1);
+    _rememberDrive(grant.token, life);
+    _driveTimer?.cancel();
+    _driveTimer = Timer(life, () => unawaited(_refreshDrive()));
+    notifyListeners();
   }
 
   void _syncKnownFileHints() {
@@ -502,6 +579,30 @@ class LiveRepository extends DocumentRepository {
     bridge.writeSetting(_customKey, jsonEncode([for (final c in _custom) {'code': c.code, 'name': c.en}]));
     notifyListeners();
     return (category: made, error: null);
+  }
+
+  // Drawn pages are kept for a while so scrolling the vault stays fast.
+  final _pageCache = <String, Future<List<Uint8List>>>{};
+
+  @override
+  Future<List<Uint8List>> pdfPages(String id, {int maxPages = 3, int width = 900}) {
+    final key = '$id/$maxPages/$width';
+    final hit = _pageCache.remove(key);
+    if (hit != null) return _pageCache[key] = hit; // most recent last
+    final d = _find(id);
+    if (d == null || !(d.mime == 'application/pdf' || d.originalName.toLowerCase().endsWith('.pdf'))) {
+      return Future.value(const []);
+    }
+    final pages = () async {
+      final bytes = await bridge.loadOriginal(_blob(d.id));
+      if (bytes == null) return const <Uint8List>[];
+      return bridge.renderPdfPages(bytes, maxPages: maxPages, width: width);
+    }();
+    _pageCache[key] = pages;
+    while (_pageCache.length > 60) {
+      _pageCache.remove(_pageCache.keys.first);
+    }
+    return pages;
   }
 
   @override
@@ -658,6 +759,11 @@ class LiveRepository extends DocumentRepository {
     return (_token != null || _oneDriveToken != null || _webDavSession != null || _dropboxToken != null)
         ? DocStatus.uploading
         : DocStatus.filed;
+  }
+
+  String? _cloudProblem(LocalDoc d) {
+    final raw = d.cloudError ?? d.oneDriveError ?? d.webDavError ?? d.dropboxError;
+    return raw == null ? null : cloudProblemText(raw);
   }
 
   String _sourceLabel(LocalDoc d) {
@@ -888,6 +994,7 @@ class LiveRepository extends DocumentRepository {
           ocrPrivate: d.ocrPrivate,
           ocrProtectedByPolicy: isOcrPrivateForTeam(d),
           hasOriginal: d.local,
+          cloudProblem: _cloudProblem(d),
           history: [
             for (final h in d.history)
               HistoryEvent(
@@ -1396,7 +1503,17 @@ class LiveRepository extends DocumentRepository {
 
   Future<String?> disconnectCloud() async {
     if (_busy != null) return 'Wait for the current operation to finish.';
-    _dropDrive();
+    _driveTimer?.cancel();
+    _token = null;
+    bridge.writeSetting(_driveKey, '{}');
+    if (driveCanStayLinked) {
+      try {
+        await _driveLink!.unlinkDrive();
+      } catch (_) {
+        // The server may be unreachable; Google's own permission page can remove it too.
+      }
+    }
+    driveAccount = null;
     notifyListeners();
     return 'Sync stopped. Existing Drive copies and Google permissions are unchanged.';
   }
@@ -1405,6 +1522,26 @@ class LiveRepository extends DocumentRepository {
   Future<String?> connectCloud() async {
     if (bridge.driveClientId.isEmpty) {
       return 'Google Drive যুক্ত করার setup এখনো বাকি। Client ID পেলে এটা চালু হবে।';
+    }
+    if (driveCanStayLinked) {
+      // Already linked on the server: a fresh token, no popup at all.
+      if (await _refreshDrive()) return syncToCloud();
+    }
+    if (driveCanStayLinked && !_driveServerMissing) {
+      try {
+        final scope = _prefix;
+        final code = await bridge.driveCode();
+        final grant = await _driveLink!.linkDrive(code);
+        if (scope != _prefix || !allowDrops) return 'Workspace changed. Please reconnect.';
+        _useDriveGrant(grant);
+        return await syncToCloud();
+      } on DriveLinkError catch (e) {
+        if (e.code != 'not_configured') return e.message;
+        _driveServerMissing = true;
+        // The server part is not set up yet: use the hour-long browser token.
+      } catch (e) {
+        return 'Google sign-in হয়নি ($e)।';
+      }
     }
     try {
       final scope = _prefix;
@@ -1422,7 +1559,7 @@ class LiveRepository extends DocumentRepository {
   @override
   Future<String?> syncToCloud() async {
     if (_busy != null) return 'An operation is already in progress.';
-    if (_token == null) return connectCloud();
+    if (_token == null && !await _refreshDrive()) return connectCloud();
     final moveNote = await _applyCloudMoves();
     final pending = _filed.where((d) => !d.cloudVerified && d.local).toList();
     if (pending.isEmpty) return moveNote == null ? 'সব file Drive-এ আছে, যাচাইও হয়েছে।' : '$moveNote।';
@@ -1448,7 +1585,7 @@ class LiveRepository extends DocumentRepository {
         : '$okটা Drive-এ গেছে, $failedটা যায়নি। পরে আবার চেষ্টা করুন।';
   }
 
-  Future<bool> _upload(LocalDoc d, {bool notify = true}) async {
+  Future<bool> _upload(LocalDoc d, {bool notify = true, bool retry = true}) async {
     final bytes = await bridge.loadOriginal(_blob(d.id));
     if (bytes == null) {
       d.cloudError = 'original not on this device';
@@ -1464,6 +1601,7 @@ class LiveRepository extends DocumentRepository {
         bytes: bytes,
       );
       final local = md5.convert(bytes).toString();
+      d.cloudError = null;
       d.cloudId = r.fileId;
       d.cloudLink = r.link;
       d.cloudVerified = r.md5 == local;
@@ -1474,7 +1612,13 @@ class LiveRepository extends DocumentRepository {
         _clock(),
       );
     } catch (e) {
+      if ('$e'.contains('401') && retry) {
+        // The access ended mid-way: get a fresh one and try this file once more.
+        _token = null;
+        if (await _refreshDrive()) return _upload(d, notify: notify, retry: false);
+      }
       d.cloudError = '$e';
+      d.log('Drive-এ যায়নি', cloudProblemText('$e'), _clock());
       if ('$e'.contains('401')) _dropDrive();
     }
     _save();

@@ -73,6 +73,12 @@ external JSPromise<JSString> _driveToken(JSString clientId);
 @JS('smartdocsDriveUpload')
 external JSPromise<JSString> _driveUpload(JSString token, JSString folders, JSString name, JSString type, JSUint8Array bytes);
 
+@JS('smartdocsDriveCode')
+external JSPromise<JSString> _driveCode(JSString clientId);
+
+@JS('smartdocsPdfPages')
+external JSPromise<JSArray<JSUint8Array>> _pdfPages(JSUint8Array bytes, JSNumber maxPages, JSNumber width);
+
 @JS('smartdocsDriveMove')
 external JSPromise<JSAny?> _driveMove(JSString token, JSString fileId, JSString folders, JSString name);
 
@@ -265,6 +271,15 @@ class WebBridge implements PlatformBridge {
     final raw = (await _driveUpload(token.toJS, jsonEncode(folders).toJS, name.toJS, mime.toJS, bytes.toJS).toDart).toDart;
     final m = jsonDecode(raw) as Map<String, dynamic>;
     return DriveUpload(fileId: m['id'] as String, md5: (m['md5'] as String?) ?? '', link: (m['link'] as String?) ?? '');
+  }
+
+  @override
+  Future<String> driveCode() async => (await _driveCode(_clientId.toJS).toDart).toDart;
+
+  @override
+  Future<List<Uint8List>> renderPdfPages(Uint8List bytes, {int maxPages = 3, int width = 900}) async {
+    final pages = await _pdfPages(bytes.toJS, maxPages.toJS, width.toJS).toDart;
+    return [for (final p in pages.toDart) p.toDart];
   }
 
   @override

@@ -228,8 +228,11 @@ class VaultDocument {
     this.hasOriginal = false,
     this.searchText = '',
     this.expiryDate,
+    this.cloudProblem,
   });
 
+  /// Why the last cloud copy failed, in plain words, or null.
+  final String? cloudProblem;
   final String id;
   final String folderKey;
   final String mime;

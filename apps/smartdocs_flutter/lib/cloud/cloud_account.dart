@@ -12,6 +12,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../data/drive_link.dart';
 import '../data/team_sync.dart';
 import '../platform/bridge.dart';
 
@@ -190,7 +191,7 @@ class CloudError implements Exception {
   String toString() => message;
 }
 
-class CloudAccount extends ChangeNotifier implements TeamSync {
+class CloudAccount extends ChangeNotifier implements TeamSync, DriveLink {
   CloudAccount(this._bridge, {CloudConfig config = CloudConfig.fromEnvironment, CloudTransport? transport, DateTime Function()? clock})
       : _config = config,
         _transport = transport ?? HttpCloudTransport(),
@@ -769,6 +770,64 @@ class CloudAccount extends ChangeNotifier implements TeamSync {
         if (r.ok) return 'Test email গেছে: ${(r.json as Map)['to']}। Inbox দেখুন।';
         throw CloudError(_mailError(r));
       });
+
+  // ---- Google Drive that stays connected (drive-token Edge Function) ------
+
+  @override
+  bool get canLinkDrive => enabled && _session != null;
+
+  Future<CloudReply> _driveFunction(Map<String, Object?> body) async {
+    await _freshToken();
+    final token = _session?.access;
+    if (token == null) throw const DriveLinkError('sign_in', 'আগে sign in করুন।');
+    return _transport.send('POST', Uri.parse('${_config.url}/functions/v1/drive-token'), _headers(token), jsonEncode(body));
+  }
+
+  DriveLinkError _driveError(CloudReply r) {
+    var code = 'server';
+    try {
+      code = ((r.json as Map)['error'] ?? code).toString();
+    } catch (_) {}
+    return DriveLinkError(code, switch (code) {
+      'not_configured' => 'Drive-কে দীর্ঘ সময় connect রাখার server setup এখনো শেষ হয়নি।',
+      'no_refresh_token' => 'Google এবার দীর্ঘ সময়ের অনুমতি দেয়নি। Google account-এর "Third-party access" থেকে RAR SmartDocs সরিয়ে আবার connect করুন।',
+      'relink' || 'not_linked' => 'Google Drive আবার একবার connect করুন।',
+      'sign_in' => 'আগে sign in করুন।',
+      _ => 'Drive link server এখন সাড়া দিচ্ছে না (${r.status})।',
+    });
+  }
+
+  DriveGrant _grant(CloudReply r) {
+    final m = r.json as Map;
+    return DriveGrant(
+      token: m['access_token'] as String,
+      expiresIn: Duration(seconds: (m['expires_in'] as num?)?.toInt() ?? 3600),
+      email: (m['email'] as String?) ?? '',
+    );
+  }
+
+  @override
+  Future<DriveGrant> linkDrive(String code) async {
+    final r = await _driveFunction({'action': 'link', 'code': code});
+    if (!r.ok) throw _driveError(r);
+    return _grant(r);
+  }
+
+  @override
+  Future<DriveGrant?> driveToken() async {
+    if (!canLinkDrive) return null;
+    final r = await _driveFunction({'action': 'token'});
+    if (r.status == 404) return null;
+    if (!r.ok) throw _driveError(r);
+    return _grant(r);
+  }
+
+  @override
+  Future<void> unlinkDrive() async {
+    if (!canLinkDrive) return;
+    final r = await _driveFunction({'action': 'unlink'});
+    if (!r.ok) throw _driveError(r);
+  }
 
   Future<CloudReply> _mailFunction(Map<String, Object?> body, {bool signedIn = true}) async {
     if (signedIn) await _freshToken();

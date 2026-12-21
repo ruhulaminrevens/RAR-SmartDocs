@@ -2,12 +2,43 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smartdocs/data/drive_link.dart';
 import 'package:smartdocs/data/local_vault.dart';
 import 'package:smartdocs/platform/bridge.dart';
 import 'package:smartdocs/platform/bridge_memory.dart';
 
 PickedFile file(String name, String content, {String mime = 'application/pdf'}) =>
     PickedFile(name: name, path: name, mime: mime, bytes: Uint8List.fromList(utf8.encode(content)));
+
+class FakeDriveLink implements DriveLink {
+  bool linked = false;
+  bool signedIn = true;
+  String? notConfigured;
+  int tokens = 0;
+  final codes = <String>[];
+
+  @override
+  bool get canLinkDrive => signedIn;
+
+  @override
+  Future<DriveGrant> linkDrive(String code) async {
+    if (notConfigured != null) throw const DriveLinkError('not_configured');
+    codes.add(code);
+    linked = true;
+    return const DriveGrant(token: 'server-token-0', expiresIn: Duration(hours: 1), email: 'office@example.test');
+  }
+
+  @override
+  Future<DriveGrant?> driveToken() async {
+    if (notConfigured != null) throw const DriveLinkError('not_configured');
+    if (!linked) return null;
+    tokens++;
+    return DriveGrant(token: 'server-token-$tokens', expiresIn: const Duration(hours: 1));
+  }
+
+  @override
+  Future<void> unlinkDrive() async => linked = false;
+}
 
 void main() {
   late MemoryBridge bridge;
@@ -109,5 +140,84 @@ void main() {
     expect(LiveRepository(bridge, clock: () => now.add(const Duration(hours: 3))).oneDriveConnected, isFalse);
     await reloaded.disconnectOneDrive();
     expect(LiveRepository(bridge, clock: () => now).oneDriveConnected, isFalse);
+  });
+
+  group('Google Drive that stays connected through the server', () {
+    test('signed in: linked once with a code, then fresh tokens without any popup', () async {
+      bridge.driveClientId = 'test';
+      final link = FakeDriveLink();
+      repo.driveLink = link;
+      await repo.connectCloud();
+      expect(link.codes, ['test-code']);
+      expect(repo.storage().connected, isTrue);
+      expect(repo.driveAccount, 'office@example.test');
+
+      // Days later: a new app start asks the server, not Google's popup.
+      final later = now.add(const Duration(days: 3));
+      final reopened = LiveRepository(bridge, clock: () => later)..driveLink = link;
+      await Future<void>.delayed(Duration.zero);
+      expect(reopened.storage().connected, isTrue);
+      expect(link.codes, hasLength(1));
+      expect(link.tokens, greaterThan(0));
+
+      // Disconnect unlinks it on the server too.
+      await reopened.disconnectCloud();
+      expect(link.linked, isFalse);
+      expect(LiveRepository(bridge, clock: () => later).storage().connected, isFalse);
+    });
+
+    test('server not set up yet: falls back to the hour-long browser token', () async {
+      bridge.driveClientId = 'test';
+      final link = FakeDriveLink()..notConfigured = 'yes';
+      repo.driveLink = link;
+      await repo.connectCloud();
+      expect(repo.storage().connected, isTrue);
+      expect(link.codes, isEmpty); // no second popup before the browser token
+    });
+
+    test('signed out: the browser token is used and nothing goes to the server', () async {
+      bridge.driveClientId = 'test';
+      final link = FakeDriveLink()..signedIn = false;
+      repo.driveLink = link;
+      await repo.connectCloud();
+      expect(link.codes, isEmpty);
+      expect(repo.storage().connected, isTrue);
+    });
+  });
+
+  test('a Drive copy that fails says why, and a lapsed access is renewed and retried', () async {
+    bridge.driveClientId = 'test';
+    final link = FakeDriveLink();
+    repo.driveLink = link;
+    await repo.connectCloud();
+    bridge.failUploads = true;
+    await repo.addPicked([file('PLOT 9 DEED.pdf', 'a')]);
+    await repo.approve(repo.reviewQueue().single.id, categoryCode: 'deed');
+    var doc = repo.documents().single;
+    expect(doc.status.name, 'failed');
+    expect(doc.cloudProblem, contains('Internet'));
+
+    bridge.failUploads = false;
+    bridge.expireNextUpload = true;
+    await repo.syncToCloud();
+    doc = repo.documents().single;
+    expect(doc.cloudProblem, isNull);
+    expect(doc.googleDriveVerified, isTrue);
+  });
+
+  test('cloud errors read as plain sentences', () {
+    expect(cloudProblemText('Drive 401: x'), contains('অনুমতির সময়'));
+    expect(cloudProblemText('Drive 403: storageQuotaExceeded'), contains('জায়গা নেই'));
+    expect(cloudProblemText('Drive 404: File not found'), contains('folder'));
+  });
+
+  test('a PDF shows its real pages, drawn once and reused', () async {
+    bridge.pdfPages = [Uint8List.fromList([1, 2, 3]), Uint8List.fromList([4, 5, 6])];
+    await repo.addPicked([file('scan.pdf', 'a')]);
+    final id = repo.reviewQueue().single.id;
+    final first = repo.pdfPages(id, maxPages: 3);
+    expect(identical(first, repo.pdfPages(id, maxPages: 3)), isTrue);
+    expect(await first, hasLength(2));
+    expect(await repo.pdfPages(id, maxPages: 1), hasLength(1));
   });
 }

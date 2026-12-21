@@ -673,11 +673,16 @@ class _SetupScreenState extends State<SetupScreen> {
           ),
         );
 
+    final live = repo is LiveRepository ? repo : null;
+    final lasting = live?.driveCanStayLinked ?? false;
+    final account = live?.driveAccount;
     final driveText = !s.configured
         ? 'Google-এর Client ID যুক্ত হলে এখানে "Connect" চালু হবে। ততক্ষণ file এই browser-এ থাকে, আর Export ZIP দিয়ে যেকোনো সময় নামাতে পারেন।'
         : s.connected
-            ? 'যুক্ত। ${s.inCloud}টা file Drive-এ যাচাই করা, ${s.waitingForCloud}টা বাকি।'
-            : 'App শুধু নিজের বানানো "RAR SmartDocs" folder আর তার ভেতরের file দেখতে পায়। আপনার Drive-এর বাকি কিছুতে হাত দেয় না।';
+            ? 'যুক্ত${account == null ? '' : ' ($account)'}। ${s.inCloud}টা file Drive-এ যাচাই করা, ${s.waitingForCloud}টা বাকি।'
+                '${lasting ? ' Sign in থাকায় Drive দিনের পর দিন connect থাকবে।' : ' Sign in করলে Drive দিনের পর দিন connect থাকবে; না হলে প্রায় ১ ঘণ্টা।'}'
+            : 'App শুধু নিজের বানানো "RAR SmartDocs" folder আর তার ভেতরের file দেখতে পায়। আপনার Drive-এর বাকি কিছুতে হাত দেয় না।'
+                '${lasting ? ' একবার connect করলেই দিনের পর দিন connect থাকবে।' : ''}';
 
     final tabs = widget.preferences
         ? ['Profile','Workspace','Appearance','Backup','App']
@@ -834,7 +839,7 @@ class _SetupScreenState extends State<SetupScreen> {
                       ),
                       if (repo is LiveRepository && s.connected)
                         SecondaryButton(
-                          label: 'Disconnect this session',
+                          label: 'Disconnect',
                           icon: Icons.link_off_rounded,
                           onPressed: busy ? null : () => widget.run(repo.disconnectCloud),
                         ),

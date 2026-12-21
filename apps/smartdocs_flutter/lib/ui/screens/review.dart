@@ -376,6 +376,12 @@ class _Viewer extends StatelessWidget {
                 Expanded(child: Text(item.fileName, style: monoStyle(context), overflow: TextOverflow.ellipsis)),
                 if (!repository.isSample)
                   IconButton(
+                    tooltip: 'Full screen preview',
+                    onPressed: () => repository.openPreview(item.id),
+                    icon: const Icon(Icons.open_in_full_rounded),
+                  ),
+                if (!repository.isSample)
+                  IconButton(
                     tooltip: 'Download original',
                     onPressed: () => repository.downloadOriginal(item.id),
                     icon: const Icon(Icons.download_rounded),
@@ -388,7 +394,7 @@ class _Viewer extends StatelessWidget {
             decoration: BoxDecoration(gradient: Palette.of(context).stage),
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 420),
+                constraints: BoxConstraints(maxWidth: repository.isSample ? 420 : 640),
                 child: repository.isSample
                     ? FittedBox(fit: BoxFit.scaleDown, child: SizedBox(
                         width: 420, height: 560, child: _DocumentMock(item: item)))
@@ -775,8 +781,55 @@ class _RealPreview extends StatelessWidget {
   final ReviewItem item;
   final DocumentRepository repository;
 
+  bool get _pdf => item.isPdf || item.fileName.toLowerCase().endsWith('.pdf');
+
   @override
   Widget build(BuildContext context) {
+    if (_pdf) {
+      return FutureBuilder<List<Uint8List>>(
+        future: repository.pdfPages(item.id, maxPages: 3, width: 1100),
+        builder: (context, snap) {
+          if (snap.connectionState != ConnectionState.done) {
+            return const SizedBox(height: 420, child: Center(child: CircularProgressIndicator()));
+          }
+          final pages = snap.data ?? const [];
+          if (pages.isEmpty) return _textPage(context);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < pages.length; i++) ...[
+                if (i > 0) const SizedBox(height: 14),
+                GestureDetector(
+                  onTap: () => repository.openPreview(item.id),
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.zoomIn,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(6),
+                        boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 22, offset: Offset(0, 8))],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: Image.memory(pages[i], fit: BoxFit.fitWidth, gaplessPlayback: true,
+                            semanticLabel: '${item.fileName}, page ${i + 1}'),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              Center(
+                child: TextButton.icon(
+                  onPressed: () => repository.openPreview(item.id),
+                  icon: const Icon(Icons.open_in_full_rounded, size: 18),
+                  label: const Text('সব page বড় করে দেখুন'),
+                ),
+              ),
+            ],
+          );
+        },
+      );
+    }
     if (item.isImage) {
       return FutureBuilder<Uint8List?>(
         future: repository.preview(item.id),
@@ -798,6 +851,10 @@ class _RealPreview extends StatelessWidget {
         },
       );
     }
+    return _textPage(context);
+  }
+
+  Widget _textPage(BuildContext context) {
     final text = item.textSnippet.trim();
     return Container(
       constraints: const BoxConstraints(minHeight: 320),

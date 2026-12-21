@@ -114,6 +114,22 @@ class MemoryBridge implements PlatformBridge {
   @override
   Future<String> driveSignIn() async => 'test-token';
 
+  /// Set to make the Drive popup fail, as when the person closes it.
+  bool failDriveCode = false;
+
+  @override
+  Future<String> driveCode() async {
+    if (failDriveCode) throw StateError('popup closed');
+    return 'test-code';
+  }
+
+  /// Pages returned for any PDF in tests.
+  List<Uint8List> pdfPages = const [];
+
+  @override
+  Future<List<Uint8List>> renderPdfPages(Uint8List bytes, {int maxPages = 3, int width = 900}) async =>
+      pdfPages.take(maxPages).toList();
+
   /// Drive moves made in tests: file id → (folders, name).
   final driveMoves = <String, ({List<String> folders, String name})>{};
 
@@ -153,6 +169,10 @@ class MemoryBridge implements PlatformBridge {
     uploads++;
     uploadedFolders.add(folders.join('/'));
     if (failUploads) throw StateError('offline');
+    if (expireNextUpload) {
+      expireNextUpload = false;
+      throw StateError('Drive 401: token expired');
+    }
     final id = 'f$uploads';
     final digest = md5Override ?? md5.convert(bytes).toString();
     driveFiles[id] = (
@@ -204,6 +224,9 @@ class MemoryBridge implements PlatformBridge {
   /// When null, the real md5 of the bytes is returned, as Drive does.
   String? md5Override;
   bool failUploads = false;
+
+  /// The next upload answers 401, as when an access token ran out mid-way.
+  bool expireNextUpload = false;
   final uploadedFolders = <String>[];
 
   // ---- OneDrive test double -----------------------------------------------

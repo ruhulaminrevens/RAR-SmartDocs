@@ -160,6 +160,14 @@ abstract class PlatformBridge {
   /// Asks Google for a token limited to files this app creates.
   Future<String> driveSignIn();
 
+  /// Opens Google's popup and returns a one-time code that the
+  /// `drive-token` Edge Function turns into a lasting Drive link.
+  Future<String> driveCode();
+
+  /// Draws the first [maxPages] pages of a PDF as JPEG images, [width] pixels
+  /// wide, for showing the real document inside the app.
+  Future<List<Uint8List>> renderPdfPages(Uint8List bytes, {int maxPages = 3, int width = 900});
+
   /// Moves a file this app created in Google Drive into [folders] (made when
   /// missing) and renames it to [name].
   Future<void> driveMove({

@@ -15,9 +15,18 @@ class ReleaseNote {
   final List<String> highlights;
 }
 
-const currentAppVersion = '0.3.10';
+const currentAppVersion = '0.4.0';
 
 const releaseNotes = <ReleaseNote>[
+  ReleaseNote(
+    version: '0.4.0',
+    date: '2026-12-21',
+    highlights: [
+      'Google Drive stays connected for days when you are signed in: connect once, and the app fetches fresh access by itself. Disconnect removes the link everywhere.',
+      'The Review queue now shows the real pages of a PDF instead of the text read from it, and vault cards show each PDF\'s first page. Tap a page for the full viewer.',
+      'When a file cannot reach Google Drive, its details now say why in plain words and offer one tap to send it again. If Google\'s access ran out mid-way, the app renews it and retries by itself.',
+    ],
+  ),
   ReleaseNote(
     version: '0.3.10',
     date: '2026-12-21',
