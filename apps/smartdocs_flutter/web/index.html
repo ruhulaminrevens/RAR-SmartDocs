@@ -12,8 +12,16 @@
   <link rel="manifest" href="manifest.json">
   <style>
     html, body { margin: 0; height: 100%; background: #05070F; }
-    #boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-            color: #BDCCE7; font: 14px system-ui, sans-serif; }
+    #boot { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 18px; align-items: center;
+            justify-content: center; color: #B1B9DB; font: 14px system-ui, sans-serif;
+            background: radial-gradient(60% 50% at 50% 42%, #6D35FF22, transparent 70%); }
+    #boot i { width: 44px; height: 44px; border-radius: 50%;
+              background: conic-gradient(from 0deg, #6D35FF, #3D6BFF, #2FC4F0, transparent 75%);
+              -webkit-mask: radial-gradient(circle, transparent 17px, #000 18px);
+                      mask: radial-gradient(circle, transparent 17px, #000 18px);
+              animation: sd-spin 1.1s linear infinite; }
+    @keyframes sd-spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { #boot i { animation: none; } }
     .sd-import { box-sizing:border-box; width:min(580px,94vw); max-height:92dvh; overflow:auto; color:#ECFAFF;
       font:14px/1.5 system-ui,sans-serif; background:#0C1124; border:1px solid #2A3160; border-radius:12px; padding:clamp(14px,4vw,26px); }
     .sd-import::backdrop { background:#091415aa; }
@@ -40,14 +48,24 @@
     .sd-import :focus-visible { outline:2px solid #81CDFF; outline-offset:2px; }
     .sd-import.light :focus-visible { outline-color:#1957DB; }
     .sd-import button { min-height:44px; }
-    @media (prefers-color-scheme:light) {
-      html, body { background:#F2F5FC; }
-      #boot { color:#425479; }
-    }
+    html.light, html.light body { background:#F4F5FD; }
+    html.light #boot { color:#474C70; background: radial-gradient(60% 50% at 50% 42%, #5B2EE614, transparent 70%); }
   </style>
 </head>
 <body>
-  <div id="boot">RAR SmartDocs লোড হচ্ছে…</div>
+  <script>
+    // Paint the loading screen in the theme the app will open in (dark unless
+    // the person chose light, or chose System on a light device).
+    (function () {
+      try {
+        var m = localStorage.getItem('smartdocs.theme') || 'dark';
+        if (m === 'light' || (m === 'system' && matchMedia('(prefers-color-scheme: light)').matches)) {
+          document.documentElement.className = 'light';
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <div id="boot"><i></i>RAR SmartDocs লোড হচ্ছে…</div>
   <script>
     // Keep the address the page was opened with. Sign-in links put the
     // session after "#", and Flutter's router rewrites "#" as soon as it
