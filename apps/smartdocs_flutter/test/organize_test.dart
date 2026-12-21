@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartdocs/data/local_vault.dart';
-import 'package:smartdocs/data/models.dart';
 import 'package:smartdocs/platform/bridge.dart';
 import 'package:smartdocs/platform/bridge_memory.dart';
 
