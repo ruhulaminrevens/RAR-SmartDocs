@@ -40,7 +40,7 @@ void main() {
     final retry = await repo.backupToCloud((_) async => false);
     expect(retry,contains('Google Drive verified'));
     expect(retry,contains('OneDrive cancelled'));
-    expect(bridge.uploadedFolders.last.last,'Backups');
+    expect(bridge.uploadedFolders.last,endsWith('Backups'));
     expect(repo.lastVerified('google'),contains('bytes'));
     final next = repo.ensureSpace('Elsewhere','company');
     repo.switchSpace(next.id);
