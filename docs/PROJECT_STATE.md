@@ -2,6 +2,10 @@
 
 Date: 2026-12-20. This is the initial documentation checkpoint, not a software release.
 
+## 21 December 2026 · filtered register (S620 web)
+
+Vault → Expiry range → CSV report. Upcoming windows include today through day 7, 30, 60 or 90. Expired and undated records are separate. Export covers all filtered pages of the active vault, excluding OCR text, Drive links and file bytes. Treat the CSV as private. Tests in register_test.dart cover date boundaries, spreadsheet quoting and row scope. No migration. Revert the register commit to roll back.
+
 ## 21 December 2026 · company groups
 
 [ADR 0014](adr/0014-company-groups.md): many companies at once, one invite link for several companies, automatic routing to the named sister company, and an All companies panel (search + 90-day expiries). Migration `group_invitations` applied to the hosted project.
