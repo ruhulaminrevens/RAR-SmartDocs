@@ -47,6 +47,9 @@ jobs:
         run: |
           # New bridge code reaches browsers on the next load, not after the cache expires.
           sed -i "s#smartdocs_bridge.js\"#smartdocs_bridge.js?v=${SOURCE_SHA}\"#" index.html
+          # Same for the app itself, so a new release is not hidden behind a cached main.dart.js.
+          sed -i "s#flutter_bootstrap.js\"#flutter_bootstrap.js?v=${SOURCE_SHA}\"#" index.html
+          sed -i "s#\"mainJsPath\":\"main.dart.js\"#\"mainJsPath\":\"main.dart.js?v=${SOURCE_SHA}\"#" flutter_bootstrap.js
           touch .nojekyll
           # Keep the custom domain: a force-push without CNAME would remove it.
           echo "files.freebangla.com" > CNAME
