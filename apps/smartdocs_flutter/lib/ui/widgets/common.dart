@@ -25,14 +25,41 @@ class Panel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = Palette.of(context);
-    return Material(
-      color: palette.panel,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadii.card),
-        side: BorderSide(color: highlight ? palette.accent : palette.line),
+    final radius = BorderRadius.circular(AppRadii.card);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: highlight ? [palette.accent, palette.secondary.withAlpha(160), palette.accent] : palette.edge,
+        ),
+        boxShadow: [
+          ...palette.lift,
+          if (highlight) BoxShadow(color: palette.accent.withAlpha(palette.light ? 40 : 70), blurRadius: 32),
+        ],
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(padding: padding, child: child),
+      child: Padding(
+        padding: const EdgeInsets.all(1),
+        child: Material(
+          color: palette.glass,
+          borderRadius: BorderRadius.circular(AppRadii.card - 1),
+          clipBehavior: Clip.antiAlias,
+          child: DecoratedBox(
+            // A faint sheen along the top edge gives the glass some depth.
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.center,
+                colors: palette.light
+                    ? const [Color(0x0D6D35FF), Color(0x006D35FF)]
+                    : const [Color(0x0FFFFFFF), Color(0x00FFFFFF)],
+              ),
+            ),
+            child: Padding(padding: padding, child: child),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -83,13 +110,15 @@ class StatusChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
       decoration: BoxDecoration(
-        color: c.withAlpha(20),
+        color: c.withAlpha(24),
         borderRadius: BorderRadius.circular(AppRadii.chip),
+        border: Border.all(color: c.withAlpha(64)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(width: 6, height: 6, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
+          Container(width: 6, height: 6, decoration: BoxDecoration(color: c, shape: BoxShape.circle,
+            boxShadow: [BoxShadow(color: c.withAlpha(150), blurRadius: 6)])),
           const SizedBox(width: 6),
           Flexible(
             child: Text(
@@ -167,7 +196,12 @@ class _RingPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke
       ..strokeCap = StrokeCap.round
-      ..color = color;
+      ..shader = SweepGradient(
+        startAngle: -math.pi / 2,
+        endAngle: math.pi * 1.5,
+        colors: [color.withAlpha(140), color],
+        transform: const GradientRotation(-math.pi / 2),
+      ).createShader(arcRect);
     canvas.drawArc(arcRect, 0, math.pi * 2, false, track);
     canvas.drawArc(arcRect, -math.pi / 2, math.pi * 2 * value.clamp(0.0, 1.0), false, arc);
   }
@@ -185,10 +219,15 @@ class PrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final enabled = onPressed != null;
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(AppRadii.control),
-        color: onPressed == null ? Palette.of(context).dim : AppColors.action,
+        color: enabled ? null : Palette.of(context).dim,
+        gradient: enabled ? AppGradients.action : null,
+        boxShadow: enabled
+            ? [BoxShadow(color: AppColors.action.withAlpha(Palette.of(context).light ? 60 : 110), blurRadius: 18, offset: const Offset(0, 6))]
+            : null,
       ),
       child: TextButton.icon(
         onPressed: onPressed,
@@ -199,7 +238,7 @@ class PrimaryButton extends StatelessWidget {
           minimumSize: const Size(44, 44),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.control)),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+          textStyle: const TextStyle(fontFamily: AppFonts.body, fontFamilyFallback: AppFonts.fallback, fontWeight: FontWeight.w600, fontSize: 14),
         ),
       ),
     );
@@ -225,12 +264,12 @@ class SecondaryButton extends StatelessWidget {
     final color = this.color ?? Palette.of(context).text;
     final style = OutlinedButton.styleFrom(
       foregroundColor: color,
-      backgroundColor: Palette.of(context).panel,
+      backgroundColor: Palette.of(context).glass,
       minimumSize: const Size(44, 44),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       side: BorderSide(color: color == Palette.of(context).text ? Palette.of(context).lineStrong : color.withAlpha(102)),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.control)),
-      textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+      textStyle: const TextStyle(fontFamily: AppFonts.body, fontFamilyFallback: AppFonts.fallback, fontWeight: FontWeight.w600, fontSize: 14),
     );
     if (icon == null) {
       return OutlinedButton(onPressed: onPressed, style: style, child: Text(label));
@@ -351,7 +390,11 @@ class TrendBars extends StatelessWidget {
                   child: Container(
                     height: 36 * v.clamp(4, 100) / 100,
                     decoration: BoxDecoration(
-                      color: color.withAlpha((90 + 165 * v / 100).round()),
+                      gradient: LinearGradient(
+                        begin: Alignment.bottomCenter,
+                        end: Alignment.topCenter,
+                        colors: [color.withAlpha(50), color.withAlpha((120 + 135 * v / 100).round())],
+                      ),
                       borderRadius: const BorderRadius.vertical(top: Radius.circular(3)),
                     ),
                   ),
@@ -378,8 +421,13 @@ class IconTile extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: color.withAlpha(20),
-        borderRadius: BorderRadius.circular(8),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [color.withAlpha(46), color.withAlpha(14)],
+        ),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withAlpha(56)),
       ),
       child: Icon(icon, size: size * 0.52, color: color),
     );
@@ -406,7 +454,13 @@ class PageHeader extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(kicker, style: t.labelSmall?.copyWith(color: Palette.of(context).muted)),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Container(width: 18, height: 3, decoration: BoxDecoration(
+                gradient: AppGradients.brandSoft, borderRadius: BorderRadius.circular(3))),
+              const SizedBox(width: 8),
+              Flexible(child: Text(kicker, maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: t.labelSmall?.copyWith(color: Palette.of(context).secondary, letterSpacing: 1.2))),
+            ]),
             const SizedBox(height: 6),
             Semantics(header: true, child: Text(title, style: MediaQuery.sizeOf(context).width < 600 ? t.headlineSmall : t.displaySmall)),
           ],
@@ -472,3 +526,33 @@ typedef NotReady = void Function(String what);
 
 /// Runs a repository action and shows its message, if any.
 typedef RunAction = void Function(Future<String?> Function() action);
+
+/// Thin progress bar filled with the brand gradient.
+class GradientBar extends StatelessWidget {
+  const GradientBar({super.key, required this.value, this.height = 6});
+
+  final double value;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Semantics(
+      value: '${(value * 100).round()} percent',
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(99),
+        child: SizedBox(
+          height: height,
+          child: Stack(fit: StackFit.expand, children: [
+            ColoredBox(color: p.line),
+            FractionallySizedBox(
+              alignment: Alignment.centerLeft,
+              widthFactor: value.clamp(0.0, 1.0),
+              child: const DecoratedBox(decoration: BoxDecoration(gradient: AppGradients.brandSoft)),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}

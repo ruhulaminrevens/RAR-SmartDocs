@@ -470,7 +470,7 @@ class _SetupScreenState extends State<SetupScreen> {
           })),
         ]),
       if (_tab == 'Appearance') section('Colour theme', [
-        Text('System default follows your device. Your selection is saved here.', style: t.bodySmall),
+        Text('Dark is the default. System default follows your device. Your choice is saved here.', style: t.bodySmall),
         const SizedBox(height: 14),
         for (final (value, label, icon) in [
           (ThemeMode.system, 'System default', Icons.brightness_auto_outlined),

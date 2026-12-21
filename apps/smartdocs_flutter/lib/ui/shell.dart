@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'widgets/aurora.dart';
+import 'widgets/common.dart';
 import 'widgets/document_search.dart';
 import 'widgets/smart_folders.dart';
 
@@ -261,7 +263,7 @@ class _AppShellState extends State<AppShell> {
         key: _scaffoldKey,
         backgroundColor: Palette.of(context).background,
         drawer: wide ? null : Drawer(backgroundColor: Palette.of(context).panel, child: SafeArea(child: sidebar)),
-        body: Material(color: Palette.of(context).background,
+        body: AuroraBackdrop(child: Material(type: MaterialType.transparency,
           child: SafeArea(
             child: Column(
               children: [
@@ -295,7 +297,7 @@ class _AppShellState extends State<AppShell> {
               ],
             ),
           ),
-        ),
+        )),
       );
     });
   }
@@ -323,7 +325,8 @@ class _Dock extends StatelessWidget {
             AnimatedContainer(
               duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 160),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-              decoration: BoxDecoration(color: active ? p.selection : Colors.transparent,
+              decoration: BoxDecoration(
+                gradient: active ? LinearGradient(colors: [p.accent.withAlpha(56), p.secondary.withAlpha(30)]) : null,
                 borderRadius: BorderRadius.circular(14)),
               child: dest == AppSection.review && reviewCount > 0
                 ? Badge(label: Text(reviewCount > 99 ? '99+' : '$reviewCount'), child: glyph)
@@ -334,8 +337,8 @@ class _Dock extends StatelessWidget {
         ),
       )));
     }
-    return Material(color: p.panel, child: DecoratedBox(
-      decoration: BoxDecoration(border: Border(top: BorderSide(color: p.line))),
+    return Material(color: p.glass, child: DecoratedBox(
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: p.edge.last.withAlpha(90)))),
       child: Row(children: [
         item('Home', Icons.dashboard_rounded, AppSection.commandCenter),
         item('Review', Icons.fact_check_outlined, AppSection.review),
@@ -387,8 +390,12 @@ class _TopBar extends StatelessWidget {
       key: const ValueKey('workspace-header'),
       padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 20, vertical: compact ? 3 : 8),
       decoration: BoxDecoration(
-        color: Palette.of(context).panel,
+        color: Palette.of(context).glass,
         border: Border(bottom: BorderSide(color: Palette.of(context).line)),
+      ),
+      foregroundDecoration: BoxDecoration(
+        // A thin brand light line under the header.
+        border: Border(bottom: BorderSide(color: Palette.of(context).accent.withAlpha(70), width: 0.5)),
       ),
       child: Row(
         children: [
@@ -503,9 +510,9 @@ class _Brand extends StatelessWidget {
       width: compact ? 28 : 36,
       height: compact ? 28 : 36,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
-        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
-          colors: [Color(0xFF26BCFA), Color(0xFF1957DB), Color(0xFF132F9F)]),
+        borderRadius: BorderRadius.circular(11),
+        gradient: AppGradients.brand,
+        boxShadow: [BoxShadow(color: AppColors.action.withAlpha(110), blurRadius: 16, offset: const Offset(0, 4))],
       ),
       child: Icon(Icons.layers_rounded, color: Colors.white, size: compact ? 18 : 24),
     );
@@ -515,14 +522,16 @@ class _Brand extends StatelessWidget {
       children: [
         mark,
         const SizedBox(width: 12),
-        Column(
+        Flexible(child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('SmartDocs', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-            Text('RAR  /  VAULT', style: Theme.of(context).textTheme.labelSmall),
+            Text('SmartDocs', maxLines: 1, overflow: TextOverflow.fade, softWrap: false,
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+            Text('RAR · AI VAULT', maxLines: 1, overflow: TextOverflow.fade, softWrap: false,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Palette.of(context).secondary)),
           ],
-        ),
+        )),
       ],
     );
   }
@@ -538,7 +547,7 @@ class _WorkspaceButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Palette.of(context).wash,
+      color: Palette.of(context).glass,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(color: Palette.of(context).line),
@@ -555,8 +564,8 @@ class _WorkspaceButton extends StatelessWidget {
                 width: 32,
                 height: 32,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(color: Palette.of(context).selection, borderRadius: BorderRadius.circular(8)),
-                child: Text(_initials(name).substring(0, 1), style: TextStyle(fontFamily: AppFonts.display, fontWeight: FontWeight.w700, color: Palette.of(context).secondary)),
+                decoration: BoxDecoration(gradient: AppGradients.brand, borderRadius: BorderRadius.circular(9)),
+                child: Text(_initials(name).substring(0, 1), style: const TextStyle(fontFamily: AppFonts.display, fontWeight: FontWeight.w700, color: Colors.white)),
               ),
               const SizedBox(width: 10),
               Column(
@@ -583,24 +592,29 @@ class _SearchField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = Palette.of(context);
     return Material(
-      color: Palette.of(context).wash,
-      borderRadius: BorderRadius.circular(12),
+      color: p.wash,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: p.line)),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         child: Container(
           height: 44, padding: const EdgeInsets.symmetric(horizontal: 14),
           child: Row(children: [
-            Icon(Icons.search_rounded, color: Palette.of(context).accent),
+            ShaderMask(
+              blendMode: BlendMode.srcIn,
+              shaderCallback: (b) => AppGradients.ink(p.light).createShader(Offset.zero & b.size),
+              child: const Icon(Icons.auto_awesome_rounded, size: 20),
+            ),
             const SizedBox(width: 10),
             Expanded(child: Text('Search documents', overflow: TextOverflow.ellipsis,
               style: TextStyle(color: Palette.of(context).muted))),
             if (MediaQuery.sizeOf(context).width > 1100)
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                decoration: BoxDecoration(color: Palette.of(context).panel,
-                  borderRadius: BorderRadius.circular(6), border: Border.all(color: Palette.of(context).line)),
+                decoration: BoxDecoration(color: p.glass,
+                  borderRadius: BorderRadius.circular(7), border: Border.all(color: p.line)),
                 child: Text('Ctrl K', style: monoStyle(context)),
               ),
           ]),
@@ -624,9 +638,9 @@ class _Avatar extends StatelessWidget {
         width: 32,
         height: 32,
         padding: const EdgeInsets.all(2),
-        decoration: BoxDecoration(
+        decoration: const BoxDecoration(
           shape: BoxShape.circle,
-          color: Palette.of(context).accent,
+          gradient: AppGradients.brand,
         ),
         child: Container(
           alignment: Alignment.center,
@@ -658,14 +672,14 @@ class _Sidebar extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     return Container(
       decoration: BoxDecoration(
-        color: Palette.of(context).panel,
+        color: Palette.of(context).glass,
         border: Border(right: BorderSide(color: Palette.of(context).line)),
       ),
       child: Column(children: [
         if (MediaQuery.sizeOf(context).width < 1024)
           Padding(padding: const EdgeInsets.fromLTRB(20, 8, 8, 0),
             child: Row(children: [
-              const _Brand(compact: false), const Spacer(),
+              const Expanded(child: Align(alignment: Alignment.centerLeft, child: _Brand(compact: false))),
               IconButton(tooltip: 'Close menu', onPressed: () => Scaffold.of(context).closeDrawer(),
                 icon: const Icon(Icons.close_rounded)),
             ])),
@@ -710,40 +724,56 @@ class _NavTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = Palette.of(context);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 3),
+      padding: const EdgeInsets.only(bottom: 4),
       child: Semantics(
         selected: selected,
         button: true,
         child: Material(
-          color: selected ? AppColors.action : Colors.transparent,
+          color: Colors.transparent,
           borderRadius: BorderRadius.circular(AppRadii.control),
           child: InkWell(
             onTap: onTap,
-            borderRadius: BorderRadius.circular(10),
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 44),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
-                children: [
-                  Icon(entry.icon, size: 19, color: selected ? Colors.white : Palette.of(context).muted),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      entry.label,
-                      style: TextStyle(
-                        color: selected ? Colors.white : Palette.of(context).muted,
-                        fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+            borderRadius: BorderRadius.circular(AppRadii.control),
+            child: Ink(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(AppRadii.control),
+                gradient: selected
+                    ? LinearGradient(colors: [p.accent.withAlpha(p.light ? 34 : 60), p.secondary.withAlpha(p.light ? 10 : 18)])
+                    : null,
+                border: selected ? Border.all(color: p.accent.withAlpha(p.light ? 70 : 90)) : null,
+              ),
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 44),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(
+                  children: [
+                    Icon(entry.icon, size: 19, color: selected ? p.accent : p.muted),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        entry.label,
+                        style: TextStyle(
+                          color: selected ? p.text : p.muted,
+                          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                        ),
                       ),
                     ),
-                  ),
-                  if (badge != null)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
-                      decoration: BoxDecoration(color: const Color(0x26F5B849), borderRadius: BorderRadius.circular(99)),
-                      child: Text(badge!, style: monoStyle(context).copyWith(color: selected ? Colors.white : Palette.of(context).amber, fontSize: 11)),
-                    ),
-                ],
+                    if (badge != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+                        decoration: BoxDecoration(color: p.amber.withAlpha(36), borderRadius: BorderRadius.circular(99),
+                          border: Border.all(color: p.amber.withAlpha(80))),
+                        child: Text(badge!, style: monoStyle(context).copyWith(color: p.amber, fontSize: 11, fontWeight: FontWeight.w600)),
+                      ),
+                    if (selected) ...[
+                      const SizedBox(width: 8),
+                      Container(width: 6, height: 6, decoration: BoxDecoration(color: p.secondary, shape: BoxShape.circle,
+                        boxShadow: [BoxShadow(color: p.secondary.withAlpha(170), blurRadius: 8)])),
+                    ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -765,9 +795,10 @@ class _StorageMeter extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Palette.of(context).wash,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Palette.of(context).line),
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+          colors: [Palette.of(context).accent.withAlpha(30), Palette.of(context).secondary.withAlpha(14)]),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Palette.of(context).accent.withAlpha(60)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -785,13 +816,7 @@ class _StorageMeter extends StatelessWidget {
           ),
           if (storage.filesInVault > 0) ...[
           const SizedBox(height: 10),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(99),
-            child: LinearProgressIndicator(
-              value: pct / 100, minHeight: 6, color: Palette.of(context).accent,
-              backgroundColor: Palette.of(context).line,
-            ),
-          ),
+          GradientBar(value: pct / 100),
           ],
           const SizedBox(height: 10),
           Text(

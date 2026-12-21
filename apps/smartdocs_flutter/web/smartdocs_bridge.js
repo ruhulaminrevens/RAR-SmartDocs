@@ -61,7 +61,7 @@
     return new Promise((resolve) => {
       const dialog = document.createElement('dialog');
       dialog.className = 'sd-import';
-      const mode = localStorage.getItem('smartdocs.theme') || 'system';
+      const mode = localStorage.getItem('smartdocs.theme') || 'dark';
       if (mode === 'light' || (mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches)) {
         dialog.classList.add('light');
       }

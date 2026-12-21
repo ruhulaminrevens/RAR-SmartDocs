@@ -26,7 +26,7 @@ class _SmartDocsAppState extends State<SmartDocsApp> {
   late final CloudAccount _cloud = CloudAccount(_bridge, config: widget.cloudConfig, transport: widget.cloudTransport);
   final DocumentRepository _demo = SampleRepository();
 
-  late ThemeMode _mode = ThemeMode.values.where((v) => v.name == _bridge.readSetting('theme')).firstOrNull ?? ThemeMode.system;
+  late ThemeMode _mode = ThemeMode.values.where((v) => v.name == _bridge.readSetting('theme')).firstOrNull ?? ThemeMode.dark;
   void _theme(ThemeMode value) {
     _bridge.writeSetting('theme', value.name);
     setState(() => _mode = value);

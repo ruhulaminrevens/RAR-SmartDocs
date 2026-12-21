@@ -42,7 +42,7 @@ class _ScanSurfaceState extends State<ScanSurface> {
             decoration: const BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.bottomLeft, end: Alignment.topRight,
-                colors: [Color(0xFF091632), Color(0xFF102555), Color(0xFF134994)],
+                colors: [Color(0xFF0E0631), Color(0xFF241066), Color(0xFF2A3FC4)],
               ),
             ),
             child: Stack(alignment: Alignment.centerRight, children: [
@@ -72,7 +72,7 @@ class _ScanSurfaceState extends State<ScanSurface> {
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       if (!widget.compact) ...[
                         const Row(children: [
-                          Icon(Icons.document_scanner_outlined, size: 17, color: Color(0xFF7BE5FF)),
+                          Icon(Icons.document_scanner_outlined, size: 17, color: AppColors.signal),
                           SizedBox(width: 8),
                           Flexible(child: Text('SMART IMPORT', style: TextStyle(fontFamily: AppFonts.mono,
                             color: Color(0xFF9AF0FF), fontSize: 11, letterSpacing: 1.1, fontWeight: FontWeight.w600))),
@@ -86,7 +86,7 @@ class _ScanSurfaceState extends State<ScanSurface> {
                   Padding(
                     padding: EdgeInsets.only(right: tight ? 0 : art),
                     child: Text(widget.description, style: t.bodyMedium?.copyWith(
-                      color: const Color(0xFFD2E4FF), height: 1.6)),
+                      color: const Color(0xFFDCD8FF), height: 1.6)),
                   ),
                   const SizedBox(height: 20),
                   Wrap(spacing: 10, runSpacing: 8, children: widget.actions),

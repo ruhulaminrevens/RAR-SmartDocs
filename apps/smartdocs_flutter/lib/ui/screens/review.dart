@@ -307,7 +307,7 @@ class _Viewer extends StatelessWidget {
           ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-            color: Palette.of(context).background,
+            decoration: BoxDecoration(gradient: Palette.of(context).stage),
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 420),

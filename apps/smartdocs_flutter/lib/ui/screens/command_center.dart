@@ -6,6 +6,7 @@ import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../widgets/scanner.dart';
 import '../widgets/smart_folders.dart';
+import '../widgets/aurora.dart';
 import '../widgets/common.dart';
 
 const _stageIcons = <IconData>[
@@ -244,8 +245,8 @@ class _KpiGrid extends StatelessWidget {
                       Text(kpis[i].label, style: t.bodySmall),
                       const SizedBox(height: Space.xs),
                       Row(children: [
-                        Expanded(child: Text(kpis[i].value, style: t.headlineSmall?.copyWith(
-                          fontSize: width < 200 ? 24 : 30, fontWeight: FontWeight.w700))),
+                        Expanded(child: Align(alignment: Alignment.centerLeft, child: GradientText(kpis[i].value, maxLines: 1,
+                          style: t.headlineSmall?.copyWith(fontSize: width < 200 ? 26 : 34, fontWeight: FontWeight.w700)))),
                         if (width >= 230 && !large && kpis[i].trend.isNotEmpty)
                           TrendBars(values: kpis[i].trend, color: colors[i % colors.length]),
                       ]),
@@ -386,7 +387,7 @@ class _IntakeTable extends StatelessWidget {
               borderRadius: BorderRadius.circular(9),
               child: LinearProgressIndicator(
                 value: item.confidence / 100,
-                minHeight: 5,
+                minHeight: 6,
                 backgroundColor: Palette.of(context).line,
                 color: confidenceColor(context, item.confidence),
                 semanticsLabel: 'AI confidence',
@@ -502,11 +503,13 @@ class _ScanButton extends StatelessWidget {
       style: FilledButton.styleFrom(
         minimumSize: const Size(48, 48),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        backgroundColor: secondary ? const Color(0x1FFFFFFF) : const Color(0xFF99EDFF),
-        foregroundColor: secondary ? Colors.white : const Color(0xFF041F45),
+        backgroundColor: secondary ? const Color(0x1FFFFFFF) : Colors.white,
+        foregroundColor: secondary ? Colors.white : const Color(0xFF2A1478),
+        elevation: secondary ? 0 : 6,
+        shadowColor: const Color(0x995DD8FF),
         disabledForegroundColor: Colors.white70,
         disabledBackgroundColor: Colors.white12,
-        side: secondary ? const BorderSide(color: Color(0x709FC9FF)) : null,
+        side: secondary ? const BorderSide(color: Color(0x70C4B8FF)) : null,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
     );

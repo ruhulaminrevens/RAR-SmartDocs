@@ -471,7 +471,7 @@ class _DocCard extends StatelessWidget {
                 Container(
                   height: 132,
                   decoration: BoxDecoration(
-                    color: Palette.of(context).background,
+                    gradient: Palette.of(context).stage,
                     borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadii.card)),
                   ),
                   alignment: Alignment.bottomCenter,
