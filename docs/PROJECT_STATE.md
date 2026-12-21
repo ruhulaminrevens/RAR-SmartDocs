@@ -1,4 +1,7 @@
 # RAR SmartDocs — Project State / Handover
+## RAR-AI launcher · review on 5b716cb
+
+Members → company workspace, web only. Require matching signed-in owner/admin membership. No document access or automatic submission. Native platforms use a stub. Check owner/admin visibility and absence for personal, sample, viewer, loading, error and signed-out states after switching teams. Flutter build and real tenant tests pending at handover. Remove the card and platform imports to roll back.
 
 ## 21 December 2026 · Mobile Browser Folder Fallback & Native Android SAF Folder Scan (v0.3.6)
 
