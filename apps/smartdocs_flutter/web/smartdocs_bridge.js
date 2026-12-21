@@ -229,7 +229,146 @@
       const records = await toRecords(files, true);
       if (records.length) callback(records);
     }, false);
+    // Files shared to the installed app (Android share sheet, e.g. from
+    // WhatsApp) wait in a cache that sw.js filled; hand them over once.
+    if (/[?&]share=/.test(window.smartdocsLandingUrl || '')) {
+      takeShared().then((files) => toRecords(files, files.length > 1))
+        .then((records) => { if (records.length) callback(records); })
+        .catch(() => {});
+    }
   };
+
+  async function takeShared() {
+    if (!('caches' in window)) return [];
+    const cache = await caches.open('smartdocs-share');
+    const out = [];
+    for (const key of await cache.keys()) {
+      const res = await cache.match(key);
+      await cache.delete(key);
+      if (!res) continue;
+      const blob = await res.blob();
+      const name = decodeURIComponent(res.headers.get('x-name') || 'shared-file');
+      out.push({ file: new File([blob], name, { type: blob.type || res.headers.get('content-type') || '' }) });
+    }
+    return out;
+  }
+
+  // ---- Camera scan: photos -> cleaned, turned JPEG pages ------------------
+  const SCAN_MAX = 2200;
+  function themeClass(el) {
+    const mode = localStorage.getItem('smartdocs.theme') || 'dark';
+    if (mode === 'light' || (mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches)) el.classList.add('light');
+  }
+  function drawPage(page, maxSide, clean) {
+    const b = page.bitmap;
+    const scale = Math.min(1, maxSide / Math.max(b.width, b.height));
+    const w = Math.max(1, Math.round(b.width * scale)), h = Math.max(1, Math.round(b.height * scale));
+    const turned = page.rotate % 180 !== 0;
+    const canvas = document.createElement('canvas');
+    canvas.width = turned ? h : w;
+    canvas.height = turned ? w : h;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (clean) ctx.filter = 'grayscale(1) contrast(1.45) brightness(1.08)';
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate(page.rotate * Math.PI / 180);
+    ctx.drawImage(b, -w / 2, -h / 2, w, h);
+    return canvas;
+  }
+  window.smartdocsScan = function () {
+    return new Promise((resolve) => {
+      const pages = [];
+      let clean = true;
+      const dialog = document.createElement('dialog');
+      dialog.className = 'sd-import sd-scan';
+      themeClass(dialog);
+      dialog.setAttribute('aria-labelledby', 'scan-title');
+      dialog.innerHTML = `
+        <h2 id="scan-title">Camera scan</h2>
+        <p>প্রতিটা পাতার ছবি তুলুন। পাতাগুলো এই ক্রমে একটা PDF হবে।</p>
+        <div class="sd-pages" aria-live="polite"></div>
+        <label class="sd-check"><input type="checkbox" data-clean checked> Document look: সাদা-কালো, লেখা আরও পরিষ্কার</label>
+        <div class="sd-tools"><button data-camera>📷 Take photo</button><button data-gallery>Choose photos</button></div>
+        <div class="sd-tools"><button data-back>Cancel</button><button data-import disabled>Make PDF</button></div>`;
+      const find = (q) => dialog.querySelector(q);
+      const list = find('.sd-pages');
+      const make = find('[data-import]');
+      function render() {
+        list.innerHTML = '';
+        if (!pages.length) {
+          list.innerHTML = '<span class="sd-summary">এখনো কোনো পাতা নেই।</span>';
+        }
+        pages.forEach((page, i) => {
+          const card = document.createElement('figure');
+          const thumb = drawPage(page, 260, clean);
+          thumb.setAttribute('role', 'img');
+          thumb.setAttribute('aria-label', 'Page ' + (i + 1));
+          const cap = document.createElement('figcaption');
+          cap.innerHTML = '<span>Page ' + (i + 1) + '</span>';
+          const turn = document.createElement('button');
+          turn.textContent = '↻';
+          turn.title = 'Turn page ' + (i + 1);
+          turn.setAttribute('aria-label', 'Turn page ' + (i + 1));
+          turn.onclick = () => { page.rotate = (page.rotate + 90) % 360; render(); };
+          const drop = document.createElement('button');
+          drop.textContent = '✕';
+          drop.title = 'Remove page ' + (i + 1);
+          drop.setAttribute('aria-label', 'Remove page ' + (i + 1));
+          drop.onclick = () => { pages.splice(i, 1); render(); };
+          cap.append(turn, drop);
+          card.append(thumb, cap);
+          list.append(card);
+        });
+        make.disabled = !pages.length;
+        make.textContent = pages.length > 1 ? 'Make PDF (' + pages.length + ' pages)' : 'Make PDF';
+      }
+      function pick(camera) {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'image/*';
+        if (camera) input.capture = 'environment';
+        else input.multiple = true;
+        input.onchange = async () => {
+          let failed = 0;
+          for (const file of Array.from(input.files || [])) {
+            if (file.size > MAX_BYTES) { failed++; continue; }
+            try {
+              pages.push({ bitmap: await createImageBitmap(file, { imageOrientation: 'from-image' }), rotate: 0 });
+            } catch (_) { failed++; }
+          }
+          if (failed) window.alert(failed + ' photo(s) could not be read. Use JPG or PNG.');
+          render();
+        };
+        input.click();
+      }
+      const finish = async (ok) => {
+        if (!ok) { dialog.close(); dialog.remove(); resolve([]); return; }
+        make.disabled = true;
+        make.textContent = 'PDF বানানো হচ্ছে…';
+        const out = [];
+        for (const page of pages) {
+          const canvas = drawPage(page, SCAN_MAX, clean);
+          const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.86));
+          if (blob) out.push({ bytes: new Uint8Array(await blob.arrayBuffer()), width: canvas.width, height: canvas.height });
+          page.bitmap.close && page.bitmap.close();
+        }
+        dialog.close();
+        dialog.remove();
+        resolve(out);
+      };
+      find('[data-clean]').onchange = (e) => { clean = e.target.checked; render(); };
+      find('[data-camera]').onclick = () => pick(true);
+      find('[data-gallery]').onclick = () => pick(false);
+      find('[data-back]').onclick = () => finish(false);
+      make.onclick = () => finish(true);
+      dialog.addEventListener('cancel', (e) => { e.preventDefault(); finish(false); });
+      document.body.appendChild(dialog);
+      render();
+      dialog.showModal();
+    });
+  };
+
 
   // ---- Text: PDF text layer, OCR for images --------------------------------
   let pdfjs = null;

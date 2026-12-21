@@ -75,11 +75,11 @@ class _VaultScreenState extends State<VaultScreen> {
       context: context,
       builder: (_) => AlertDialog(
         backgroundColor: Palette.of(context).panelRaised,
-        title: const Text('Vault থেকে সরাবেন?'),
+        title: const Text('Trash-এ সরাবেন?'),
         content: Text(
           doc.driveLink == null
-              ? '${doc.fileName} এই browser-এর vault থেকে সরে যাবে। আপনার computer-এর আসল file থেকে যাবে।'
-              : '${doc.fileName} এই browser-এর vault থেকে সরে যাবে। Google Drive-এর copy আর computer-এর আসল file থেকে যাবে।',
+              ? '${doc.fileName} Trash-এ যাবে, ৩০ দিনের মধ্যে ফেরত আনা যাবে। আপনার computer-এর আসল file থেকে যাবে।'
+              : '${doc.fileName} Trash-এ যাবে, ৩০ দিনের মধ্যে ফেরত আনা যাবে। Google Drive-এর copy আর computer-এর আসল file থেকে যাবে।',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
@@ -133,6 +133,15 @@ class _VaultScreenState extends State<VaultScreen> {
             onPressed: busy || matches.isEmpty || repo is! LiveRepository ? null
                 : () => widget.run(() => repo.exportSelection(matches.map((d) => d.id).toSet())),
           ),
+          if (repo.trash().isNotEmpty)
+            SecondaryButton(
+              label: 'Trash (${repo.trash().length})',
+              icon: Icons.delete_outline_rounded,
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => _TrashDialog(repository: repo, run: widget.run),
+              ),
+            ),
           if (documents.isNotEmpty) _ViewToggle(grid: _grid, onChanged: (g) => setState(() => _grid = g)),
           PrimaryButton(
             label: 'Add documents',
@@ -226,6 +235,7 @@ class _VaultScreenState extends State<VaultScreen> {
           onDownload: () => widget.run(() => repo.downloadOriginal(doc.id)),
           onOpen: () => widget.run(() => repo.openInCloud(doc.id)),
           onRemove: () => _remove(doc),
+          onReminder: () => widget.run(() => repo.exportReminders(id: doc.id)),
         );
         if (c.maxWidth >= 1040) {
           return Row(
@@ -602,8 +612,10 @@ class _DetailPanel extends StatelessWidget {
     required this.onDownload,
     required this.onOpen,
     required this.onRemove,
+    required this.onReminder,
   });
 
+  final VoidCallback onReminder;
   final VaultDocument doc;
   final bool sample;
   final VoidCallback onDownload;
@@ -644,6 +656,8 @@ class _DetailPanel extends StatelessWidget {
               SecondaryButton(label: 'Download', icon: Icons.download_rounded, onPressed: onDownload),
               if (doc.status == DocStatus.verified && doc.driveLink != null)
                 SecondaryButton(label: 'Open in Drive', icon: Icons.open_in_new_rounded, onPressed: onOpen),
+              if (!sample && doc.expiryDate != null)
+                SecondaryButton(label: 'Reminder', icon: Icons.event_available_outlined, onPressed: onReminder),
               if (!sample) SecondaryButton(label: 'Remove', icon: Icons.delete_outline_rounded, color: Palette.of(context).red, onPressed: onRemove),
             ],
           ),
@@ -707,6 +721,98 @@ class _ThumbnailState extends State<_Thumbnail> {
             excludeFromSemantics: true,
             errorBuilder: (_, __, ___) => const SizedBox.expand(),
           ),
+        );
+      },
+    );
+  }
+}
+
+
+/// Removed documents, with Restore and Delete forever. Items leave on their
+/// own after 30 days.
+class _TrashDialog extends StatelessWidget {
+  const _TrashDialog({required this.repository, required this.run});
+
+  final DocumentRepository repository;
+  final RunAction run;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final t = Theme.of(context).textTheme;
+    return ListenableBuilder(
+      listenable: repository,
+      builder: (context, _) {
+        final items = repository.trash();
+        return AlertDialog(
+          backgroundColor: p.panelRaised,
+          title: const Text('Trash'),
+          content: SizedBox(
+            width: 520,
+            child: items.isEmpty
+                ? Text('Trash খালি।', style: t.bodyMedium)
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text('এখানে থাকা নথি ৩০ দিন পরে নিজে থেকে চিরতরে মুছে যায়।', style: t.bodySmall),
+                      const SizedBox(height: 12),
+                      Flexible(
+                        child: ListView(
+                          shrinkWrap: true,
+                          children: [
+                            for (final d in items)
+                              Container(
+                                padding: const EdgeInsets.symmetric(vertical: 10),
+                                decoration: BoxDecoration(border: Border(top: BorderSide(color: p.line))),
+                                child: Row(
+                                  children: [
+                                    const IconTile(icon: Icons.description_outlined, size: 34),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(d.fileName, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(fontWeight: FontWeight.w600)),
+                                          Text('${d.docType} · ${d.expires}', style: t.bodySmall),
+                                        ],
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: () => run(() => repository.restoreFromTrash(d.id)),
+                                      child: const Text('Restore'),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Delete forever',
+                                      icon: Icon(Icons.delete_forever_outlined, color: p.red),
+                                      onPressed: () async {
+                                        final ok = await showDialog<bool>(
+                                          context: context,
+                                          builder: (c) => AlertDialog(
+                                            backgroundColor: p.panelRaised,
+                                            title: const Text('চিরতরে মুছবেন?'),
+                                            content: Text('${d.fileName} এই browser থেকে চিরতরে মুছে যাবে, আর ফেরত আনা যাবে না।'),
+                                            actions: [
+                                              TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+                                              SecondaryButton(label: 'Delete forever', color: p.red,
+                                                  onPressed: () => Navigator.pop(c, true)),
+                                            ],
+                                          ),
+                                        );
+                                        if (ok == true) run(() => repository.deleteForever(d.id));
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+          actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
         );
       },
     );

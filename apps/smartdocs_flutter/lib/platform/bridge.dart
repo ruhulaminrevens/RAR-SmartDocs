@@ -7,6 +7,7 @@ library;
 import 'dart:async';
 import 'dart:typed_data';
 
+import '../domain/scan_pdf.dart';
 import 'bridge_memory.dart' if (dart.library.js_interop) 'bridge_web.dart' as impl;
 
 class PickedFile {
@@ -35,6 +36,11 @@ abstract class PlatformBridge {
   Future<List<PickedFile>> pickFiles({bool folder = false});
 
   Future<Uint8List?> pickBackup();
+
+  /// Photographs pages with the camera (or picks photos on a computer) and
+  /// returns them as JPEGs in order, turned and cleaned up as the person
+  /// chose. Empty when they cancel.
+  Future<List<ScanPage>> scanPages();
   Future<String> installApp();
 
   /// Files dropped onto the window.

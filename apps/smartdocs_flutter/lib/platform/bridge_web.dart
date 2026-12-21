@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
 
+import '../domain/scan_pdf.dart';
 import 'bridge.dart';
 
 PlatformBridge createPlatformBridge() => WebBridge();
@@ -17,6 +18,15 @@ external JSPromise<JSString> _install();
 
 @JS('smartdocsPick')
 external JSPromise<JSArray<_Record>> _pick(JSBoolean folder);
+
+@JS('smartdocsScan')
+external JSPromise<JSArray<_ScanRecord>> _scan();
+
+extension type _ScanRecord(JSObject _) implements JSObject {
+  external JSUint8Array get bytes;
+  external JSNumber get width;
+  external JSNumber get height;
+}
 
 @JS('smartdocsOnDrop')
 external void _onDrop(JSFunction callback);
@@ -67,6 +77,12 @@ class WebBridge implements PlatformBridge {
 
   @override
   Future<String> installApp() async => (await _install().toDart).toDart;
+
+  @override
+  Future<List<ScanPage>> scanPages() async => [
+        for (final r in (await _scan().toDart).toDart)
+          ScanPage(jpeg: r.bytes.toDart, width: r.width.toDartInt, height: r.height.toDartInt),
+      ];
 
   WebBridge() {
     web.window.addEventListener('storage', ((web.StorageEvent event) {

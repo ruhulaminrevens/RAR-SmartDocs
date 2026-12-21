@@ -2,6 +2,7 @@
 import functools
 import http.server
 import json
+import os
 import pathlib
 import subprocess
 import tempfile
@@ -31,6 +32,8 @@ def check(width):
     options = {"browserName": "chrome", "goog:chromeOptions": {
         "args": ["--headless=new", "--no-sandbox", "--enable-unsafe-swiftshader",
                  "--window-size=1280,900", "--disable-dev-shm-usage"]}}
+    if os.environ.get("CHROME_BIN"):
+        options["goog:chromeOptions"]["binary"] = os.environ["CHROME_BIN"]
     session = command("/session", {"capabilities": {"alwaysMatch": options}})["sessionId"]
     root = "/session/" + session
 
@@ -76,6 +79,48 @@ def check(width):
         wait_for(lambda: script("return window.pickedNames !== null"))
         assert script("return window.pickedNames") == []
         print("PASS browser batch select, bounds, limit and cancel", width, flush=True)
+
+        # Camera scan: a picked photo, turned once, becomes one JPEG page.
+        script("""
+          window.scanned = null;
+          const click = HTMLInputElement.prototype.click;
+          HTMLInputElement.prototype.click = function() { window.scanInput = this; };
+          window.smartdocsScan().then(p => window.scanned = p.map(x => [x.width, x.height, x.bytes[0], x.bytes[1]]));
+          document.querySelector('.sd-scan [data-gallery]').click();
+          HTMLInputElement.prototype.click = click;
+          const c = document.createElement('canvas'); c.width = 300; c.height = 400;
+          const g = c.getContext('2d'); g.fillStyle = '#c33'; g.fillRect(0, 0, 300, 400);
+          c.toBlob(b => {
+            const data = new DataTransfer();
+            data.items.add(new File([b], 'page.png', {type: 'image/png'}));
+            window.scanInput.files = data.files;
+            window.scanInput.dispatchEvent(new Event('change'));
+          }, 'image/png');
+        """)
+        wait_for(lambda: script("return !!document.querySelector('.sd-scan .sd-pages figure')"))
+        assert script("const d=document.querySelector('.sd-scan');return d.open && d.offsetWidth<=innerWidth")
+        script("document.querySelector('.sd-scan figcaption button').click()")
+        script("document.querySelector('.sd-scan [data-import]').click()")
+        wait_for(lambda: script("return window.scanned !== null"))
+        assert script("return window.scanned") == [[400, 300, 255, 216]], script("return window.scanned")
+        print("PASS camera scan page, turn and JPEG", width, flush=True)
+
+        # Offline worker and share target: a shared file waits for the app.
+        wait_for(lambda: script("return !!navigator.serviceWorker.controller"), timeout=30)
+        script("""
+          window.shareDone = null;
+          const f = new FormData();
+          f.append('files', new File(['%PDF-share'], 'shared.pdf', {type: 'application/pdf'}));
+          fetch('share', {method: 'POST', body: f, redirect: 'manual'}).then(async () => {
+            const c = await caches.open('smartdocs-share');
+            const keys = await c.keys();
+            const res = keys.length ? await c.match(keys[0]) : null;
+            window.shareDone = [keys.length, res && decodeURIComponent(res.headers.get('x-name'))];
+          }).catch(e => window.shareDone = ['error', String(e)]);
+        """)
+        wait_for(lambda: script("return window.shareDone !== null"))
+        assert script("return window.shareDone") == [1, "shared.pdf"], script("return window.shareDone")
+        print("PASS service worker and share target", width, flush=True)
     finally:
         urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:9515" + root, method="DELETE"),timeout=15).close()
 

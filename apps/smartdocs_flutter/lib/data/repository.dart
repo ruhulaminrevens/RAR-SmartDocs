@@ -44,6 +44,18 @@ abstract class DocumentRepository extends ChangeNotifier {
   Future<String?> connectCloud();
   Future<String?> syncToCloud();
 
+  /// Photograph pages with the camera and file them as one PDF.
+  Future<String?> scanDocument() async => _demoNote;
+
+  /// Downloads a calendar file with expiry reminders: for one document, or
+  /// for every filed document that has an expiry date.
+  Future<String?> exportReminders({String? id}) async => _demoNote;
+
+  /// Removed documents, kept for 30 days so a mistake can be undone.
+  List<VaultDocument> trash() => const [];
+  Future<String?> restoreFromTrash(String id) async => null;
+  Future<String?> deleteForever(String id) async => null;
+
   /// Messages from work the user did not start with a button (a drop).
   final notice = ValueNotifier<String?>(null);
 }

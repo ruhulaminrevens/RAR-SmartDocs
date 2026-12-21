@@ -11,8 +11,10 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 
+import '../domain/calendar.dart';
 import '../domain/categories.dart';
 import '../domain/classifier.dart';
+import '../domain/scan_pdf.dart';
 import '../platform/bridge.dart';
 import 'models.dart';
 import 'repository.dart';
@@ -41,6 +43,7 @@ class LocalDoc {
     this.cloudLink,
     this.cloudVerified = false,
     this.cloudError,
+    this.trashedAt,
     List<Map<String, String>>? history,
   }) : history = history ?? [];
 
@@ -63,6 +66,7 @@ class LocalDoc {
   String? cloudLink;
   bool cloudVerified;
   String? cloudError;
+  DateTime? trashedAt;
   final List<Map<String, String>> history;
 
   void log(String title, String detail, DateTime when) =>
@@ -88,6 +92,7 @@ class LocalDoc {
         'cloudLink': cloudLink,
         'cloudVerified': cloudVerified,
         'cloudError': cloudError,
+        if (trashedAt != null) 'trashedAt': trashedAt!.toIso8601String(),
         'history': history,
       };
 
@@ -111,6 +116,7 @@ class LocalDoc {
         cloudLink: j['cloudLink'] as String?,
         cloudVerified: (j['cloudVerified'] as bool?) ?? false,
         cloudError: j['cloudError'] as String?,
+        trashedAt: j['trashedAt'] == null ? null : DateTime.tryParse(j['trashedAt'] as String),
         history: [
           for (final h in (j['history'] as List? ?? const []))
             {for (final e in (h as Map).entries) '${e.key}': '${e.value}'},
@@ -179,8 +185,13 @@ class LiveRepository extends DocumentRepository {
   String get _docsKey => '${_prefix}vault.v1';
   String get _wsKey => '${_prefix}workspace.v1';
   String get _dupKey => '${_prefix}duplicates.v1';
+  String get _trashKey => '${_prefix}trash.v1';
+
+  /// How long removed documents stay in Trash before they go for good.
+  static const trashDays = 30;
 
   final List<LocalDoc> _docs = [];
+  final List<LocalDoc> _trash = [];
   final Set<String> _decidedThisSession = {};
   late String _wsName;
   late String _wsKind;
@@ -207,7 +218,31 @@ class LiveRepository extends DocumentRepository {
         _docs.add(LocalDoc.fromJson(j as Map<String, dynamic>));
       }
     }
+    _trash.clear();
+    final trashed = bridge.readSetting(_trashKey);
+    if (trashed != null) {
+      for (final j in jsonDecode(trashed) as List) {
+        _trash.add(LocalDoc.fromJson(j as Map<String, dynamic>));
+      }
+      _purgeTrash();
+    }
   }
+
+  /// Deletes Trash items older than [trashDays], and their saved originals.
+  void _purgeTrash() {
+    final cutoff = _clock().subtract(const Duration(days: trashDays));
+    final old = _trash.where((d) => d.trashedAt == null || d.trashedAt!.isBefore(cutoff)).toList();
+    if (old.isEmpty) return;
+    final kept = {for (final d in _docs) d.id};
+    for (final d in old) {
+      _trash.remove(d);
+      if (!kept.contains(d.id)) unawaited(bridge.deleteOriginal(_blob(d.id)));
+    }
+    _saveTrash();
+  }
+
+  void _saveTrash() =>
+      bridge.writeSetting(_trashKey, jsonEncode([for (final d in _trash) d.toJson()]));
 
   void _save() {
     if (bridge.readSetting(_wsKey) == null) {
@@ -590,6 +625,10 @@ class LiveRepository extends DocumentRepository {
         } else {
           review++;
         }
+        if (_trash.any((t) => t.id == id)) {
+          _trash.removeWhere((t) => t.id == id);
+          _saveTrash();
+        }
         if (rejected.remove(id)) {
           _decidedThisSession.remove(id);
           _docs.removeWhere((d) => d.id == id);
@@ -694,12 +733,98 @@ class LiveRepository extends DocumentRepository {
     final d = _find(id);
     if (d == null) return null;
     _docs.remove(d);
-    await bridge.deleteOriginal(_blob(id));
+    _trash.removeWhere((t) => t.id == id);
+    d.trashedAt = _clock();
+    d.log('Moved to Trash', 'Restore within $trashDays days', d.trashedAt!);
+    _trash.insert(0, d);
     _save();
+    _saveTrash();
     notifyListeners();
     return d.cloudId == null
-        ? 'Vault থেকে সরানো হয়েছে।'
-        : 'এই browser-এর vault থেকে সরানো হয়েছে। Drive-এর copy আগের মতোই আছে।';
+        ? 'Trash-এ সরানো হয়েছে। $trashDays দিনের মধ্যে Vault → Trash থেকে ফেরত আনা যাবে।'
+        : 'Trash-এ সরানো হয়েছে। Drive-এর copy আগের মতোই আছে, $trashDays দিনের মধ্যে ফেরতও আনা যাবে।';
+  }
+
+  @override
+  List<VaultDocument> trash() => [
+        for (final d in _trash)
+          VaultDocument(
+            id: d.id,
+            folderKey: '',
+            fileName: d.newName,
+            entity: _wsName,
+            docType: _cat(d).en,
+            expires: d.trashedAt == null
+                ? ''
+                : '${(trashDays - _clock().difference(d.trashedAt!).inDays).clamp(0, trashDays)} days left',
+            status: _status(d),
+            originalName: d.originalName,
+            size: formatSize(d.size),
+            mime: d.mime,
+            history: const [],
+            expiryDate: d.trashedAt,
+          ),
+      ];
+
+  @override
+  Future<String?> restoreFromTrash(String id) async {
+    final d = _trash.where((t) => t.id == id).firstOrNull;
+    if (d == null) return null;
+    _trash.remove(d);
+    if (!_docs.any((x) => x.id == id)) {
+      d.trashedAt = null;
+      d.log('Restored from Trash', '', _clock());
+      _docs.add(d);
+    }
+    _save();
+    _saveTrash();
+    notifyListeners();
+    return '${d.newName} আবার Vault-এ ফিরেছে।';
+  }
+
+  @override
+  Future<String?> deleteForever(String id) async {
+    final d = _trash.where((t) => t.id == id).firstOrNull;
+    if (d == null) return null;
+    _trash.remove(d);
+    if (!_docs.any((x) => x.id == id)) await bridge.deleteOriginal(_blob(id));
+    _saveTrash();
+    notifyListeners();
+    return d.cloudId == null
+        ? 'চিরতরে মুছে ফেলা হয়েছে।'
+        : 'এই browser থেকে চিরতরে মুছে ফেলা হয়েছে। Drive-এর copy আগের মতোই আছে।';
+  }
+
+  @override
+  Future<String?> scanDocument() async {
+    final scope = _prefix;
+    final pages = await bridge.scanPages();
+    if (pages.isEmpty) return null;
+    if (scope != _prefix || !allowDrops) return 'Workspace changed. Scan again.';
+    final name = scanFileName(_clock());
+    final pdf = buildImagePdf(pages);
+    return addPicked([PickedFile(name: name, path: name, mime: 'application/pdf', bytes: pdf)]);
+  }
+
+  @override
+  Future<String?> exportReminders({String? id}) async {
+    final items = [
+      for (final d in _filed)
+        if (d.expiry != null && (id == null || d.id == id))
+          ExpiryReminder(
+            id: d.id.substring(0, 24),
+            title: d.newName,
+            expiry: d.expiry!,
+            detail: '${_cat(d).en} · $_wsName · RAR SmartDocs',
+          ),
+    ];
+    if (items.isEmpty) return 'কোনো document-এ মেয়াদের তারিখ নেই।';
+    final ics = buildExpiryCalendar(items, now: _clock());
+    final name = items.length == 1 ? 'Reminder - ${_safeSegment(items.single.title)}.ics' : 'SmartDocs expiry reminders.ics';
+    bridge.download(name, Uint8List.fromList(utf8.encode(ics)), 'text/calendar');
+    return items.length == 1
+        ? 'Calendar file নামানো হয়েছে। খুললে মেয়াদের ৩০ ও ৭ দিন আগে মনে করিয়ে দেবে।'
+        : '${items.length}টা মেয়াদের calendar file নামানো হয়েছে। খুললে প্রতিটার ৩০ ও ৭ দিন আগে মনে করিয়ে দেবে।';
   }
 
   @override

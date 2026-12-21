@@ -38,6 +38,15 @@
     .sd-files label:hover { background:#161D3A; }
     .sd-files input { accent-color:#81CDFF; width:18px; height:18px; flex:none; }
     .sd-summary { display:block; font-size:13px; }
+    .sd-pages { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:10px; margin:12px 0; max-height:44dvh; overflow:auto; }
+    .sd-pages figure { margin:0; border:1px solid #2A3160; border-radius:10px; overflow:hidden; background:#05070F; }
+    .sd-pages canvas { display:block; width:100%; height:150px; object-fit:contain; background:#10162F; }
+    .sd-pages figcaption { display:flex; align-items:center; gap:6px; padding:6px; font-size:12px; }
+    .sd-pages figcaption span { flex:1; }
+    .sd-pages figcaption button { padding:6px 10px; min-height:36px; }
+    .sd-check { display:flex; gap:10px; align-items:center; cursor:pointer; }
+    .sd-check input { accent-color:#81CDFF; width:18px; height:18px; }
+    .sd-import.light .sd-pages figure { border-color:#DDE5F3; background:#F4F5FD; }
     .sd-import.light { background:#fff; color:#101F40; border-color:#DDE5F3; }
     .sd-import.light p,.sd-import.light .sd-summary { color:#425479; }
     .sd-import.light input[type=search] { background:#F2F5FC; color:#101F40; border-color:#7587A3; }
@@ -74,7 +83,7 @@
     (function () {
       window.smartdocsLandingUrl = location.href;
       if (/(^#|&)(access_token|error_description|error_code)=/.test(location.hash) ||
-          /[?&](invite|signin)=/.test(location.search)) {
+          /[?&](invite|signin|share)=/.test(location.search)) {
         history.replaceState(null, "", location.origin + location.pathname);
       }
     })();
@@ -82,6 +91,14 @@
       var b = document.getElementById("boot");
       if (b) b.remove();
     });
+  </script>
+  <script>
+    // Offline start and the Android share target ("Share → SmartDocs").
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('sw.js', { scope: './' }).catch(function () {});
+      });
+    }
   </script>
   <script src="smartdocs_bridge.js"></script>
   <script src="flutter_bootstrap.js" async></script>

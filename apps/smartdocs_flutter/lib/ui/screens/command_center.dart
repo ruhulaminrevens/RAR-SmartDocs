@@ -71,6 +71,8 @@ class CommandCenterScreen extends StatelessWidget {
             else ...[
               SecondaryButton(label: 'Scan a folder', icon: Icons.folder_open_outlined,
                   onPressed: busy ? null : () => run(() => repository.addFiles(folder: true))),
+              SecondaryButton(label: 'Camera scan', icon: Icons.document_scanner_outlined,
+                  onPressed: busy ? null : () => run(repository.scanDocument)),
               PrimaryButton(label: 'Add documents', icon: Icons.add_rounded,
                   onPressed: busy ? null : () => run(() => repository.addFiles())),
             ],
@@ -99,6 +101,7 @@ class CommandCenterScreen extends StatelessWidget {
       if (!empty) LayoutBuilder(builder: (context, c) {
         final intake = _IntakeTable(items: repository.intake(), onDocument: onDocument, onOpenVault: onOpenVault);
         final aside = _Aside(
+          onCalendar: demo || busy ? null : () => run(() => repository.exportReminders()),
           health: repository.vaultHealthPercent(),
           healthNote: repository.vaultHealthNote(),
           renewals: repository.renewals().take(5).toList(),
@@ -410,7 +413,10 @@ class _IntakeTable extends StatelessWidget {
 }
 
 class _Aside extends StatelessWidget {
-  const _Aside({required this.health, required this.healthNote, required this.renewals});
+  const _Aside({required this.health, required this.healthNote, required this.renewals, this.onCalendar});
+
+  /// Downloads a calendar file with every expiry date as a reminder.
+  final VoidCallback? onCalendar;
 
   final int health;
   final String healthNote;
@@ -451,6 +457,15 @@ class _Aside extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 6),
+              if (renewals.isNotEmpty && onCalendar != null)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: onCalendar,
+                    icon: const Icon(Icons.event_available_outlined, size: 18),
+                    label: const Text('Add reminders to calendar'),
+                  ),
+                ),
               if (renewals.isEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
@@ -549,6 +564,8 @@ class _Welcome extends StatelessWidget {
             onPressed: busy ? null : () => run(() => repository.addFiles())),
           _ScanButton(label: 'Scan a folder', icon: Icons.folder_open_rounded, secondary: true,
             onPressed: busy ? null : () => run(() => repository.addFiles(folder: true))),
+          _ScanButton(label: 'Camera scan', icon: Icons.document_scanner_outlined, secondary: true,
+            onPressed: busy ? null : () => run(repository.scanDocument)),
         ],
       ),
       const SizedBox(height: Space.lg),
@@ -579,7 +596,8 @@ class _Welcome extends StatelessWidget {
           expandedCrossAxisAlignment: CrossAxisAlignment.start,
           childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           children: const [
-            Text('WhatsApp থেকে ছবি বা PDF ডাউনলোড করুন। তারপর Add documents থেকে ফাইলটি বেছে নিন।'),
+            Text('Android phone-এ SmartDocs install করুন (Settings → App → Install app)। তারপর WhatsApp-এ ছবি বা PDF ধরে রেখে Share → SmartDocs চাপুন, নথি সরাসরি এখানে চলে আসবে। '
+                'Computer-এ WhatsApp থেকে ডাউনলোড করে Add documents দিয়ে দিন।'),
           ],
         ),
       ])),

@@ -94,7 +94,7 @@ void main() {
     await tester.ensureVisible(find.text('WhatsApp attachments'));
     await tester.tap(find.text('WhatsApp attachments'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('WhatsApp থেকে ছবি'), findsOneWidget);
+    expect(find.textContaining('Share → SmartDocs'), findsOneWidget);
     await tester.ensureVisible(find.text('Backup & restore'));
     await tester.tap(find.text('Backup & restore'));
     await tester.pumpAndSettle();

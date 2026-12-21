@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import '../domain/scan_pdf.dart';
 import 'bridge.dart';
 
 PlatformBridge createPlatformBridge() => MemoryBridge();
@@ -23,6 +24,14 @@ class MemoryBridge implements PlatformBridge {
   final _drops = StreamController<List<PickedFile>>.broadcast();
 
   Uint8List? backupInput;
+  List<ScanPage> nextScan = const [];
+
+  @override
+  Future<List<ScanPage>> scanPages() async {
+    final out = nextScan;
+    nextScan = const [];
+    return out;
+  }
 
   @override
   Future<Uint8List?> pickBackup() async => backupInput;

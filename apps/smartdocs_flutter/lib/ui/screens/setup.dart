@@ -417,12 +417,15 @@ class _SetupScreenState extends State<SetupScreen> {
         line(Icons.folder_open_outlined, 'Folder scan (PC বা laptop)',
             'একটা folder বাছুন, যেমন Downloads বা অফিসের document folder। ভেতরের সব sub-folder সহ ছবি আর PDF নেওয়া হয়। একই file দুবার এলে বাদ যায়।',
             action: SecondaryButton(label: 'Scan a folder', onPressed: busy ? null : () => widget.run(() => repo.addFiles(folder: true)))),
+        line(Icons.document_scanner_outlined, 'Camera scan',
+            'Phone-এর camera দিয়ে কাগজের নথির এক বা একাধিক পাতার ছবি তুলুন। পাতা ঘোরানো, বাদ দেওয়া আর পরিষ্কার করার পর একটা PDF হয়ে vault-এ যায়।',
+            action: SecondaryButton(label: 'Camera scan', onPressed: busy ? null : () => widget.run(repo.scanDocument))),
         line(Icons.chat_outlined, 'WhatsApp',
-            'WhatsApp Desktop বা Web-এ file খুলে Download করুন, তারপর Downloads folder scan করুন। '
-                'Phone-এ: Android app এলে WhatsApp থেকে সরাসরি "Share → SmartDocs" করা যাবে। '
+            'Android: App ট্যাব থেকে SmartDocs install করুন। তারপর WhatsApp-এ ছবি বা PDF ধরে রেখে Share → SmartDocs চাপলে নথি সরাসরি vault-এ আসে। '
+                'Computer: WhatsApp Desktop বা Web থেকে Download করে Downloads folder scan করুন। '
                 'প্রতিটা নতুন file নিজে থেকে আনতে WhatsApp Business API লাগবে (Meta-র অনুমোদন দরকার)।'),
         line(Icons.phone_android_outlined, 'Phone (Android, iPhone)',
-            'এখন phone-এর browser-এ এই site খুলে "Add documents" দিয়ে gallery বা camera থেকে file দেওয়া যায়। আলাদা app পরের ধাপে।'),
+            'Phone-এর browser-এ এই site খুলে Add documents বা Camera scan ব্যবহার করুন। Install করলে app-এর মতো আলাদা window-এ খোলে, internet না থাকলেও খোলে। iPhone-এ Share → Add to Home Screen।'),
       ]),
       if (_tab == 'Storage') section('File কোথায় থাকবে', [
         line(Icons.storage_outlined, 'এই browser', '${s.filesInVault}টা file · ${formatSize(s.bytesInVault)}। Browser-এর data মুছলে এটাও মুছবে, তাই Drive বা ZIP-এ copy রাখুন।',
