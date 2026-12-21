@@ -1,4 +1,10 @@
 # RAR SmartDocs — Project State / Handover
+  
+## 21 December · Native offline adapter (draft)
+
+Web PR #9 merged. Settings → Backup exports unencrypted JSON with originals for a single local vault. Restore backup verifies originals, skips duplicate IDs and requires a matching vault type. No account or team migration.
+
+Native preview uses lib/native_main.dart with no cloud config. Local app support storage, user-selected Windows document folders or mobile multi-select, 500 files / 90 MiB. No background access. Synthetic tests in test/native_test.dart. Pending platform runners, physical QA, hardened storage, native OCR, cloud integration and signing. Do not use real documents or distribute preview builds. Web entry point unchanged.
 
 Date: 2026-12-20. This is the initial documentation checkpoint, not a software release.
 
