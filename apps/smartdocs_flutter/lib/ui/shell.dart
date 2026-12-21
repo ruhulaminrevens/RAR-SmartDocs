@@ -15,7 +15,6 @@ import 'screens/members.dart';
 import 'screens/review.dart';
 import 'screens/setup.dart';
 import 'screens/vault.dart';
-import 'widgets/common.dart';
 
 enum AppSection { commandCenter, review, vault, setup, members, audit, settings }
 
