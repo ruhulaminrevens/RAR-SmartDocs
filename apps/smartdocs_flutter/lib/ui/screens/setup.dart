@@ -495,10 +495,14 @@ class _SetupScreenState extends State<SetupScreen> {
           Text('${repo.workspace.name} · ${repo.documents().length} filed · ${repo.waitingCount} pending'),
           line(Icons.download_outlined, 'Create backup',
             'Originals, OCR, categories, expiry and review status · 128 MiB maximum. Unencrypted .smartdocs file. Keep it private.',
-            action: SecondaryButton(label: 'Download backup', onPressed: busy ? null : () => widget.run(repo.backup))),
+            action: SecondaryButton(label: 'Download backup', onPressed: busy ? null : () => widget.run(() => repo.backup()))),
           const Divider(),
+          if (repo.teamWorkspaceId == null)
+            line(Icons.data_object, 'Vault database · JSON',
+              'Local vault only. Includes originals and OCR. Unencrypted. Import on another device using Restore backup. Use binary backup above 90 MiB.',
+              action: SecondaryButton(label: 'Export JSON', onPressed: busy ? null : () => widget.run(() => repo.backup(jsonFile: true)))),
           line(Icons.restore_rounded, 'Restore from this device',
-            'একই ধরনের vault বাছুন। যাচাই শেষে নতুন file যোগ হবে। পুরোনো file বদলাবে না। ZIP files can be extracted and imported separately.',
+            'Local vault-এ .json অথবা .smartdocs বেছে নিন। একই ধরনের vault বাছুন। যাচাই শেষে নতুন file যোগ হবে। পুরোনো file বদলাবে না। ZIP files can be extracted and imported separately.',
             action: SecondaryButton(label: 'Restore backup', onPressed: busy ? null : () => widget.run(() => repo.restore((source, count) async {
               if (!mounted) return false;
               return await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(

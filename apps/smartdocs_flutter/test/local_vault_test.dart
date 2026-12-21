@@ -236,6 +236,22 @@ void main() {
     expect(r.spaces,hasLength(2));
   });
 
+  test('local JSON transfer checks bytes and merges once', () async {
+    await repo.addPicked([file('TIN.pdf','a'),file('photo.jpg','b')]);
+    await repo.backup(jsonFile:true);
+    final data = jsonDecode(utf8.decode(bridge.lastDownload!)) as Map;
+    expect(data['schema'], 'SmartDocs-JSON/1');
+    final target = MemoryBridge()..backupInput = bridge.lastDownload!;
+    final r = LiveRepository(target)..setWorkspace(name:'Restored',kind:'company');
+    await r.restore((_,n) async => n==2);
+    expect(target.originals.length,2);
+    expect(r.waitingCount,1);
+    expect(await r.restore((_,n) async => true),contains('already present'));
+    data['originalsBase64'] = 'AAAA';
+    target.backupInput = Uint8List.fromList(utf8.encode(jsonEncode(data)));
+    expect(await r.restore((_,n) async => true),contains('damaged'));
+  });
+
   test('backup merges checked bytes, restores pending and never trusts cloud verification', () async {
     await repo.addPicked([file('TIN.pdf','a'),file('photo.jpg','b')]);
     bridge.driveClientId='test';

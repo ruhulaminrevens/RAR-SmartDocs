@@ -22,7 +22,7 @@
   window.smartdocsBackup = () => new Promise((resolve, reject) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.smartdocs';
+    input.accept = '.smartdocs,.json';
     input.oncancel = () => resolve(null);
     input.onchange = async () => {
       const file = input.files[0];
