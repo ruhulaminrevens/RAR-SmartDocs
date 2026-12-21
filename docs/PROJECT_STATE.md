@@ -1,12 +1,16 @@
 # RAR SmartDocs — Project State / Handover
 
+## 21 December 2026 · Native offline adapter (PR #10 draft, synced with main)
+
+Native preview uses `lib/native_main.dart` with no cloud config (offline preview). Local app support storage, user-selected Windows document folders or mobile multi-select, 500 files / 90 MiB, preserving relative subfolder paths while blocking system/hidden directories and symlinks. Synced with `main` (`71ea2d9`, Multi-Cloud Storage Manager + compact desktop toast) and updated `NativeVault` for the extended `PlatformBridge`, safe `pickBackup()`, unique temp files, and `pubspec.lock`. Synthetic tests in `test/native_test.dart`. Pending platform runners, physical Windows/Android QA, native OCR, native crypto/cloud integration and code signing. Do not use real documents or distribute preview builds. Web entry point unchanged.
+
 ## 21 December 2026 · Multi-Cloud Storage Manager, Encrypted Backups & OCR Privacy
 
-[ADR 0015](adr/0015-multi-cloud-storage-and-privacy.md) (branch `feat/multi-cloud-storage-manager` from `main` `34197bc`):
+[ADR 0015](adr/0015-multi-cloud-storage-and-privacy.md) (merged to `main` via PR #12 `71ea2d9`):
 - **Team Vault OCR privacy**: Per-vault `OcrSyncPolicy` (defaults to `nonSensitiveOnly`, keeping NID/Passport/Bank/Medical/Deed/Visa/Birth/Marriage OCR text local-only) + per-document `Keep OCR local` toggle in Vault detail panel; scrubs previously synced `ocr_text` on next sync. No DB migration required.
 - **OneDrive individual file organization & dual-cloud sync**: Per-vault Primary Storage (`Google Drive` / `OneDrive` / `Local only`), Secondary Backup Cloud, Auto-Sync toggle, and `Sync & migrate all clouds`. OneDrive files into `Apps/RAR SmartDocs/<Workspace>/<Category>/[Year]` via least-scope `Files.ReadWrite.AppFolder` with SHA-256 verification (simple PUT ≤ 4 MiB, Graph chunked upload session > 4 MiB). No OAuth scope expansion.
-- **Client-side encrypted backups (`SDEC` v1) & Google Drive in-app restore**: Web Crypto `PBKDF2-HMAC-SHA256` (310,000 iterations) + `AES-256-GCM` (AAD-authenticated 37-byte header) for `.smartdocs.enc` local and cloud backups; Google Drive in-app backup version picker with MD5 check; browser storage quota bar; backup schedule reminders (`manual`/`daily`/`weekly`/`monthly`).
-- **Pending live verification (NOT_RUN)**: Real personal Google/Microsoft OAuth sign-in, OneDrive live upload/restore on `https://files.freebangla.com/`, and physical Windows/Android device QA on draft PR #10 (which currently has a merge conflict in `docs/PROJECT_STATE.md` against `main`).
+- **Client-side encrypted backups (`SDEC` v1) & Google Drive in-app restore**: Web Crypto `PBKDF2-HMAC-SHA256` (310,000 iterations) + `AES-256-GCM` (AAD-authenticated 37-byte header) for `.smartdocs.enc` local and cloud backups; Google Drive in-app backup version picker with MD5 check; browser storage quota bar; backup schedule reminders (`manual`/`daily`/`weekly`/`monthly`); compact 460px desktop toast with close button.
+- **Pending live verification (NOT_RUN)**: Real personal Google/Microsoft OAuth sign-in, OneDrive live upload/restore on `https://files.freebangla.com/`, and physical Windows/Android device QA on PR #10.
 
 ## OneDrive web backup · development
 
