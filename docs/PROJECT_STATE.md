@@ -1,5 +1,11 @@
 # RAR SmartDocs — Project State / Handover
 
+## 21 December 2026 · Smart Folder Importer v2 (Phase A + Phase B)
+
+Upgraded bulk folder scanning (`web/smartdocs_bridge.js`, `web/index.html`, `lib/platform/bridge*.dart`, `lib/data/local_vault.dart`, `lib/ui/shell.dart`) for 10,000+ file directories (e.g. `Downloads`):
+- **Phase A (Instant Triage Picker)**: Pre-scored English+Bangla `Smart docs` filter chip, `PDFs` / `Images` / `Recent 30d` chips, `Sort` (`Smart match` / `Newest` / `Largest` / `Name`), subfolder dropdown, `Skip tiny icons (<15 KB)` toggle, `In vault` duplicate pre-hints (`smartdocsSetKnownFiles`), debounced search, rich metadata rows (type badge, smart tag, size, date), and expanded limit (`500 files / 512 MiB` ceiling with smart 100-file initial selection).
+- **Phase B (Streaming, OCR & Stability Engine)**: Zero-RAM-spike streaming file reads (`smartdocsPickStream` / `smartdocsReadStaged` / `smartdocsClearStaged`), OCR image downscale (`1600px` max) + grayscale/contrast preprocessing + `<120px` icon skip, PDF selectable-text OCR short-circuit, batched vault persistence (every 10 files with rollback safety), per-file unreadable recovery, and determinate progress bar + `Cancel` button in `_BusyBar`.
+
 ## 21 December 2026 · WebDAV / Nextcloud, Dropbox & Native SDEC v1 Encryption (PR #14)
 
 [ADR 0016](adr/0016-webdav-dropbox-and-native-encryption.md) (built on `main` after PR #10 merged at `e8d7a36`):

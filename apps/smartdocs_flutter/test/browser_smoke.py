@@ -80,6 +80,48 @@ def check(width):
         assert script("return window.pickedNames") == []
         print("PASS browser batch select, bounds, limit and cancel", width, flush=True)
 
+        # Smart Folder Importer v2: smart docs filter, duplicate pre-hint, streaming read & tiny-icon OCR skip.
+        script("""
+          window.streamCheck = null;
+          window.smartdocsSetKnownFiles(['existing_tin.pdf|9']);
+          const click = HTMLInputElement.prototype.click;
+          HTMLInputElement.prototype.click = function() {};
+          try {
+            window.smartdocsPickStream(true).then(raw => window.streamMeta = JSON.parse(raw));
+          } finally { HTMLInputElement.prototype.click = click; }
+          const picker = document.querySelector('input[type=file]');
+          const data = new DataTransfer();
+          data.items.add(new File(['%PDF-1234'], 'existing_tin.pdf', {type:'application/pdf'}));
+          data.items.add(new File(['%PDF-trade-license-2026'], 'Trade_License_2026.pdf', {type:'application/pdf'}));
+          data.items.add(new File([new Uint8Array(20000)], 'random_photo.jpg', {type:'image/jpeg'}));
+          picker.files = data.files;
+          picker.dispatchEvent(new Event('change'));
+        """)
+        assert script("const d=document.querySelector('.sd-import');return d.open && d.scrollWidth<=d.clientWidth && d.offsetWidth<=innerWidth")
+        assert script("return document.querySelector('.sd-summary').textContent.includes('1 already in vault')")
+        assert script("return !!document.querySelector('[data-filter=\"smart\"]')")
+        script("""
+          document.querySelector('[data-filter="smart"]').click();
+          document.querySelector('[data-import]').click();
+        """)
+        wait_for(lambda: script("return !!window.streamMeta"))
+        script("""
+          (async () => {
+            const m = window.streamMeta;
+            const b0 = await window.smartdocsReadStaged(m.token, 0);
+            const b0Again = await window.smartdocsReadStaged(m.token, 0);
+            window.smartdocsClearStaged(m.token);
+            const c = document.createElement('canvas'); c.width = 40; c.height = 40;
+            const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+            const tinyText = await window.smartdocsOcr(new Uint8Array(await blob.arrayBuffer()), 'image/png');
+            window.smartdocsSetKnownFiles([]);
+            window.streamCheck = [m.files.map(f => f.name), b0 && b0.length > 0, b0Again === null, tinyText === ''];
+          })().catch(e => window.streamCheck = ['error', String(e)]);
+        """)
+        wait_for(lambda: script("return window.streamCheck !== null"))
+        assert script("return window.streamCheck") == [['Trade_License_2026.pdf', 'random_photo.jpg'], True, True, True], script("return window.streamCheck")
+        print("PASS Smart Folder Importer v2 filters, duplicate hint, streaming reader & tiny-icon OCR skip", width, flush=True)
+
         # Camera scan: a picked photo, turned once, becomes one JPEG page.
         script("""
           window.scanned = null;
