@@ -10,6 +10,7 @@ import 'package:smartdocs/domain/scan_pdf.dart';
 import 'package:smartdocs/platform/bridge.dart';
 import 'package:smartdocs/platform/bridge_memory.dart';
 import 'package:smartdocs/theme/app_theme.dart';
+import 'package:smartdocs/ui/screens/review.dart';
 import 'package:smartdocs/ui/widgets/filing_dialog.dart';
 
 PickedFile photo(String name, String content) =>
@@ -154,5 +155,48 @@ void main() {
     await tester.tap(find.text('Fix page'));
     await tester.pumpAndSettle();
     expect(got?.fixPage, isTrue);
+  });
+
+  testWidgets('Rename asks for a file name and keeps the extension', (tester) async {
+    String? got = 'unset';
+    await tester.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: Builder(builder: (context) => Scaffold(body: Center(child: TextButton(
+        onPressed: () async => got = await showRenameDialog(context, 'TIN - 2018.pdf'),
+        child: const Text('open'),
+      )))),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('File name'), findsOneWidget);
+    expect(find.text('.pdf'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Father TIN');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(got, 'Father TIN');
+  });
+
+  testWidgets('Review shows one big-view button and renames from the file name box', (tester) async {
+    tester.view.physicalSize = const Size(412 * 3, 1800 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await repo.addPicked([photo('IMG-20251121-WA0036.jpg', 'tin')]);
+    String? note;
+    await tester.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: Scaffold(body: ListenableBuilder(listenable: repo, builder: (_, __) =>
+          ReviewScreen(repository: repo, run: (action) async { note = await action(); }))),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('বড় করে'), findsNothing);
+    expect(find.byTooltip('Full screen preview'), findsOneWidget);
+    await tester.tap(find.byTooltip('Rename'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Father TIN');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(repo.reviewQueue().single.newName, 'Father TIN.jpg');
+    expect(note, contains('Father TIN.jpg'));
+    expect(find.text('Father TIN.jpg'), findsOneWidget);
   });
 }

@@ -5,6 +5,72 @@ import '../../data/repository.dart';
 import '../../theme/tokens.dart';
 import 'common.dart';
 
+String _stem(String name) => name.replaceAll(RegExp(r'\.[A-Za-z0-9]{2,5}$'), '');
+String _ext(String name) => RegExp(r'\.[A-Za-z0-9]{2,5}$').firstMatch(name)?.group(0) ?? '';
+
+/// The file name box: the name without its extension, which stays as it is.
+class FileNameField extends StatelessWidget {
+  const FileNameField({super.key, required this.controller, required this.fileName, this.autofocus = false});
+
+  final TextEditingController controller;
+  final String fileName;
+  final bool autofocus;
+
+  @override
+  Widget build(BuildContext context) => TextField(
+        controller: controller,
+        autofocus: autofocus,
+        textInputAction: TextInputAction.done,
+        decoration: InputDecoration(
+          labelText: 'File name',
+          prefixIcon: const Icon(Icons.drive_file_rename_outline_rounded),
+          suffixText: _ext(fileName),
+          helperText: 'খালি রাখলে নিজে থেকে নাম হবে',
+        ),
+      );
+}
+
+/// Asks for a new file name. Returns the typed name, or null on Cancel.
+Future<String?> showRenameDialog(BuildContext context, String fileName) =>
+    showDialog<String>(context: context, builder: (_) => _RenameDialog(fileName: fileName));
+
+class _RenameDialog extends StatefulWidget {
+  const _RenameDialog({required this.fileName});
+
+  final String fileName;
+
+  @override
+  State<_RenameDialog> createState() => _RenameDialogState();
+}
+
+class _RenameDialogState extends State<_RenameDialog> {
+  late final _controller = TextEditingController(text: _stem(widget.fileName));
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        backgroundColor: Palette.of(context).panelRaised,
+        title: const Text('Rename'),
+        content: SizedBox(
+          width: 380,
+          child: FileNameField(controller: _controller, fileName: widget.fileName, autofocus: true),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          PrimaryButton(
+            label: 'Save',
+            icon: Icons.check_rounded,
+            onPressed: () => Navigator.pop(context, _controller.text),
+          ),
+        ],
+      );
+}
+
 /// What the Edit dialog asks for.
 class FilingEdit {
   const FilingEdit({required this.categoryCode, required this.year, this.expiry, this.name, this.fixPage = false});
@@ -62,8 +128,7 @@ class _FilingDetailsDialogState extends State<FilingDetailsDialog> {
   late DateTime? _expiry = widget.expiry;
   String? _error;
   late final _year = TextEditingController(text: widget.year);
-  late final _name = TextEditingController(
-      text: (widget.fileName ?? '').replaceAll(RegExp(r'\.[A-Za-z0-9]{2,5}$'), ''));
+  late final _name = TextEditingController(text: _stem(widget.fileName ?? ''));
 
   @override
   void dispose() {
@@ -85,6 +150,10 @@ class _FilingDetailsDialogState extends State<FilingDetailsDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (widget.fileName != null) ...[
+              FileNameField(controller: _name, fileName: widget.fileName!),
+              const SizedBox(height: 14),
+            ],
             if (widget.canFixPage || widget.onText != null) ...[
               Row(children: [
                 if (widget.canFixPage)
@@ -111,13 +180,6 @@ class _FilingDetailsDialogState extends State<FilingDetailsDialog> {
                   child: Text('Fix page: বাঁকা ছবি সোজা করে A4-এ বসান। Text: লেখা select করে copy করুন।',
                       style: TextStyle(fontSize: 12, color: Palette.of(context).muted)),
                 ),
-              const SizedBox(height: 14),
-            ],
-            if (widget.fileName != null) ...[
-              TextField(
-                controller: _name,
-                decoration: const InputDecoration(labelText: 'Name', helperText: 'খালি রাখলে নিজে থেকে নাম হবে'),
-              ),
               const SizedBox(height: 14),
             ],
             DropdownButtonFormField<String>(

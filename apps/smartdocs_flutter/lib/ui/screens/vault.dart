@@ -330,6 +330,13 @@ class _VaultScreenState extends State<VaultScreen> {
           onPreview: () => widget.run(() => repo.openPreview(doc.id)),
           onMove: repo.isSample ? null : () => _move([doc.id], current: doc.folderKey.split('/').first),
           onEdit: repo.isSample || doc.categoryCode.isEmpty ? null : () => _edit(doc),
+          onRename: repo.isSample
+              ? null
+              : () async {
+                  final name = await showRenameDialog(context, doc.fileName);
+                  if (name == null) return;
+                  widget.run(() => repo.renameDocument(doc.id, name));
+                },
           onOpen: () => widget.run(() => repo.openInCloud(doc.id)),
           onOpenOneDrive: repo is LiveRepository ? () => widget.run(() => repo.openInOneDrive(doc.id)) : null,
           onRemove: () => _remove(doc),
@@ -774,6 +781,7 @@ class _DetailPanel extends StatelessWidget {
     required this.onPreview,
     this.onMove,
     this.onEdit,
+    this.onRename,
     required this.onOpen,
     this.onOpenOneDrive,
     required this.onRemove,
@@ -789,6 +797,7 @@ class _DetailPanel extends StatelessWidget {
   final VoidCallback onPreview;
   final VoidCallback? onMove;
   final VoidCallback? onEdit;
+  final VoidCallback? onRename;
   final VoidCallback onOpen;
   final VoidCallback? onOpenOneDrive;
   final VoidCallback onRemove;
@@ -819,7 +828,15 @@ class _DetailPanel extends StatelessWidget {
         children: [
           Text('SELECTED', style: t.labelSmall?.copyWith(color: Palette.of(context).accent)),
           const SizedBox(height: 6),
-          Text(doc.fileName, style: t.titleLarge),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: Text(doc.fileName, style: t.titleLarge)),
+            if (onRename != null)
+              IconButton(
+                tooltip: 'Rename',
+                onPressed: onRename,
+                icon: Icon(Icons.drive_file_rename_outline_rounded, color: Palette.of(context).accent),
+              ),
+          ]),
           const SizedBox(height: 14),
           fact(doc.entity.isEmpty ? 'Owner' : 'Workspace', doc.entity),
           fact('Type', doc.docType),

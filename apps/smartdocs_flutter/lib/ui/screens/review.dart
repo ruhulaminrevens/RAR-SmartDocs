@@ -225,6 +225,13 @@ class _ReviewScreenState extends State<ReviewScreen> {
           sample: widget.repository.isSample,
           onApprove: () => widget.run(() => widget.repository.approve(item.id)),
           onChange: () => _change(item),
+          onRename: widget.repository.isSample || item.decision == Decision.rejected
+              ? null
+              : () async {
+                  final name = await showRenameDialog(context, item.newName);
+                  if (name == null) return;
+                  widget.run(() => widget.repository.renameDocument(item.id, name));
+                },
           onReject: () async {
             final ok = await showGlideDialog<bool>(context: context, builder: (ctx) => AlertDialog(
               title: const Text('Reject this document?'),
@@ -643,8 +650,10 @@ class _AnalysisPanel extends StatefulWidget {
     required this.onApprove,
     required this.onChange,
     required this.onReject,
+    this.onRename,
   });
 
+  final VoidCallback? onRename;
   final ReviewItem item;
   final bool approved;
   final StorageStatus storage;
@@ -753,14 +762,29 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
             ),
           ),
           const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: Palette.of(context).background,
+          Material(
+            color: Palette.of(context).background,
+            borderRadius: BorderRadius.circular(10),
+            child: InkWell(
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: Palette.of(context).line),
+              onTap: widget.onRename,
+              child: Container(
+                padding: EdgeInsets.fromLTRB(12, widget.onRename == null ? 10 : 4, 4, widget.onRename == null ? 10 : 4),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Palette.of(context).line),
+                ),
+                child: Row(children: [
+                  Expanded(child: Text(item.newName, style: monoStyle(context).copyWith(color: Palette.of(context).text))),
+                  if (widget.onRename != null)
+                    IconButton(
+                      tooltip: 'Rename',
+                      onPressed: widget.onRename,
+                      icon: Icon(Icons.drive_file_rename_outline_rounded, color: Palette.of(context).accent),
+                    ),
+                ]),
+              ),
             ),
-            child: Text(item.newName, style: monoStyle(context).copyWith(color: Palette.of(context).text)),
           ),
           const SizedBox(height: 16),
           if (widget.approved && item.decision == Decision.rejected)
@@ -1101,11 +1125,6 @@ class _PdfPagerState extends State<_PdfPager> {
               )
             else
               const Spacer(),
-            TextButton.icon(
-              onPressed: widget.onOpen,
-              icon: const Icon(Icons.open_in_full_rounded, size: 18),
-              label: Text(more ? 'সব page বড় করে' : 'বড় করে দেখুন'),
-            ),
           ],
         ),
       ],

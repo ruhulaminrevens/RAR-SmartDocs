@@ -15,9 +15,17 @@ class ReleaseNote {
   final List<String> highlights;
 }
 
-const currentAppVersion = '0.4.7';
+const currentAppVersion = '0.4.8';
 
 const releaseNotes = <ReleaseNote>[
+  ReleaseNote(
+    version: '0.4.8',
+    date: '2026-12-22',
+    highlights: [
+      'Rename is easy to find: tap the file name under "Files to" in the Review queue, or the pencil beside the name in the Vault. In Edit the File name box comes first and shows the extension that stays.',
+      'The preview had two buttons that did the same thing; one is left (the arrows at the top right).',
+    ],
+  ),
   ReleaseNote(
     version: '0.4.7',
     date: '2026-12-22',
