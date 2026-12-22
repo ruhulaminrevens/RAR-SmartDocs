@@ -318,3 +318,27 @@ class StorageStatus {
 
 /// Bytes for a preview, or null when the original is not on this device.
 typedef PreviewLoader = Future<Uint8List?> Function(String id);
+
+/// One recent change in the vault, for the dashboard's activity list.
+class ActivityItem {
+  const ActivityItem({required this.docId, required this.fileName, required this.title, required this.detail, required this.when, required this.waiting});
+  final String docId;
+  final String fileName;
+  final String title;
+  final String detail;
+  final DateTime when;
+
+  /// The document still waits in the review queue.
+  final bool waiting;
+}
+
+/// Counts that need the owner's eye on the dashboard.
+class AttentionCounts {
+  const AttentionCounts({this.waiting = 0, this.expired = 0, this.expiringSoon = 0, this.uploadPending = 0, this.uploadFailed = 0});
+  final int waiting;
+  final int expired;
+  final int expiringSoon;
+  final int uploadPending;
+  final int uploadFailed;
+  int get total => waiting + expired + expiringSoon + uploadPending + uploadFailed;
+}

@@ -15,9 +15,17 @@ class ReleaseNote {
   final List<String> highlights;
 }
 
-const currentAppVersion = '0.4.12';
+const currentAppVersion = '0.4.13';
 
 const releaseNotes = <ReleaseNote>[
+  ReleaseNote(
+    version: '0.4.13',
+    date: '2026-12-22',
+    highlights: [
+      'Command center: new Needs attention (review, expired, expiring, upload pending or failed), By document type and Recent activity panels; every row and number card opens the right place.',
+      'Settings: an account card (sign-in, open vault, Drive, version) and a clearer menu with a short note under each section.',
+    ],
+  ),
   ReleaseNote(
     version: '0.4.12',
     date: '2026-12-22',

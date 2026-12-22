@@ -111,7 +111,15 @@ class CommandCenterScreen extends StatelessWidget {
             ),
           ],
         ),
-        _KpiGrid(kpis: repository.kpis()),
+        _KpiGrid(kpis: repository.kpis(), onTap: [onOpenVault, onOpenReview, onOpenVault, null]),
+        if (!demo && repository is LiveRepository)
+          _Insights(
+            live: repository as LiveRepository,
+            onOpenReview: onOpenReview,
+            onOpenVault: onOpenVault,
+            onStorage: onStorage,
+            onDocument: onDocument,
+          ),
         if (!demo && repository is LiveRepository && (repository as LiveRepository).teamCount >= 2 && onGroupDocument != null)
           GroupPanel(live: repository as LiveRepository, onOpen: onGroupDocument!),
         folders,
@@ -238,8 +246,11 @@ class _StageTile extends StatelessWidget {
 
 /// One ledger, with the same reading order on phones and wide screens.
 class _KpiGrid extends StatelessWidget {
-  const _KpiGrid({required this.kpis});
+  const _KpiGrid({required this.kpis, this.onTap = const []});
   final List<Kpi> kpis;
+
+  /// Where each tile leads when tapped (null: not a link).
+  final List<VoidCallback?> onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -259,7 +270,9 @@ class _KpiGrid extends StatelessWidget {
               TableRow(children: [
                 for (var i = start; i < start + cols; i++)
                   if (i >= kpis.length) const SizedBox.shrink()
-                  else Padding(
+                  else InkWell(
+                    onTap: i < onTap.length ? onTap[i] : null,
+                    child: Padding(
                     key: ValueKey('metric-$i'),
                     padding: EdgeInsets.all(width < 200 ? Space.md : Space.lg),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -274,12 +287,189 @@ class _KpiGrid extends StatelessWidget {
                       const SizedBox(height: Space.xs),
                       Text(kpis[i].note, style: t.bodySmall?.copyWith(color: colors[i % colors.length])),
                     ]),
-                  ),
+                  )),
               ]),
           ],
         );
       }),
     );
+  }
+}
+
+/// Three quick panels: what needs a look, what the vault holds, and what
+/// changed lately. Every row leads somewhere.
+class _Insights extends StatelessWidget {
+  const _Insights({
+    required this.live,
+    required this.onOpenReview,
+    required this.onOpenVault,
+    required this.onStorage,
+    required this.onDocument,
+  });
+
+  final LiveRepository live;
+  final VoidCallback onOpenReview;
+  final VoidCallback onOpenVault;
+  final VoidCallback onStorage;
+  final void Function(String, bool) onDocument;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final t = Theme.of(context).textTheme;
+    final a = live.attention();
+    final docs = live.documents();
+    final byType = <String, int>{};
+    for (final d in docs) {
+      byType[d.docType] = (byType[d.docType] ?? 0) + 1;
+    }
+    final types = byType.entries.toList()..sort((x, y) => y.value.compareTo(x.value));
+    final top = types.take(6).toList();
+    final most = top.isEmpty ? 1 : top.first.value;
+    final activity = live.recentActivity(limit: 6);
+
+    Widget title(String text, IconData icon, {String? trailing}) => Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Row(children: [
+            Icon(icon, size: 18, color: p.accent),
+            const SizedBox(width: 8),
+            Expanded(child: Text(text, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w600))),
+            if (trailing != null) Text(trailing, style: t.bodySmall),
+          ]),
+        );
+
+    Widget attentionRow(IconData icon, String label, int count, Color color, VoidCallback onTap) => InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: count == 0 ? null : onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+            child: Row(children: [
+              Icon(icon, size: 18, color: count == 0 ? p.dim : color),
+              const SizedBox(width: 10),
+              Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: count == 0 ? p.dim : null))),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+                decoration: BoxDecoration(
+                  color: (count == 0 ? p.dim : color).withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text('$count', style: TextStyle(fontWeight: FontWeight.w700, color: count == 0 ? p.dim : color)),
+              ),
+              Icon(Icons.chevron_right_rounded, size: 18, color: count == 0 ? Colors.transparent : p.dim),
+            ]),
+          ),
+        );
+
+    final attention = Panel(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        title('Needs attention', Icons.flag_outlined, trailing: a.total == 0 ? 'All clear' : '${a.total}'),
+        attentionRow(Icons.fact_check_outlined, 'Waiting for review', a.waiting, p.amber, onOpenReview),
+        attentionRow(Icons.event_busy_outlined, 'Expired', a.expired, p.red, onOpenVault),
+        attentionRow(Icons.schedule_outlined, 'Expiring in 60 days', a.expiringSoon, p.amber, onOpenVault),
+        attentionRow(Icons.cloud_upload_outlined, 'Upload pending', a.uploadPending, p.secondary, onStorage),
+        attentionRow(Icons.cloud_off_outlined, 'Upload failed', a.uploadFailed, p.red, onStorage),
+      ]),
+    );
+
+    final holdings = Panel(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        title('By document type', Icons.donut_small_outlined, trailing: '${docs.length} filed'),
+        if (top.isEmpty)
+          Text('এখনো কোনো নথি file হয়নি।', style: t.bodySmall)
+        else
+          for (final e in top)
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: onOpenVault,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Row(children: [
+                    Expanded(child: Text(e.key, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                    Text('${e.value}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  ]),
+                  const SizedBox(height: 5),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: e.value / most,
+                      minHeight: 6,
+                      backgroundColor: p.line,
+                      color: p.accent,
+                    ),
+                  ),
+                ]),
+              ),
+            ),
+        if (types.length > top.length)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('+${types.length - top.length} more types', style: t.bodySmall),
+          ),
+      ]),
+    );
+
+    String ago(DateTime w) {
+      final d = DateTime.now().difference(w);
+      if (d.inMinutes < 1) return 'now';
+      if (d.inMinutes < 60) return '${d.inMinutes}m';
+      if (d.inHours < 24) return '${d.inHours}h';
+      return '${d.inDays}d';
+    }
+
+    final recent = Panel(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        title('Recent activity', Icons.history_rounded),
+        if (activity.isEmpty)
+          Text('এখনো কিছু হয়নি।', style: t.bodySmall)
+        else
+          for (final e in activity)
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => onDocument(e.docId, e.waiting),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    margin: const EdgeInsets.only(top: 6, right: 10),
+                    decoration: BoxDecoration(color: p.accent, shape: BoxShape.circle),
+                  ),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(e.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      Text(e.fileName, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodySmall),
+                    ]),
+                  ),
+                  Text(ago(e.when), style: t.bodySmall),
+                ]),
+              ),
+            ),
+      ]),
+    );
+
+    return LayoutBuilder(builder: (context, c) {
+      if (c.maxWidth >= 980) {
+        return IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(child: attention),
+            const SizedBox(width: 20),
+            Expanded(child: holdings),
+            const SizedBox(width: 20),
+            Expanded(child: recent),
+          ]),
+        );
+      }
+      return Column(children: [
+        attention,
+        const SizedBox(height: 20),
+        holdings,
+        const SizedBox(height: 20),
+        recent,
+      ]);
+    });
   }
 }
 

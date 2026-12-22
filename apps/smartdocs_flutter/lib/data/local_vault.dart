@@ -1138,6 +1138,49 @@ class LiveRepository extends DocumentRepository {
     ];
   }
 
+  /// The newest changes across the vault (newest first).
+  List<ActivityItem> recentActivity({int limit = 8}) {
+    final all = <ActivityItem>[];
+    for (final d in _docs) {
+      if (d.decision == Decision.rejected) continue;
+      for (final h in d.history.take(6)) {
+        final when = DateTime.tryParse(h['when'] ?? '');
+        if (when == null) continue;
+        all.add(ActivityItem(
+          docId: d.id,
+          fileName: d.decision == Decision.waiting ? d.originalName : d.newName,
+          title: h['title'] ?? '',
+          detail: h['detail'] ?? '',
+          when: when,
+          waiting: d.decision == Decision.waiting,
+        ));
+      }
+    }
+    all.sort((a, b) => b.when.compareTo(a.when));
+    return all.take(limit).toList();
+  }
+
+  /// What needs a look now: reviews, expiry dates and cloud copies.
+  AttentionCounts attention() {
+    final today = _clock();
+    var expired = 0, soon = 0, pending = 0, failed = 0;
+    for (final d in _filed) {
+      final e = d.expiry;
+      if (e != null) {
+        final days = e.difference(DateTime(today.year, today.month, today.day)).inDays;
+        if (days < 0) {
+          expired++;
+        } else if (days <= 60) {
+          soon++;
+        }
+      }
+      final st = _status(d);
+      if (st == DocStatus.failed) failed++;
+      if (st == DocStatus.uploading || st == DocStatus.sending) pending++;
+    }
+    return AttentionCounts(waiting: _waiting.length, expired: expired, expiringSoon: soon, uploadPending: pending, uploadFailed: failed);
+  }
+
   @override
   List<Kpi> kpis() {
     final week = _clock().subtract(const Duration(days: 7));
@@ -1161,7 +1204,11 @@ class LiveRepository extends DocumentRepository {
       Kpi(
         label: 'Renewals in 60 days',
         value: '${soon.where((r) => r.daysLeft >= 0).length}',
-        note: soon.isEmpty ? 'No expiry dates' : '${soon.first.title}: ${soon.first.daysLeft} days',
+        note: soon.isEmpty
+            ? 'No expiry dates'
+            : soon.any((r) => r.daysLeft < 0)
+                ? '${soon.where((r) => r.daysLeft < 0).length} already expired'
+                : '${soon.first.title}: ${soon.first.daysLeft} days',
         trend: _trend(_docs.where((d) => d.expiry != null)),
       ),
       Kpi(

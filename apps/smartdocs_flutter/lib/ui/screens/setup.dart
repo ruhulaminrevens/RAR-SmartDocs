@@ -113,6 +113,55 @@ class _SetupScreenState extends State<SetupScreen> {
     });
   }
 
+  /// Who is signed in, which vault is open and how the files are kept, at a
+  /// glance above the settings.
+  Widget _accountCard(LiveRepository repo) {
+    final p = Palette.of(context);
+    final t = Theme.of(context).textTheme;
+    final cloud = widget.cloud;
+    final signedIn = cloud != null && cloud.state == CloudState.signedIn;
+    final name = repo.displayName.trim().isNotEmpty ? repo.displayName.trim() : (cloud?.email?.split('@').first ?? 'Guest');
+    final s = repo.storage();
+    final drive = !s.connected ? 'Drive off' : repo.driveLinked ? 'Drive linked' : 'Drive · 1 hour';
+    Widget chip(IconData icon, String label, Color color) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: color.withValues(alpha: 0.35)),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 14, color: color),
+            const SizedBox(width: 6),
+            Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color)),
+          ]),
+        );
+    return Panel(
+      child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+        CircleAvatar(
+          radius: 26,
+          backgroundColor: p.accent,
+          child: Text(name.isEmpty ? '?' : name.characters.first.toUpperCase(),
+              style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)),
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.titleLarge),
+            Text(signedIn ? (cloud.email ?? '') : 'Guest · this browser only', maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodySmall),
+            const SizedBox(height: 10),
+            Wrap(spacing: 8, runSpacing: 6, children: [
+              chip(signedIn ? Icons.verified_user_outlined : Icons.person_off_outlined, signedIn ? 'Signed in' : 'Guest', signedIn ? p.green : p.amber),
+              chip(repo.workspace.kind == 'personal' ? Icons.person_outline_rounded : Icons.business_rounded, repo.workspace.name, p.accent),
+              chip(Icons.cloud_outlined, drive, s.connected ? (repo.driveLinked ? p.green : p.amber) : p.dim),
+              chip(Icons.info_outline_rounded, 'v$currentAppVersion', p.secondary),
+            ]),
+          ]),
+        ),
+      ]),
+    );
+  }
+
   Widget _navigation(List<String> tabs, {required bool compact}) {
     final palette = Palette.of(context);
     final theme = Theme.of(context).textTheme;
@@ -121,6 +170,17 @@ class _SetupScreenState extends State<SetupScreen> {
       'Appearance': Icons.contrast, 'Backup': Icons.backup_outlined,
       'App': Icons.install_mobile_outlined, 'Storage': Icons.cloud_outlined,
       'Import': Icons.file_download_outlined, 'Email': Icons.mail_outline,
+    };
+    const labels = {
+      'Profile': 'Account', 'Workspace': 'Vaults', 'Appearance': 'Appearance',
+      'Backup': 'Backup', 'App': 'App', 'Storage': 'Storage',
+      'Import': 'Import', 'Email': 'Email',
+    };
+    const notes = {
+      'Profile': 'Name, phone, sign-in', 'Workspace': 'Switch, add, rename',
+      'Appearance': 'Dark or light', 'Backup': 'Save and restore',
+      'App': 'Install and version', 'Storage': 'Clouds and sync',
+      'Import': 'Files, folder, camera', 'Email': 'Mail server',
     };
     void select(String next) {
       setState(() => _tab = next);
@@ -137,7 +197,7 @@ class _SetupScreenState extends State<SetupScreen> {
             for (final tab in tabs)
               PopupMenuItem(value: tab, child: Row(children: [
                 Icon(icons[tab], size: 20), const SizedBox(width: 12),
-                Expanded(child: Text(tab)),
+                Expanded(child: Text(labels[tab] ?? tab)),
                 if (_tab == tab) Icon(Icons.check, color: palette.green),
               ])),
           ],
@@ -149,7 +209,7 @@ class _SetupScreenState extends State<SetupScreen> {
             child: Row(children: [
               Icon(icons[_tab],color: palette.accent,size:20),
               const SizedBox(width: 10),
-              Expanded(child: Text(_tab,style: theme.titleMedium)),
+              Expanded(child: Text(labels[_tab] ?? _tab,style: theme.titleMedium)),
               const Icon(Icons.keyboard_arrow_down_rounded),
             ]),
           ),
@@ -159,16 +219,33 @@ class _SetupScreenState extends State<SetupScreen> {
         for (final tab in tabs)
           Padding(
             padding: const EdgeInsets.only(bottom: Space.xs),
-            child: Semantics(selected: _tab == tab, child: TextButton.icon(
-              style: TextButton.styleFrom(
-                alignment: Alignment.centerLeft,
-                minimumSize: const Size(48,48),
-                foregroundColor: _tab == tab ? palette.accent : palette.muted,
-                backgroundColor: _tab == tab ? palette.selection : null,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.control)),
+            child: Semantics(
+              selected: _tab == tab,
+              button: true,
+              child: Material(
+                color: _tab == tab ? palette.selection : Colors.transparent,
+                borderRadius: BorderRadius.circular(AppRadii.control),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(AppRadii.control),
+                  onTap: () => select(tab),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    child: Row(children: [
+                      Icon(icons[tab], size: 20, color: _tab == tab ? palette.accent : palette.muted),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(labels[tab] ?? tab, style: TextStyle(fontWeight: FontWeight.w600,
+                              color: _tab == tab ? palette.accent : palette.text)),
+                          Text(notes[tab] ?? '', maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: theme.bodySmall?.copyWith(color: palette.dim)),
+                        ]),
+                      ),
+                    ]),
+                  ),
+                ),
               ),
-              onPressed: () => select(tab), icon: Icon(icons[tab], size:18), label: Text(tab),
-            )),
+            ),
           ),
       ]);
     });
@@ -1236,6 +1313,7 @@ class _SetupScreenState extends State<SetupScreen> {
     return PageFrame(children: [
       Semantics(header: true, child: Text(widget.preferences ? 'Settings' : 'Sources & storage',
         style: MediaQuery.sizeOf(context).width < 600 ? t.headlineSmall : t.displaySmall)),
+      if (widget.preferences && repo is LiveRepository) _accountCard(repo),
       LayoutBuilder(builder: (ctx, c) {
         final compact = c.maxWidth < 710 || MediaQuery.textScalerOf(ctx).scale(14) > 17;
         final navigation = _navigation(tabs, compact: compact);
@@ -1245,7 +1323,7 @@ class _SetupScreenState extends State<SetupScreen> {
           ]);
         }
         return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SizedBox(width: 184, child: navigation),
+          SizedBox(width: 228, child: navigation),
           const SizedBox(width: Space.xl),
           Flexible(child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 780),

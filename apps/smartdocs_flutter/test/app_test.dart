@@ -404,7 +404,7 @@ void main() {
     expect(find.text('Restore'),findsOneWidget);
     await choose('App');
     expect(find.text('Install app'),findsOneWidget);
-    await choose('Workspace');
+    await choose('Vaults');
     expect(find.text('Add business'),findsOneWidget);
     expect(find.text('Personal · Free'),findsNothing);
     expect(find.byType(TextField),findsNothing);
