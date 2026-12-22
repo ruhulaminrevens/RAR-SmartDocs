@@ -600,6 +600,16 @@ class _BusyBar extends StatelessWidget {
                 ],
               ],
             ),
+            if (progress != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  'Screen চালু থাকবে · থামলেও ফিরে এলে নিজে চলবে',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: p.muted),
+                ),
+              ),
             const SizedBox(height: 6),
             LinearProgressIndicator(
               value: progress?.clamp(0.0, 1.0),

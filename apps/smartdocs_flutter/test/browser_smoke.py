@@ -255,6 +255,57 @@ def check(width):
         assert script("return window.cryptoCheck") == [True, True, True, True, True], script("return window.cryptoCheck")
         print("PASS Web Crypto AES-256-GCM backup encryption, AAD, tamper & Native->Web SDEC interop", width, flush=True)
 
+        # A batch must keep going while the app is hidden (minimized, screen off):
+        # smartdocsYield rests on a MessageChannel, not on timers that Chrome slows
+        # in hidden pages; keepWorking holds a Web Lock (and a wake lock when the
+        # browser allows one); canvas encoding avoids idle-time toBlob while hidden.
+        script("""
+          window.hiddenCheck = null;
+          (async () => {
+            window.smartdocsKeepWorking(true);
+            await new Promise((r) => setTimeout(r, 300));
+            const held = await navigator.locks.query();
+            const lockHeld = held.held.some((l) => l.name === 'smartdocs-work');
+            const state = window.smartdocsKeepWorkingState();
+            window.smartdocsKeepWorking(false);
+            await new Promise((r) => setTimeout(r, 100));
+            const after = await navigator.locks.query();
+            const lockFreed = !after.held.some((l) => l.name === 'smartdocs-work');
+            // Wait until this tab is hidden, then time 300 rests.
+            // (Old headless shells never hide a tab: give up waiting after 4 s.)
+            if (document.visibilityState !== 'hidden') {
+              await new Promise((r) => {
+                document.addEventListener('visibilitychange', r, { once: true });
+                setTimeout(r, 4000);
+              });
+            }
+            const hidden = window.smartdocsPageHidden();
+            let t = performance.now();
+            for (let i = 0; i < 300; i++) await window.smartdocsYield();
+            const yieldMs = performance.now() - t;
+            t = performance.now();
+            for (let i = 0; i < 3; i++) await new Promise((r) => setTimeout(r, 0));
+            const timerMs = performance.now() - t;
+            window.hiddenCheck = { lockHeld, on: state.on, lockFreed, hidden, yieldMs, timerMs };
+          })().catch(e => window.hiddenCheck = { error: String(e) });
+        """)
+        original = command(root + "/window")
+        command(root + "/window/new", {"type": "tab"})
+        other = [h for h in command(root + "/window/handles") if h != original][0]
+        command(root + "/window", {"handle": other})
+        command(root + "/url", {"url": "about:blank"})
+        time.sleep(6)
+        urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:9515" + root + "/window",
+                               method="DELETE"), timeout=15).close()
+        command(root + "/window", {"handle": original})
+        wait_for(lambda: script("return window.hiddenCheck !== null"), 20)
+        hidden_check = script("return window.hiddenCheck")
+        print("hidden check", hidden_check, flush=True)
+        assert hidden_check.get("lockHeld") and hidden_check.get("on") and hidden_check.get("lockFreed"), hidden_check
+        assert hidden_check["yieldMs"] < 1500, hidden_check
+        print("PASS keep working while hidden: Web Lock, untimed rests (tab hidden: %s)"
+              % hidden_check.get("hidden"), width, flush=True)
+
         # Live update manifest + safe Clear Cache & Reload (keeps smartdocs-share, marks What's new pending).
         script("""
           window.updateCheck = null;

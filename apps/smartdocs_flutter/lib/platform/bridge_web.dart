@@ -118,6 +118,18 @@ external JSPromise<JSString> _checkUpdate();
 @JS('smartdocsClearCacheAndReload')
 external JSPromise<JSAny?> _clearCacheAndReload();
 
+@JS('smartdocsYield')
+external JSPromise<JSAny?> _yield();
+
+@JS('smartdocsKeepWorking')
+external void _keepWorking(JSBoolean on);
+
+@JS('smartdocsPageHidden')
+external JSBoolean _pageHidden();
+
+@JS('smartdocsOnPageShown')
+external void _onPageShown(JSFunction callback);
+
 extension type _Record(JSObject _) implements JSObject {
   external JSString get name;
   external JSString get path;
@@ -394,5 +406,48 @@ class WebBridge implements PlatformBridge {
   @override
   Future<void> clearCacheAndReload() async {
     await _clearCacheAndReload().toDart;
+  }
+
+  @override
+  Future<void> yieldTask() async {
+    try {
+      await _yield().toDart;
+    } catch (_) {
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
+
+  @override
+  void keepWorking(bool on) {
+    try {
+      _keepWorking(on.toJS);
+    } catch (_) {
+      // An older cached bridge script: nothing to keep awake.
+    }
+  }
+
+  @override
+  bool get pageHidden {
+    try {
+      return _pageHidden().toDart;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  StreamController<void>? _shown;
+
+  @override
+  Stream<void> get pageShown {
+    var c = _shown;
+    if (c == null) {
+      c = _shown = StreamController<void>.broadcast();
+      try {
+        _onPageShown((() => c!.add(null)).toJS);
+      } catch (_) {
+        // An older cached bridge script.
+      }
+    }
+    return c.stream;
   }
 }

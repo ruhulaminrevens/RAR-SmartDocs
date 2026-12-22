@@ -245,6 +245,21 @@ abstract class PlatformBridge {
 
   /// Clears app/service-worker HTTP caches (preserving vault files & settings) and reloads.
   Future<void> clearCacheAndReload();
+
+  /// Lets the app breathe between files of a batch. On the web this avoids
+  /// timers, which Chrome slows to once a second (later once a minute) while
+  /// the app is minimized or the screen is off.
+  Future<void> yieldTask();
+
+  /// While on, keeps the screen awake (app open) and asks the browser not to
+  /// freeze the page, so a batch keeps going. Harmless where unsupported.
+  void keepWorking(bool on);
+
+  /// True while the app is minimized, behind another app or the screen is off.
+  bool get pageHidden;
+
+  /// Fires each time the app comes back on screen.
+  Stream<void> get pageShown;
 }
 
 PlatformBridge createBridge() => impl.createPlatformBridge();

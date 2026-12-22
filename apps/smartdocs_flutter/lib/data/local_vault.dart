@@ -243,7 +243,12 @@ class LiveRepository extends DocumentRepository {
         _webDavClient = webDavClient,
         _dropboxClient = dropboxClient {
     _space = bridge.readSetting(_selectionKey) ?? 'home';
+    _ownsPage = true;
     _load();
+    // Drive copies left unfinished by a hidden or closed page go on by
+    // themselves when the app is back on screen (the web bridge also says so
+    // once, a few seconds after start).
+    _shownSub = bridge.pageShown.listen((_) => unawaited(_resumeCloudCopies()));
     _drops = bridge.drops.listen((files) async {
       if (!allowDrops) {
         notice.value = 'Demo mode · Switch to My vault before dropping files.';
@@ -272,9 +277,24 @@ class LiveRepository extends DocumentRepository {
   bool allowDrops = true;
   StreamSubscription<List<PickedFile>>? _drops;
 
+  /// Only the vault the app shows keeps the screen awake; a sister vault that
+  /// files a routed document for it must not switch that off.
+  bool _ownsPage = false;
+  bool _keptWorking = false;
+  bool _keepOffPending = false;
+  bool _disposed = false;
+  StreamSubscription<void>? _shownSub;
+  DateTime? _lastResume;
+
+  /// A Drive connect or sync the user started is running; a resume waits.
+  int _cloudFlows = 0;
+
   @override
   void dispose() {
     _drops?.cancel();
+    _shownSub?.cancel();
+    _disposed = true;
+    if (_keptWorking) bridge.keepWorking(false);
     _pushTimer?.cancel();
     _pullTimer?.cancel();
     _team?.removeListener(_teamListener);
@@ -447,6 +467,55 @@ class LiveRepository extends DocumentRepository {
     _driveTimer?.cancel();
     _driveTimer = Timer(life, () => unawaited(_refreshDrive()));
     notifyListeners();
+  }
+
+  static bool _retryable(String? error) {
+    if (error == null) return true;
+    final e = error.toLowerCase();
+    return e.contains('failed to fetch') ||
+        e.contains('offline') ||
+        e.contains('network') ||
+        e.contains('load failed') ||
+        e.contains('timeout') ||
+        e.contains('aborted') ||
+        e.contains('401') ||
+        e.contains('drive 5');
+  }
+
+  /// Drive copies that a hidden, frozen or closed page left unfinished go
+  /// on by themselves when the app is back, without a tap. Files that never
+  /// reached Drive only: a copy that is there but did not match is left for
+  /// the Drive button, so no second copy is made behind the user's back.
+  Future<void> _resumeCloudCopies() async {
+    if (!_ownsPage || _disposed || _busy != null || _cloudFlows > 0) return;
+    if (!allowDrops || !canEditVault || !autoSync) return;
+    if (!_shouldSync(CloudProvider.googleDrive)) return;
+    final now = _clock();
+    if (_lastResume != null && now.difference(_lastResume!) < const Duration(minutes: 1)) return;
+    bool waiting(LocalDoc d) => d.local && !d.cloudVerified && d.cloudId == null && _retryable(d.cloudError);
+    if (!_filed.any(waiting)) return;
+    final scope = _prefix;
+    if (_token == null && !await _refreshDrive()) return;
+    if (_busy != null || _cloudFlows > 0 || _disposed || scope != _prefix) return;
+    final left = _filed.where(waiting).toList();
+    if (left.isEmpty) return;
+    _lastResume = now;
+    var ok = 0;
+    try {
+      for (var i = 0; i < left.length; i++) {
+        if (_cancelRequested || _token == null || scope != _prefix) break;
+        _setBusy(
+          'Drive-এ রাখা আবার চলছে ${i + 1} of ${left.length}: ${left[i].newName}',
+          progress: i / left.length,
+          cancelable: left.length > 1,
+        );
+        if (i > 0) await bridge.yieldTask();
+        if (await _upload(left[i], notify: false)) ok++;
+      }
+    } finally {
+      _setBusy(null);
+    }
+    if (ok > 0 && scope == _prefix) notice.value = '$okটা file-এর Drive copy বাকি ছিল, এখন রাখা হয়েছে।';
   }
 
   void _syncKnownFileHints() {
@@ -1045,10 +1114,36 @@ class LiveRepository extends DocumentRepository {
 
   void _setBusy(String? m, {double? progress, bool cancelable = false}) {
     _busy = m;
+    _keepWorking(m != null);
     _busyProgress = m == null ? null : progress;
     _canCancelBusy = m != null && cancelable;
     if (m == null) _cancelRequested = false;
     notifyListeners();
+  }
+
+  /// Keeps the screen awake and the page from being frozen while work runs.
+  /// Switching off waits a few turns, so the step from reading files to Drive
+  /// copies does not drop the wake lock in between.
+  void _keepWorking(bool on) {
+    if (!_ownsPage) return;
+    if (on) {
+      if (!_keptWorking) {
+        _keptWorking = true;
+        bridge.keepWorking(true);
+      }
+    } else if (_keptWorking && !_keepOffPending) {
+      _keepOffPending = true;
+      unawaited(() async {
+        for (var i = 0; i < 3; i++) {
+          await bridge.yieldTask();
+        }
+        _keepOffPending = false;
+        if (_busy == null && _keptWorking && !_disposed) {
+          _keptWorking = false;
+          bridge.keepWorking(false);
+        }
+      }());
+    }
   }
 
   @override
@@ -1126,8 +1221,9 @@ class LiveRepository extends DocumentRepository {
           cancelable: total > 1,
         );
         if (i > 0 && total > 1) {
-          // Yield a frame so the progress bar and Cancel button stay responsive.
-          await Future<void>.delayed(Duration.zero);
+          // Let the progress bar and Cancel button breathe. Not a timer:
+          // Chrome slows timers to a crawl while the app is hidden.
+          await bridge.yieldTask();
           if (_cancelRequested) {
             cancelled = true;
             break;
@@ -1230,8 +1326,10 @@ class LiveRepository extends DocumentRepository {
         _docs.add(doc);
         unsaved.add(doc);
         added++;
-        // Checkpoint vault metadata every 10 files instead of serializing full JSON on every file.
-        if (unsaved.length >= 10) {
+        // Checkpoint vault metadata every 10 files instead of serializing full JSON
+        // on every file; while the app is hidden, after each file, since the
+        // browser may freeze or close a hidden page at any moment.
+        if (unsaved.length >= 10 || bridge.pageHidden) {
           await flushUnsaved();
         }
       }
@@ -1615,6 +1713,15 @@ class LiveRepository extends DocumentRepository {
   /// when an hour-long browser token is in use now.
   Future<String?> keepDriveConnected() async {
     if (!driveCanStayLinked) return 'আগে Members থেকে email দিয়ে sign in করুন, তারপর এটা চাপুন।';
+    _cloudFlows++;
+    try {
+      return await _keepDriveConnected();
+    } finally {
+      _cloudFlows--;
+    }
+  }
+
+  Future<String?> _keepDriveConnected() async {
     _driveServerMissing = false;
     try {
       final scope = _prefix;
@@ -1633,6 +1740,15 @@ class LiveRepository extends DocumentRepository {
 
   @override
   Future<String?> connectCloud() async {
+    _cloudFlows++;
+    try {
+      return await _connectCloud();
+    } finally {
+      _cloudFlows--;
+    }
+  }
+
+  Future<String?> _connectCloud() async {
     if (bridge.driveClientId.isEmpty) {
       return 'Google Drive যুক্ত করার setup এখনো বাকি। Client ID পেলে এটা চালু হবে।';
     }
@@ -1673,6 +1789,15 @@ class LiveRepository extends DocumentRepository {
   @override
   Future<String?> syncToCloud() async {
     if (_busy != null) return 'An operation is already in progress.';
+    _cloudFlows++;
+    try {
+      return await _syncToCloud();
+    } finally {
+      _cloudFlows--;
+    }
+  }
+
+  Future<String?> _syncToCloud() async {
     if (_token == null && !await _refreshDrive()) return connectCloud();
     final moveNote = await _applyCloudMoves();
     final pending = _filed.where((d) => !d.cloudVerified && d.local).toList();
@@ -1680,7 +1805,10 @@ class LiveRepository extends DocumentRepository {
     var ok = 0, failed = 0;
     try {
       for (var i = 0; i < pending.length; i++) {
-        _setBusy('Drive-এ রাখছি ${i + 1} of ${pending.length}: ${pending[i].newName}');
+        _setBusy(
+          'Drive-এ রাখছি ${i + 1} of ${pending.length}: ${pending[i].newName}',
+          progress: i / pending.length,
+        );
         if (_token == null) {
           failed += pending.length - i;
           break;

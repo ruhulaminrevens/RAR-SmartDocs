@@ -64,6 +64,96 @@
     return (await prompt.userChoice).outcome === 'accepted' ? 'Installation requested' : 'Install cancelled';
   };
 
+  // ---- Keep a batch going while the app is hidden -------------------------
+  // Chrome slows timers in a hidden page to once a second, and after a few
+  // minutes to once a minute, so a loop that rested on setTimeout between
+  // files nearly stopped when the app was minimized or the screen went off.
+  // Here a batch rests on a MessageChannel task instead (not slowed), keeps
+  // the screen awake while the app is open (Screen Wake Lock), and holds a
+  // Web Lock, which tells Chrome not to freeze the page while work runs.
+  // A browser can still freeze or close a hidden page after a while; the
+  // vault saves after every file then, and Drive copies resume on return.
+  const yieldChannel = typeof MessageChannel === 'function' ? new MessageChannel() : null;
+  const yieldWaiters = [];
+  if (yieldChannel) {
+    yieldChannel.port1.onmessage = () => { const r = yieldWaiters.shift(); if (r) r(); };
+  }
+  window.smartdocsYield = function () {
+    if (!yieldChannel) return new Promise((r) => setTimeout(r, 0));
+    return new Promise((resolve) => { yieldWaiters.push(resolve); yieldChannel.port2.postMessage(0); });
+  };
+
+  window.smartdocsPageHidden = () => document.visibilityState === 'hidden';
+
+  let pageShownCallback = null;
+  window.smartdocsOnPageShown = function (callback) {
+    pageShownCallback = callback;
+    // Once shortly after start too, so copies a closed page left unfinished
+    // go on without waiting for the app to be hidden and shown again.
+    setTimeout(() => { if (document.visibilityState === 'visible') pageCameBack(); }, 5000);
+  };
+
+  let keepWorking = false;
+  let wakeLock = null;
+  let releaseWorkLock = null;
+  let workLockAsked = false;
+  async function takeWakeLock() {
+    if (!keepWorking || wakeLock || document.visibilityState !== 'visible') return;
+    if (!(navigator.wakeLock && navigator.wakeLock.request)) return;
+    try {
+      const lock = await navigator.wakeLock.request('screen');
+      if (!keepWorking) { lock.release().catch(() => {}); return; }
+      wakeLock = lock;
+      lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
+    } catch (_) { /* battery saver or not allowed: the work still runs */ }
+  }
+  window.smartdocsKeepWorking = function (on) {
+    on = !!on;
+    if (on === keepWorking) return;
+    keepWorking = on;
+    if (on) {
+      takeWakeLock();
+      if (navigator.locks && navigator.locks.request && !releaseWorkLock && !workLockAsked) {
+        workLockAsked = true;
+        navigator.locks.request('smartdocs-work', () => new Promise((resolve) => {
+          workLockAsked = false;
+          releaseWorkLock = resolve;
+          if (!keepWorking) { releaseWorkLock = null; resolve(); }
+        })).catch(() => { workLockAsked = false; });
+      }
+    } else {
+      const lock = wakeLock;
+      wakeLock = null;
+      if (lock) lock.release().catch(() => {});
+      const release = releaseWorkLock;
+      releaseWorkLock = null;
+      if (release) release();
+    }
+  };
+  window.smartdocsKeepWorkingState = () => ({ on: keepWorking, screen: !!wakeLock, lock: !!releaseWorkLock });
+
+  function pageCameBack() {
+    if (document.visibilityState !== 'visible') return;
+    takeWakeLock(); // the browser drops a wake lock whenever the page hides
+    if (pageShownCallback) { try { pageShownCallback(); } catch (_) {} }
+  }
+  document.addEventListener('visibilitychange', pageCameBack);
+  window.addEventListener('pageshow', (e) => { if (e.persisted) pageCameBack(); });
+  document.addEventListener('resume', pageCameBack);
+
+  // canvas.toBlob waits for idle time, which a hidden page rarely gets.
+  // OffscreenCanvas.convertToBlob does not, so use it while hidden.
+  function canvasBlob(canvas, type, quality) {
+    if (document.visibilityState === 'hidden' && typeof OffscreenCanvas === 'function') {
+      try {
+        const off = new OffscreenCanvas(canvas.width, canvas.height);
+        off.getContext('2d').drawImage(canvas, 0, 0);
+        return off.convertToBlob({ type, quality }).catch(() => null);
+      } catch (_) { /* fall through */ }
+    }
+    return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+  }
+
   // ---- Live release update check + safe Clear Cache & Reload --------------
   let loadedVersion = null;
   let loadedBuild = null;
@@ -1042,7 +1132,7 @@
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         try {
           await page.render({ canvasContext: ctx, viewport: vp }).promise;
-          const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.86));
+          const blob = await canvasBlob(canvas, 'image/jpeg', 0.86);
           if (blob) out.push(new Uint8Array(await blob.arrayBuffer()));
         } finally {
           canvas.width = canvas.height = 0;
@@ -1078,7 +1168,7 @@
           canvas.height = Math.ceil(viewport.height);
           try {
             await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-            const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.88));
+            const blob = await canvasBlob(canvas, 'image/jpeg', 0.88);
             if (blob) pageText = await window.smartdocsOcr(new Uint8Array(await blob.arrayBuffer()), 'image/jpeg');
           } finally { canvas.width = canvas.height = 0; }
         }
@@ -1133,7 +1223,7 @@
         ctx.fillRect(0, 0, tw, th);
         ctx.filter = 'grayscale(1) contrast(1.22)';
         ctx.drawImage(bitmap, 0, 0, tw, th);
-        const out = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.88));
+        const out = await canvasBlob(canvas, 'image/jpeg', 0.88);
         return out || blob;
       } finally {
         canvas.width = canvas.height = 0;

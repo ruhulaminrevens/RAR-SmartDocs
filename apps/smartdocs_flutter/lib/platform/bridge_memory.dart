@@ -303,4 +303,31 @@ class MemoryBridge implements PlatformBridge {
     cacheClearedAndReloaded = true;
     writeSetting('whats_new.pending', '1');
   }
+
+  /// Every keepWorking call, in order (tests read it).
+  final keepWorkingCalls = <bool>[];
+  int yields = 0;
+  bool hidden = false;
+  final _shown = StreamController<void>.broadcast();
+
+  /// Pretends the app came back on screen.
+  void showPage() {
+    hidden = false;
+    _shown.add(null);
+  }
+
+  @override
+  Future<void> yieldTask() {
+    yields++;
+    return Future<void>.delayed(Duration.zero);
+  }
+
+  @override
+  void keepWorking(bool on) => keepWorkingCalls.add(on);
+
+  @override
+  bool get pageHidden => hidden;
+
+  @override
+  Stream<void> get pageShown => _shown.stream;
 }

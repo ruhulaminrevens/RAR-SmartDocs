@@ -15,9 +15,17 @@ class ReleaseNote {
   final List<String> highlights;
 }
 
-const currentAppVersion = '0.4.2';
+const currentAppVersion = '0.4.3';
 
 const releaseNotes = <ReleaseNote>[
+  ReleaseNote(
+    version: '0.4.3',
+    date: '2026-12-22',
+    highlights: [
+      'Uploads keep going: while files are read or copied to Drive the screen stays on, and switching to another app no longer slows the batch to a crawl.',
+      'If the phone still pauses the app (locked for long, battery saver), the vault is saved after every file and unfinished Drive copies go on by themselves when you come back, without a tap.',
+    ],
+  ),
   ReleaseNote(
     version: '0.4.2',
     date: '2026-12-21',

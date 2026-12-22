@@ -390,4 +390,16 @@ class NativeVault implements PlatformBridge {
 
   @override
   Future<void> clearCacheAndReload() async {}
+
+  @override
+  Future<void> yieldTask() => Future<void>.delayed(Duration.zero);
+
+  @override
+  void keepWorking(bool on) {}
+
+  @override
+  bool get pageHidden => false;
+
+  @override
+  Stream<void> get pageShown => const Stream.empty();
 }
