@@ -742,6 +742,49 @@ class LiveRepository extends DocumentRepository {
     return '${parts.join(', ')}।';
   }
 
+  @override
+  Future<String?> editFiled(String id, {required String categoryCode, String? year, DateTime? expiry}) async {
+    if (_busy != null) return 'An operation is already in progress.';
+    if (!canEditVault) return viewerNote;
+    final d = _find(id);
+    if (d == null || d.decision != Decision.filed) return null;
+    final target = categories.where((c) => c.code == categoryCode).firstOrNull;
+    if (target == null) return 'এই category পাওয়া যায়নি।';
+    if (!canAccessRestrictedInTeam && (target.restricted || _cat(d).restricted)) return restrictedRoleNote;
+    final y = year?.trim() ?? '';
+    if (y.isNotEmpty && !RegExp(r'^[0-9]{4}$').hasMatch(y)) return 'Use a four-digit year.';
+    final now = _clock();
+    final oldPlace = '${_folders(d).join('/')}/${d.newName}';
+    final changes = <String>[];
+    if (d.categoryCode != target.code) {
+      d.log('Category changed', '${_cat(d).en} → ${target.en}', now);
+      d.categoryCode = target.code;
+      changes.add(target.en);
+    }
+    final newYear = y.isEmpty ? null : y;
+    if (newYear != d.year) {
+      d.log('Year corrected', '${d.year ?? '—'} → ${newYear ?? '—'}', now);
+      d.year = newYear;
+      changes.add(newYear ?? 'no year');
+    }
+    if (expiry != d.expiry) {
+      d.log('Expiry corrected', expiry == null ? 'Removed' : formatDay(expiry), now);
+      d.expiry = expiry;
+      changes.add(expiry == null ? 'no expiry' : formatDay(expiry));
+    }
+    if (changes.isEmpty) return 'কিছু বদলায়নি।';
+    d.confidence = 100; // a person corrected it
+    d.newName = _name(d, _cat(d));
+    if (d.cloudId != null && '${_folders(d).join('/')}/${d.newName}' != oldPlace) d.cloudMovePending = true;
+    _save();
+    notifyListeners();
+    final cloudNote = await _applyCloudMoves();
+    return [
+      'ঠিক করা হয়েছে: ${d.newName}',
+      if (cloudNote != null) cloudNote,
+    ].join(', ') + '।';
+  }
+
   /// Moves Drive copies whose category or name changed. Returns a note when
   /// some still wait for Drive.
   Future<String?> _applyCloudMoves() async {
@@ -1049,6 +1092,8 @@ class LiveRepository extends DocumentRepository {
           folderKey: _folderKey(d),
           searchText: '${_cat(d).bn} ${d.text}',
           expiryDate: d.expiry,
+          categoryCode: d.categoryCode,
+          year: d.year,
           fileName: d.newName,
           entity: _wsName,
           docType: _cat(d).en,

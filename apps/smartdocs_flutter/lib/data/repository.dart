@@ -95,6 +95,10 @@ abstract class DocumentRepository extends ChangeNotifier {
   /// the vault; their names and cloud copies follow.
   Future<String?> moveDocuments(List<String> ids, String categoryCode) async => _demoNote;
 
+  /// Corrects a filed document's category, year and expiry after approval;
+  /// its name, folder and cloud copy follow.
+  Future<String?> editFiled(String id, {required String categoryCode, String? year, DateTime? expiry}) async => _demoNote;
+
   /// Categories the user made for this vault.
   List<DocCategory> get customCategories => const [];
 

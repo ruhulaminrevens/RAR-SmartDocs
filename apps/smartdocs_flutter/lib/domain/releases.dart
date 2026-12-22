@@ -15,9 +15,17 @@ class ReleaseNote {
   final List<String> highlights;
 }
 
-const currentAppVersion = '0.4.4';
+const currentAppVersion = '0.4.5';
 
 const releaseNotes = <ReleaseNote>[
+  ReleaseNote(
+    version: '0.4.5',
+    date: '2026-12-22',
+    highlights: [
+      'A filed document can still be corrected: open it in the Vault and press Edit to change its category, year or expiry. Its name, folder and Google Drive copy follow.',
+      'Vault: the bar for ticked files is tidier, with Move to… and Trash side by side.',
+    ],
+  ),
   ReleaseNote(
     version: '0.4.4',
     date: '2026-12-22',

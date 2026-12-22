@@ -9,6 +9,7 @@ import '../../data/repository.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../widgets/motion.dart' show showGlideDialog;
+import '../widgets/filing_dialog.dart';
 import '../widgets/move_dialog.dart';
 import '../widgets/archive_art.dart';
 import '../widgets/common.dart';
@@ -55,6 +56,21 @@ class _VaultScreenState extends State<VaultScreen> {
   }
 
   void _pick(String id, bool on) => setState(() => on ? _picked.add(id) : _picked.remove(id));
+
+  Future<void> _edit(VaultDocument doc) async {
+    final repo = widget.repository;
+    final result = await showGlideDialog<(String, String, DateTime?)>(
+      context: context,
+      builder: (_) => FilingDetailsDialog(
+        repository: repo,
+        categoryCode: doc.categoryCode,
+        year: doc.year ?? '',
+        expiry: doc.expiryDate,
+      ),
+    );
+    if (result == null) return;
+    widget.run(() => repo.editFiled(doc.id, categoryCode: result.$1, year: result.$2, expiry: result.$3));
+  }
 
   Future<void> _move(List<String> ids, {String? current}) async {
     final repo = widget.repository;
@@ -297,6 +313,7 @@ class _VaultScreenState extends State<VaultScreen> {
           onRetryCloud: () => widget.run(repo.syncToCloud),
           onPreview: () => widget.run(() => repo.openPreview(doc.id)),
           onMove: repo.isSample ? null : () => _move([doc.id], current: doc.folderKey.split('/').first),
+          onEdit: repo.isSample || doc.categoryCode.isEmpty ? null : () => _edit(doc),
           onOpen: () => widget.run(() => repo.openInCloud(doc.id)),
           onOpenOneDrive: repo is LiveRepository ? () => widget.run(() => repo.openInOneDrive(doc.id)) : null,
           onRemove: () => _remove(doc),
@@ -740,6 +757,7 @@ class _DetailPanel extends StatelessWidget {
     this.onRetryCloud,
     required this.onPreview,
     this.onMove,
+    this.onEdit,
     required this.onOpen,
     this.onOpenOneDrive,
     required this.onRemove,
@@ -754,6 +772,7 @@ class _DetailPanel extends StatelessWidget {
   final VoidCallback? onRetryCloud;
   final VoidCallback onPreview;
   final VoidCallback? onMove;
+  final VoidCallback? onEdit;
   final VoidCallback onOpen;
   final VoidCallback? onOpenOneDrive;
   final VoidCallback onRemove;
@@ -819,7 +838,10 @@ class _DetailPanel extends StatelessWidget {
           // rest (open in cloud, reminder, OCR privacy, remove) under More.
           LayoutBuilder(builder: (context, c) {
             final narrow = c.maxWidth < 420;
+            final rowAction = onEdit != null;
             final more = <PopupMenuEntry<String>>[
+              if (rowAction && onMove != null)
+                _menuItem(context, 'move', Icons.drive_file_move_outline, 'Move to category…'),
               if (doc.googleDriveVerified && doc.driveLink != null)
                 _menuItem(context, 'drive', Icons.open_in_new_rounded, 'Open in Drive'),
               if (doc.oneDriveVerified && doc.oneDriveLink != null && onOpenOneDrive != null)
@@ -840,6 +862,8 @@ class _DetailPanel extends StatelessWidget {
             ];
             void pick(String v) {
               switch (v) {
+                case 'move':
+                  onMove?.call();
                 case 'drive':
                   onOpen();
                 case 'onedrive':
@@ -858,10 +882,14 @@ class _DetailPanel extends StatelessWidget {
             return ButtonRow(
               stretchBelow: 10000,
               spacing: slim ? 6 : 8,
-              flex: [5, if (onMove != null) slim ? 0 : 4, narrow ? 0 : 4, if (more.isNotEmpty) 0],
+              flex: [5, if (rowAction || onMove != null) slim ? 0 : 4, narrow ? 0 : 4, if (more.isNotEmpty) 0],
               children: [
                 PrimaryButton(label: 'Preview', icon: Icons.visibility_outlined, dense: true, onPressed: onPreview),
-                if (onMove != null)
+                if (rowAction)
+                  slim
+                      ? SquareIconButton(icon: Icons.edit_outlined, tooltip: 'Edit details', onPressed: onEdit)
+                      : SecondaryButton(key: const ValueKey('vault-edit'), label: 'Edit', icon: Icons.edit_outlined, dense: true, onPressed: onEdit)
+                else if (onMove != null)
                   slim
                       ? SquareIconButton(icon: Icons.drive_file_move_outline, tooltip: 'Move', onPressed: onMove)
                       : SecondaryButton(label: 'Move', icon: Icons.drive_file_move_outline, dense: true, onPressed: onMove),
@@ -1150,20 +1178,33 @@ class _SelectionBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    // Same shape as the Review queue's bar: a title row with the small text
+    // actions, then one row of buttons.
+    final small = TextButton.styleFrom(minimumSize: const Size(44, 36), padding: const EdgeInsets.symmetric(horizontal: 8));
     return Panel(
       highlight: true,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
+      padding: const EdgeInsets.fromLTRB(14, 8, 10, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(Icons.check_circle_rounded, color: p.accent, size: 20),
-          Text('$countটা file বাছা হয়েছে', style: const TextStyle(fontWeight: FontWeight.w600)),
-          TextButton(onPressed: onAll, child: const Text('এই page-এর সব')),
-          TextButton(onPressed: onClear, child: const Text('Clear')),
-          PrimaryButton(label: 'Move to…', icon: Icons.drive_file_move_outline, onPressed: onMove),
-          SecondaryButton(label: 'Trash-এ সরান', icon: Icons.delete_outline_rounded, color: p.red, onPressed: onRemove),
+          Row(children: [
+            Icon(Icons.check_circle_rounded, color: p.accent, size: 20),
+            const SizedBox(width: 8),
+            Expanded(child: Text('$countটা file বাছা হয়েছে', style: const TextStyle(fontWeight: FontWeight.w600))),
+            TextButton(onPressed: onAll, style: small, child: const Text('এই page-এর সব')),
+            TextButton(onPressed: onClear, style: small, child: const Text('Clear')),
+          ]),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: ButtonRow(
+              flex: const [1, 1],
+              children: [
+                PrimaryButton(label: 'Move to…', icon: Icons.drive_file_move_outline, dense: true, onPressed: onMove),
+                SecondaryButton(label: 'Trash-এ সরান', icon: Icons.delete_outline_rounded, color: p.red, dense: true, onPressed: onRemove),
+              ],
+            ),
+          ),
         ],
       ),
     );

@@ -229,10 +229,16 @@ class VaultDocument {
     this.searchText = '',
     this.expiryDate,
     this.cloudProblem,
+    this.categoryCode = '',
+    this.year,
   });
 
   /// Why the last cloud copy failed, in plain words, or null.
   final String? cloudProblem;
+
+  /// Category code and filing year, for editing a filed document.
+  final String categoryCode;
+  final String? year;
   final String id;
   final String folderKey;
   final String mime;

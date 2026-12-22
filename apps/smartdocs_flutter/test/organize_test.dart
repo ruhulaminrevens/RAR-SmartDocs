@@ -72,6 +72,28 @@ void main() {
     expect(repo.waitingCount, 1);
   });
 
+  test('a filed document can still be corrected: year, category and expiry', () async {
+    await repo.addPicked([file('scan return.pdf', 'a')]);
+    final id = repo.reviewQueue().single.id;
+    await repo.approve(id, categoryCode: 'tax', year: '2020');
+    var doc = repo.documents().single;
+    expect(doc.folderKey, 'tax/2020');
+    expect(doc.year, '2020');
+    expect(doc.categoryCode, 'tax');
+
+    final note = await repo.editFiled(id, categoryCode: 'tax', year: '2021', expiry: DateTime(2027, 6, 30));
+    expect(note, contains('ঠিক করা হয়েছে'));
+    doc = repo.documents().single;
+    expect(doc.folderKey, 'tax/2021');
+    expect(doc.year, '2021');
+    expect(doc.expiryDate, DateTime(2027, 6, 30));
+    expect(doc.history.map((h) => h.title), contains('Year corrected'));
+    expect(repo.folders().any((f) => f.key == 'tax/2020'), isFalse);
+
+    expect(await repo.editFiled(id, categoryCode: 'tax', year: '21'), 'Use a four-digit year.');
+    expect(await repo.editFiled(id, categoryCode: 'tax', year: '2021', expiry: DateTime(2027, 6, 30)), 'কিছু বদলায়নি।');
+  });
+
   test('a new category of my own is kept per vault and learns from its name', () async {
     final made = repo.createCategory('Example Branch Office');
     expect(made.error, isNull);
