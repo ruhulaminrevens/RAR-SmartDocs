@@ -10,6 +10,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show Listenable;
 
 import '../cloud/storage_providers.dart';
 import '../domain/calendar.dart';
@@ -309,6 +310,9 @@ class LiveRepository extends DocumentRepository {
     _team?.removeListener(_teamListener);
     _driveTimer?.cancel();
     _cloudPump?.cancel();
+    final link = _driveLink;
+    final Object? linked = link;
+    if (linked is Listenable) linked.removeListener(_driveLinkChanged);
     super.dispose();
   }
 
@@ -437,9 +441,23 @@ class LiveRepository extends DocumentRepository {
 
   DriveLink? get driveLink => _driveLink;
   set driveLink(DriveLink? value) {
+    final old = _driveLink;
+    final Object? before = old;
+    if (before is Listenable) before.removeListener(_driveLinkChanged);
     _driveLink = value;
+    // Sign-in comes back a moment after the app starts: ask again then, or
+    // a lasting link would look missing until someone presses a button.
+    final Object? now = value;
+    if (now is Listenable) now.addListener(_driveLinkChanged);
     // Even with a saved browser token, ask: a server link renews by itself.
     unawaited(_refreshDrive());
+  }
+
+  bool _couldLink = false;
+  void _driveLinkChanged() {
+    final can = driveCanStayLinked;
+    if (can && !_couldLink && !driveLinked) unawaited(_refreshDrive());
+    _couldLink = can;
   }
 
   /// True when Drive can stay connected for days (signed in to SmartDocs).
@@ -454,7 +472,10 @@ class LiveRepository extends DocumentRepository {
       final scope = _prefix;
       try {
         final grant = await link.driveToken();
-        if (grant == null || scope != _prefix) return false;
+        if (grant == null) return false;
+        // The link belongs to the person, not to one vault: a vault switched
+        // meanwhile gets the same fresh access.
+        if (scope != _prefix && _disposed) return false;
         _useDriveGrant(grant);
         return true;
       } on DriveLinkError catch (e) {

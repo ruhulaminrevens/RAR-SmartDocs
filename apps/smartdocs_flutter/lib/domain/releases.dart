@@ -15,9 +15,16 @@ class ReleaseNote {
   final List<String> highlights;
 }
 
-const currentAppVersion = '0.4.10';
+const currentAppVersion = '0.4.11';
 
 const releaseNotes = <ReleaseNote>[
+  ReleaseNote(
+    version: '0.4.11',
+    date: '2026-12-22',
+    highlights: [
+      'Google Drive no longer drops overnight or asks for "Stay linked" again: the lasting link is fetched again once sign-in comes back after the app opens, and it carries over when you switch vaults.',
+    ],
+  ),
   ReleaseNote(
     version: '0.4.10',
     date: '2026-12-22',

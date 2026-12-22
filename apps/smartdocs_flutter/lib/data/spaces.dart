@@ -77,7 +77,9 @@ extension VaultDirectory on LiveRepository {
 
   void _activate(String id) {
     _space = id;
-    _token = null;
+    // A server-linked Drive is the person's, so it carries over to the new
+    // vault; only an hour-long browser token belongs to one vault.
+    if (!driveLinked) _token = null;
     _docs.clear();
     _decidedThisSession.clear();
     _duplicates = _duplicateBytes = 0;

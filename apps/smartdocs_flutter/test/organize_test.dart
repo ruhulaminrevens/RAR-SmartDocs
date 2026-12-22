@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartdocs/data/drive_link.dart';
 import 'package:smartdocs/data/local_vault.dart';
@@ -40,6 +41,14 @@ class FakeDriveLink implements DriveLink {
 
   @override
   Future<void> unlinkDrive() async => linked = false;
+}
+
+/// A link whose sign-in comes back a moment after the app starts.
+class LateSignInLink extends FakeDriveLink with ChangeNotifier {
+  void signIn() {
+    signedIn = true;
+    notifyListeners();
+  }
 }
 
 void main() {
@@ -289,6 +298,31 @@ void main() {
     expect(later.documents().single.googleDriveVerified, isTrue);
     expect(labelForStatus(DocStatus.uploading), 'Upload pending');
     expect(labelForStatus(DocStatus.sending), 'Uploading…');
+  });
+
+  test('a linked Drive stays linked across vault switches and a late sign-in', () async {
+    bridge.driveClientId = 'test';
+    final link = LateSignInLink();
+    repo.driveLink = link;
+    await repo.connectCloud();
+    expect(repo.driveLinked, isTrue);
+
+    // Next morning: the app opens signed out for a moment, then sign-in returns.
+    link.signedIn = false;
+    final morning = LiveRepository(bridge, clock: () => now.add(const Duration(hours: 14)))..driveLink = link;
+    await Future<void>.delayed(Duration.zero);
+    expect(morning.driveLinked, isFalse);
+    link.signIn();
+    await Future<void>.delayed(Duration.zero);
+    expect(morning.driveLinked, isTrue);
+    expect(morning.storage().connected, isTrue);
+
+    // Switching to another vault keeps the same lasting Drive.
+    final other = morning.ensureSpace('Second Co', 'company');
+    morning.switchSpace(other.id);
+    await Future<void>.delayed(Duration.zero);
+    expect(morning.driveLinked, isTrue);
+    expect(morning.storage().connected, isTrue);
   });
 
   test('cloud errors read as plain sentences', () {
