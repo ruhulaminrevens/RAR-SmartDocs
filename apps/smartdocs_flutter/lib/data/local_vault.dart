@@ -256,6 +256,7 @@ class LiveRepository extends DocumentRepository {
     // themselves when the app is back on screen (the web bridge also says so
     // once, a few seconds after start).
     _shownSub = bridge.pageShown.listen((_) => unawaited(_resumeCloudCopies()));
+
     _drops = bridge.drops.listen((files) async {
       if (!allowDrops) {
         notice.value = 'Demo mode · Switch to My vault before dropping files.';
@@ -292,6 +293,7 @@ class LiveRepository extends DocumentRepository {
   bool _disposed = false;
   StreamSubscription<void>? _shownSub;
   DateTime? _lastResume;
+  Timer? _cloudPump;
 
   /// A Drive connect or sync the user started is running; a resume waits.
   int _cloudFlows = 0;
@@ -306,6 +308,7 @@ class LiveRepository extends DocumentRepository {
     _pullTimer?.cancel();
     _team?.removeListener(_teamListener);
     _driveTimer?.cancel();
+    _cloudPump?.cancel();
     super.dispose();
   }
 
@@ -384,6 +387,7 @@ class LiveRepository extends DocumentRepository {
     _restoreDrive();
     _restoreClouds();
     unawaited(_refreshDrive());
+    _kickCloud();
   }
 
   // Google gives a Drive token for about an hour. It is kept with the vault
@@ -474,7 +478,31 @@ class LiveRepository extends DocumentRepository {
     _driveTimer?.cancel();
     _driveTimer = Timer(life, () => unawaited(_refreshDrive()));
     notifyListeners();
+    // Fresh access: anything still waiting for Drive goes now.
+    _kickCloud();
   }
+
+  /// Sends files that still wait for Drive as soon as nothing else runs.
+  void _kickCloud() {
+    if (_disposed) return;
+    scheduleMicrotask(() => unawaited(_resumeCloudCopies(force: true).whenComplete(_armPump)));
+  }
+
+  /// A file that missed its moment (no access yet, app busy) is tried again
+  /// within a minute instead of waiting for a tap on Sync. Armed only while
+  /// something still waits for Drive.
+  void _armPump() {
+    if (_disposed || _cloudPump != null || !autoSync || !_shouldSync(CloudProvider.googleDrive)) return;
+    if (_token == null && !driveCanStayLinked) return;
+    if (!_filed.any((d) => d.local && !d.cloudVerified && d.cloudId == null && _retryable(d.cloudError))) return;
+    _cloudPump = Timer(const Duration(seconds: 45), () {
+      _cloudPump = null;
+      unawaited(_resumeCloudCopies(force: true).whenComplete(_armPump));
+    });
+  }
+
+  /// The file whose Drive copy is being sent right now.
+  String? _sendingId;
 
   static bool _retryable(String? error) {
     if (error == null) return true;
@@ -493,12 +521,12 @@ class LiveRepository extends DocumentRepository {
   /// on by themselves when the app is back, without a tap. Files that never
   /// reached Drive only: a copy that is there but did not match is left for
   /// the Drive button, so no second copy is made behind the user's back.
-  Future<void> _resumeCloudCopies() async {
+  Future<void> _resumeCloudCopies({bool force = false}) async {
     if (!_ownsPage || _disposed || _busy != null || _cloudFlows > 0) return;
     if (!allowDrops || !canEditVault || !autoSync) return;
     if (!_shouldSync(CloudProvider.googleDrive)) return;
     final now = _clock();
-    if (_lastResume != null && now.difference(_lastResume!) < const Duration(minutes: 1)) return;
+    if (!force && _lastResume != null && now.difference(_lastResume!) < const Duration(minutes: 1)) return;
     bool waiting(LocalDoc d) => d.local && !d.cloudVerified && d.cloudId == null && _retryable(d.cloudError);
     if (!_filed.any(waiting)) return;
     final scope = _prefix;
@@ -979,6 +1007,7 @@ class LiveRepository extends DocumentRepository {
       return DocStatus.failed;
     }
     if (_anyCloudVerified(d)) return DocStatus.verified;
+    if (d.id == _sendingId) return DocStatus.sending;
     return (_token != null || _oneDriveToken != null || _webDavSession != null || _dropboxToken != null)
         ? DocStatus.uploading
         : DocStatus.filed;
@@ -1539,6 +1568,7 @@ class LiveRepository extends DocumentRepository {
     notifyListeners();
     if (autoSync) {
       final failure = await _uploadToConnectedClouds(d);
+      _kickCloud();
       if (failure != null) return failure;
     }
     return null;
@@ -1979,6 +2009,17 @@ class LiveRepository extends DocumentRepository {
   }
 
   Future<bool> _upload(LocalDoc d, {bool notify = true, bool retry = true}) async {
+    _sendingId = d.id;
+    notifyListeners();
+    try {
+      return await _uploadNow(d, notify: notify, retry: retry);
+    } finally {
+      if (_sendingId == d.id) _sendingId = null;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> _uploadNow(LocalDoc d, {bool notify = true, bool retry = true}) async {
     final bytes = await bridge.loadOriginal(_blob(d.id));
     if (bytes == null) {
       d.cloudError = 'original not on this device';
@@ -2008,7 +2049,7 @@ class LiveRepository extends DocumentRepository {
       if ('$e'.contains('401') && retry) {
         // The access ended mid-way: get a fresh one and try this file once more.
         _token = null;
-        if (await _refreshDrive()) return _upload(d, notify: notify, retry: false);
+        if (await _refreshDrive()) return _uploadNow(d, notify: notify, retry: false);
       }
       d.cloudError = '$e';
       d.log('Drive-এ যায়নি', cloudProblemText('$e'), _clock());

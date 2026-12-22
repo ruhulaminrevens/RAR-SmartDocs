@@ -15,9 +15,18 @@ class ReleaseNote {
   final List<String> highlights;
 }
 
-const currentAppVersion = '0.4.9';
+const currentAppVersion = '0.4.10';
 
 const releaseNotes = <ReleaseNote>[
+  ReleaseNote(
+    version: '0.4.10',
+    date: '2026-12-22',
+    highlights: [
+      'Files go to Google Drive right after you approve or edit them: lapsed access is renewed first, and anything that missed its turn is tried again within a minute instead of waiting for Sync.',
+      'Clear Drive status: "Uploading…" while a file is going up, "Upload pending" while it waits in line, "Verified" once Drive has a matching copy.',
+      'Mouse-wheel scrolling on Sources & storage, Team and Settings no longer springs back: the wheel was being smoothed twice.',
+    ],
+  ),
   ReleaseNote(
     version: '0.4.9',
     date: '2026-12-22',

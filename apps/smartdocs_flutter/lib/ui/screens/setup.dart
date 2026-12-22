@@ -32,6 +32,7 @@ class SetupScreen extends StatefulWidget {
 }
 
 class _SetupScreenState extends State<SetupScreen> {
+  Future<StorageQuota?>? _quota;
   late final _display = TextEditingController(text:(widget.repository as LiveRepository).displayName);
   late final _phone = TextEditingController(text:(widget.repository as LiveRepository).phone);
 
@@ -730,7 +731,9 @@ class _SetupScreenState extends State<SetupScreen> {
               children: [
                 if (repo is LiveRepository)
                   FutureBuilder<StorageQuota?>(
-                    future: repo.localStorageQuota(),
+                    // Asked once per visit: a new question on every rebuild
+                    // made the line vanish and return, shifting the page.
+                    future: _quota ??= repo.localStorageQuota(),
                     builder: (ctx, snap) {
                       final q = snap.data;
                       if (q == null || q.quotaBytes <= 0) return const SizedBox.shrink();

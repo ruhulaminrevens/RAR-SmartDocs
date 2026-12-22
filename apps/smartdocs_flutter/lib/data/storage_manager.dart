@@ -423,6 +423,9 @@ extension MultiCloudStorage on LiveRepository {
   }
 
   Future<String?> _uploadToConnectedClouds(LocalDoc d) async {
+    // Drive access may have lapsed a moment ago: renew it first, so the file
+    // goes now instead of waiting for a tap on Sync.
+    if (_token == null && _shouldSync(CloudProvider.googleDrive)) await _refreshDrive();
     final wantDrive = _token != null && _shouldSync(CloudProvider.googleDrive);
     final wantOne = _oneDriveToken != null && _shouldSync(CloudProvider.oneDrive);
     final wantDav = _webDavSession != null && _shouldSync(CloudProvider.webDav);

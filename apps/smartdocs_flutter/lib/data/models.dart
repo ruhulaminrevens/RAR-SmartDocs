@@ -4,7 +4,8 @@ library;
 
 import 'dart:typed_data';
 
-enum DocStatus { verified, filed, review, uploading, failed }
+/// uploading: waiting in line for the cloud; sending: going up right now.
+enum DocStatus { verified, filed, review, uploading, sending, failed }
 
 enum IntakeSource { whatsapp, pc, phoneCamera, upload }
 

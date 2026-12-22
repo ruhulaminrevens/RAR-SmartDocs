@@ -80,7 +80,8 @@ Tone toneForStatus(DocStatus status) => switch (status) {
       DocStatus.verified => Tone.ok,
       DocStatus.filed => Tone.accent,
       DocStatus.review => Tone.review,
-      DocStatus.uploading => Tone.info,
+      DocStatus.uploading => Tone.review,
+      DocStatus.sending => Tone.info,
       DocStatus.failed => Tone.error,
     };
 
@@ -88,7 +89,8 @@ String labelForStatus(DocStatus status) => switch (status) {
       DocStatus.verified => 'Verified',
       DocStatus.filed => 'Filed',
       DocStatus.review => 'Review',
-      DocStatus.uploading => 'Waiting for Drive',
+      DocStatus.uploading => 'Upload pending',
+      DocStatus.sending => 'Uploading…',
       DocStatus.failed => 'Drive failed',
     };
 

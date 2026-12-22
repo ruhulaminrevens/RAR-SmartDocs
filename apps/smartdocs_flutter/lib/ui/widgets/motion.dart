@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -60,7 +61,9 @@ class _SmoothWheelState extends State<SmoothWheel> {
 
   @override
   Widget build(BuildContext context) =>
-      Listener(onPointerSignal: _onSignal, behavior: HitTestBehavior.translucent, child: widget.child);
+      // On the web the page script already eases every wheel notch; easing it
+      // here as well made long pages overshoot and spring back.
+      kIsWeb ? widget.child : Listener(onPointerSignal: _onSignal, behavior: HitTestBehavior.translucent, child: widget.child);
 }
 
 /// Fades and lifts its child into place once, after [delay].

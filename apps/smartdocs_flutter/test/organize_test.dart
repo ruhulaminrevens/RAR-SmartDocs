@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartdocs/data/drive_link.dart';
 import 'package:smartdocs/data/local_vault.dart';
+import 'package:smartdocs/data/models.dart';
+import 'package:smartdocs/ui/widgets/common.dart' show labelForStatus;
 import 'package:smartdocs/platform/bridge.dart';
 import 'package:smartdocs/platform/bridge_memory.dart';
 
@@ -273,6 +275,20 @@ void main() {
     await repo.removeFromVault(id);
     await repo.deleteForever(id);
     expect(bridge.driveTrashed, isEmpty);
+  });
+
+  test('a file approved while Drive access has lapsed is still sent at once', () async {
+    bridge.driveClientId = 'test';
+    final link = FakeDriveLink();
+    repo.driveLink = link;
+    await repo.connectCloud();
+    // Hours later the saved access has run out; the app was just opened.
+    final later = LiveRepository(bridge, clock: () => now.add(const Duration(hours: 5)))..driveLink = link;
+    await later.addPicked([file('PLOT 8 DEED.pdf', 'a')]);
+    await later.approve(later.reviewQueue().single.id, categoryCode: 'deed');
+    expect(later.documents().single.googleDriveVerified, isTrue);
+    expect(labelForStatus(DocStatus.uploading), 'Upload pending');
+    expect(labelForStatus(DocStatus.sending), 'Uploading…');
   });
 
   test('cloud errors read as plain sentences', () {
