@@ -15,9 +15,16 @@ class ReleaseNote {
   final List<String> highlights;
 }
 
-const currentAppVersion = '0.4.8';
+const currentAppVersion = '0.4.9';
 
 const releaseNotes = <ReleaseNote>[
+  ReleaseNote(
+    version: '0.4.9',
+    date: '2026-12-22',
+    highlights: [
+      'On a phone the "Update ready" bar is one slim line (icon, version, Update, close) instead of a tall box over the page.',
+    ],
+  ),
   ReleaseNote(
     version: '0.4.8',
     date: '2026-12-22',

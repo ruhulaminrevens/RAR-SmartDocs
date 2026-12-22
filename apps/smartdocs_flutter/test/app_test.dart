@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart' show Material, SizedBox, SnackBar, TextField, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smartdocs/ui/widgets/whats_new.dart';
 import 'package:smartdocs/app.dart';
 import 'package:smartdocs/ui/widgets/smart_folders.dart';
 import 'package:smartdocs/cloud/cloud_account.dart';
@@ -468,6 +469,21 @@ void main() {
     final box = tester.getSize(surface);
     expect(box.width, lessThanOrEqualTo(480));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('on a phone the update bar is one slim line', (tester) async {
+    tester.view.physicalSize = const Size(412 * 3, 880 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final bridge = MemoryBridge();
+    await tester.pumpWidget(SmartDocsApp(bridge: bridge));
+    await tester.pump(const Duration(milliseconds: 400));
+    bridge.emitUpdate('0.4.8');
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Update ready v0.4.8'), findsOneWidget);
+    expect(find.textContaining('Clear cache'), findsNothing);
+    expect(tester.getSize(find.byType(UpdateAvailableBanner)).height, lessThan(56));
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('live update shows compact Update & reload popup and reload opens What\'s new once', (tester) async {

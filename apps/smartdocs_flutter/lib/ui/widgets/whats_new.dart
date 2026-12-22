@@ -223,6 +223,8 @@ class UpdateAvailableBanner extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final tag = version.isEmpty ? '' : (version.startsWith('v') ? ' $version' : ' v$version');
+    // On a phone it is one slim line, so it does not cover the page.
+    final phone = MediaQuery.sizeOf(context).width < 600;
     return Semantics(
       liveRegion: true,
       child: ConstrainedBox(
@@ -230,7 +232,7 @@ class UpdateAvailableBanner extends StatelessWidget {
         child: Material(
           color: Colors.transparent,
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            padding: EdgeInsets.symmetric(horizontal: phone ? 10 : 14, vertical: phone ? 4 : 10),
             decoration: BoxDecoration(
               color: p.panel,
               borderRadius: BorderRadius.circular(14),
@@ -246,35 +248,40 @@ class UpdateAvailableBanner extends StatelessWidget {
             child: Row(
               children: [
                 Container(
-                  width: 34,
-                  height: 34,
+                  width: phone ? 26 : 34,
+                  height: phone ? 26 : 34,
                   decoration: BoxDecoration(
                     gradient: const LinearGradient(colors: [Color(0xFF6D35FF), Color(0xFF2FC4F0)]),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(Icons.system_update_alt_rounded, color: Colors.white, size: 18),
+                  child: Icon(Icons.system_update_alt_rounded, color: Colors.white, size: phone ? 15 : 18),
                 ),
-                const SizedBox(width: 12),
+                SizedBox(width: phone ? 10 : 12),
                 Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('New update ready$tag', style: t.labelLarge?.copyWith(fontWeight: FontWeight.w700)),
-                      Text(
-                        'Clear cache & reload (files stay safe).',
-                        style: t.bodySmall?.copyWith(fontSize: 12, color: p.muted),
-                      ),
-                    ],
-                  ),
+                  child: phone
+                      ? Text('Update ready$tag',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.labelLarge?.copyWith(fontWeight: FontWeight.w700))
+                      : Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('New update ready$tag', style: t.labelLarge?.copyWith(fontWeight: FontWeight.w700)),
+                            Text(
+                              'Clear cache & reload (files stay safe).',
+                              style: t.bodySmall?.copyWith(fontSize: 12, color: p.muted),
+                            ),
+                          ],
+                        ),
                 ),
                 const SizedBox(width: 8),
                 FilledButton(
                   onPressed: onReload,
                   style: FilledButton.styleFrom(
                     visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    minimumSize: const Size(0, 36),
+                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: phone ? 4 : 8),
+                    minimumSize: Size(0, phone ? 32 : 36),
                   ),
                   child: const Text('Update'),
                 ),
