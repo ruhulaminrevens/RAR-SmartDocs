@@ -2059,8 +2059,31 @@
   const client_id = '823f6126-28bb-4a67-b4e4-f4d4efe7ebd5';
   const authority = 'https://login.microsoftonline.com/common/oauth2/v2.0/';
   const graph = 'https://graph.microsoft.com/v1.0';
-  const scope = 'https://graph.microsoft.com/Files.ReadWrite.AppFolder';
+  const scope = 'https://graph.microsoft.com/Files.ReadWrite.AppFolder offline_access';
   const limit = 128 * 1024 * 1024;
+  // A browser app's Microsoft refresh token lasts at most a day; keeping it
+  // lets uploads go on after the one-hour access token ends, without a pop-up.
+  const rtKey = 'smartdocs.onedrive.rt.v1';
+  const keepRefresh = rt => { try { if (rt) localStorage.setItem(rtKey, rt); } catch (_) {} };
+  const forgetRefresh = () => { try { localStorage.removeItem(rtKey); } catch (_) {} };
+  // QuickXorHash: the checksum OneDrive reports for every file (SHA-256 is
+  // no longer given), so the copy can be checked without downloading it.
+  function quickXorHash(bytes) {
+    const W = 160, state = new Uint8Array(20), n = bytes.length, lanes = new Uint8Array(W);
+    for (let j = 0; j < n; j++) lanes[j % W] ^= bytes[j];
+    for (let i = 0; i < Math.min(n, W); i++) {
+      const b = lanes[i];
+      if (!b) continue;
+      const off = (11 * i) % W;
+      for (let k = 0; k < 8; k++) if ((b >> k) & 1) { const p = (off + k) % W; state[p >> 3] ^= 1 << (p & 7); }
+    }
+    let len = n;
+    for (let i = 0; i < 8; i++) { state[12 + i] ^= len % 256; len = Math.floor(len / 256); }
+    let out = '';
+    for (const c of state) out += String.fromCharCode(c);
+    return btoa(out);
+  }
+  window.smartdocsQuickXorHash = quickXorHash;
   const encode = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/, '');
   const random = () => encode(crypto.getRandomValues(new Uint8Array(32)));
   const digest = async bytes => encode(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
@@ -2098,7 +2121,11 @@
       if (!path.startsWith(graph+'/me/drive/')) throw Error('Invalid Graph URL');
       const res = await fetch(path,{...options,redirect:'error',cache:'no-store',
         headers:{Authorization:'Bearer '+token,...options.headers}});
-      if (!res.ok) throw Error('OneDrive '+res.status);
+      if (!res.ok) {
+        let code = '';
+        try { code = ((await res.json()).error || {}).code || ''; } catch (_) {}
+        throw Error('OneDrive '+res.status+(code ? ' '+code : ''));
+      }
       return res.json();
     };
   }
@@ -2130,20 +2157,44 @@
     const response = await fetch(authority+'token',{method:'POST',redirect:'error',
       body:new URLSearchParams({client_id,code_verifier,code,scope,redirect_uri:redirect,grant_type:'authorization_code'})});
     if (!response.ok) throw Error('Token exchange failed');
-    const token = (await response.json()).access_token;
+    const answer = await response.json();
+    const token = answer.access_token;
     if (!token) throw Error('No OneDrive token');
+    keepRefresh(answer.refresh_token);
     return token;
   }
+  async function renewToken() {
+    let rt = null;
+    try { rt = localStorage.getItem(rtKey); } catch (_) {}
+    if (!rt) return '';
+    try {
+      const response = await fetch(authority+'token',{method:'POST',redirect:'error',
+        body:new URLSearchParams({client_id,scope,refresh_token:rt,grant_type:'refresh_token'})});
+      if (!response.ok) {
+        if (response.status === 400 || response.status === 401) forgetRefresh();
+        return '';
+      }
+      const answer = await response.json();
+      keepRefresh(answer.refresh_token);
+      return answer.access_token || '';
+    } catch (_) {
+      return '';
+    }
+  }
+  window.smartdocsOneDriveRenew = () => renewToken();
+  window.smartdocsOneDriveRenewable = () => { try { return Boolean(localStorage.getItem(rtKey)); } catch (_) { return false; } };
+  window.smartdocsOneDriveForget = () => forgetRefresh();
   async function signIn() {
     return makeApi(await requestToken());
   }
   const item = id => graph+'/me/drive/items/'+encodeURIComponent(id);
   async function readBackBytes(api,file) {
-    const meta = await api(item(file.id)+'?$select=id,size,@microsoft.graph.downloadUrl');
+    const meta = await api(item(file.id));
     const url = meta['@microsoft.graph.downloadUrl'];
-    if (!url || new URL(url).protocol!=='https:' || meta.size!==file.size || meta.size>limit) throw Error();
+    if (!url || new URL(url).protocol!=='https:') throw Error('OneDrive gave no download link to check the copy');
+    if (meta.size!==file.size || meta.size>limit) throw Error('OneDrive copy size did not match');
     const response = await fetch(url,{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'});
-    if (!response.ok) throw Error();
+    if (!response.ok) throw Error('OneDrive read-back '+response.status);
     const bytes = new Uint8Array(meta.size);
     const reader = response.body.getReader();
     let offset = 0;
@@ -2202,10 +2253,14 @@
     const segments = [...JSON.parse(foldersJson), name].map(safeSegment);
     const encodedPath = segments.map(encodeURIComponent).join('/');
     const saved = await uploadToPath(api, root, encodedPath, mime, bytes, 'replace');
-    if (saved.size !== bytes.length) throw Error('Size mismatch');
-    let remoteSha = saved.file && saved.file.hashes && saved.file.hashes.sha256Hash
-      ? String(saved.file.hashes.sha256Hash).toLowerCase()
-      : '';
+    if (saved.size !== bytes.length) throw Error('OneDrive copy size did not match');
+    const hashes = (saved.file && saved.file.hashes) || {};
+    let remoteSha = hashes.sha256Hash ? String(hashes.sha256Hash).toLowerCase() : '';
+    if (!remoteSha && hashes.quickXorHash) {
+      // Same bytes on both sides: report the local SHA-256 so the app's
+      // check passes. If the two differ, read the copy back to be sure.
+      if (hashes.quickXorHash === quickXorHash(bytes)) remoteSha = await sha256Hex(bytes);
+    }
     if (!remoteSha) {
       const back = await readBackBytes(api, saved);
       remoteSha = await sha256Hex(back);

@@ -258,8 +258,28 @@ class MemoryBridge implements PlatformBridge {
   final oneDriveUploadedFolders = <String>[];
   final oneDriveUploadedNames = <String>[];
 
+  /// Token a renewal hands out; null means no refresh token is kept.
+  String? oneDriveRenewToken;
+  int oneDriveRenewals = 0;
+
+  /// The next OneDrive upload answers 401, as when the hour ran out.
+  bool expireNextOneDriveUpload = false;
+
   @override
   Future<String> oneDriveSignIn() async => 'onedrive-test-token';
+
+  @override
+  Future<String?> oneDriveRenew() async {
+    if (oneDriveRenewToken == null) return null;
+    oneDriveRenewals++;
+    return oneDriveRenewToken;
+  }
+
+  @override
+  bool get oneDriveRenewable => oneDriveRenewToken != null;
+
+  @override
+  void oneDriveForget() => oneDriveRenewToken = null;
 
   @override
   Future<CloudUpload> oneDriveUpload({
@@ -272,6 +292,10 @@ class MemoryBridge implements PlatformBridge {
     oneDriveUploads++;
     oneDriveUploadedFolders.add(folders.join('/'));
     oneDriveUploadedNames.add(name);
+    if (expireNextOneDriveUpload) {
+      expireNextOneDriveUpload = false;
+      throw StateError('OneDrive 401 InvalidAuthenticationToken');
+    }
     if (failOneDriveUploads) throw StateError('onedrive offline');
     return CloudUpload(
       fileId: 'od$oneDriveUploads',

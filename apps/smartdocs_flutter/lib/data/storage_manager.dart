@@ -88,7 +88,34 @@ extension MultiCloudStorage on LiveRepository {
     } catch (_) {}
   }
 
-  bool get oneDriveConnected => _oneDriveToken != null;
+  bool get oneDriveConnected => _oneDriveToken != null || bridge.oneDriveRenewable;
+
+  /// Makes sure a OneDrive access token is ready: renews it silently from the
+  /// kept refresh token when the hour has run out or none is in hand.
+  Future<bool> _ensureOneDrive({bool force = false}) async {
+    final fresh = _oneDriveToken != null && (_oneDriveUntil == null || _oneDriveUntil!.isAfter(_clock()));
+    if (fresh && !force) return true;
+    final scope = _prefix;
+    final renewed = await bridge.oneDriveRenew();
+    if (scope != _prefix) return false;
+    if (renewed != null) {
+      _useOneDriveToken(renewed);
+      return true;
+    }
+    if (_oneDriveToken != null && (force || !fresh)) {
+      _oneDriveToken = null;
+      _oneDriveUntil = null;
+      _forgetCloud('onedrive');
+      _changed();
+    }
+    return false;
+  }
+
+  void _useOneDriveToken(String token) {
+    _oneDriveToken = token;
+    _oneDriveUntil = _clock().add(const Duration(minutes: 55));
+    _keepCloud('onedrive', {'token': token, 'until': _oneDriveUntil!.toIso8601String()});
+  }
   bool get googleDriveConnected => _token != null;
   bool get webDavConnected => _webDavSession != null;
   bool get dropboxConnected => _dropboxToken != null;
@@ -133,8 +160,7 @@ extension MultiCloudStorage on LiveRepository {
       final scope = _prefix;
       final token = await bridge.oneDriveSignIn();
       if (scope != _prefix || !allowDrops) return 'Workspace changed. Please reconnect.';
-      _oneDriveToken = token;
-      _keepCloud('onedrive', {'token': token, 'until': _clock().add(const Duration(minutes: 55)).toIso8601String()});
+      _useOneDriveToken(token);
     } catch (e) {
       return 'OneDrive sign-in হয়নি ($e)।';
     }
@@ -145,17 +171,20 @@ extension MultiCloudStorage on LiveRepository {
   Future<String?> disconnectOneDrive() async {
     if (_busy != null) return 'Wait for the current operation to finish.';
     _oneDriveToken = null;
+    _oneDriveUntil = null;
     _forgetCloud('onedrive');
+    bridge.oneDriveForget();
     _changed();
     return 'OneDrive sync stopped. Existing OneDrive copies and permissions are unchanged.';
   }
 
   Future<String?> syncToOneDrive() async {
     if (_busy != null) return 'An operation is already in progress.';
-    if (_oneDriveToken == null) return connectOneDrive();
+    if (!await _ensureOneDrive()) return connectOneDrive();
     final pending = _filed.where((d) => !d.oneDriveVerified && d.local).toList();
     if (pending.isEmpty) return 'সব file OneDrive-এ আছে, যাচাইও হয়েছে।';
     var ok = 0, failed = 0;
+    String? reason;
     try {
       for (var i = 0; i < pending.length; i++) {
         _setBusy('OneDrive-এ রাখছি ${i + 1} of ${pending.length}: ${pending[i].newName}');
@@ -167,6 +196,8 @@ extension MultiCloudStorage on LiveRepository {
           ok++;
         } else {
           failed++;
+          final e = pending[i].oneDriveError;
+          if (reason == null && e != null) reason = oneDriveProblemText(e);
         }
       }
     } finally {
@@ -174,7 +205,7 @@ extension MultiCloudStorage on LiveRepository {
     }
     return failed == 0
         ? '$okটা file OneDrive-এ folder অনুযায়ী রাখা ও SHA-256 যাচাই হয়েছে।'
-        : '$okটা OneDrive-এ গেছে, $failedটা যায়নি। পরে আবার চেষ্টা করুন।';
+        : '$okটা OneDrive-এ গেছে, $failedটা যায়নি। ${reason ?? 'পরে আবার চেষ্টা করুন।'}';
   }
 
   Future<bool> _uploadOneDrive(LocalDoc d, {bool notify = true}) async {
@@ -185,13 +216,22 @@ extension MultiCloudStorage on LiveRepository {
       return false;
     }
     try {
-      final r = await bridge.oneDriveUpload(
-        token: _oneDriveToken!,
-        folders: _oneDriveFolders(d),
-        name: d.newName,
-        mime: d.mime,
-        bytes: bytes,
-      );
+      if (!await _ensureOneDrive()) throw StateError('OneDrive 401 sign-in ended');
+      Future<CloudUpload> send() => bridge.oneDriveUpload(
+            token: _oneDriveToken!,
+            folders: _oneDriveFolders(d),
+            name: d.newName,
+            mime: d.mime,
+            bytes: bytes,
+          );
+      CloudUpload r;
+      try {
+        r = await send();
+      } catch (e) {
+        // The hour ran out mid-way: renew once and send again.
+        if (!'$e'.contains('401') || !await _ensureOneDrive(force: true)) rethrow;
+        r = await send();
+      }
       d.oneDriveId = r.fileId;
       d.oneDriveLink = r.link;
       d.oneDriveVerified = r.sha256.toLowerCase() == d.id;
@@ -203,8 +243,11 @@ extension MultiCloudStorage on LiveRepository {
       );
     } catch (e) {
       d.oneDriveError = '$e';
+      d.oneDriveVerified = false;
+      d.log('OneDrive-এ যায়নি', oneDriveProblemText('$e'), _clock());
       if ('$e'.contains('401')) {
         _oneDriveToken = null;
+        _oneDriveUntil = null;
         _forgetCloud('onedrive');
       }
     }
@@ -417,7 +460,7 @@ extension MultiCloudStorage on LiveRepository {
 
   Future<void> _autoSyncConnectedClouds() async {
     if (_token != null && _shouldSync(CloudProvider.googleDrive)) await syncToCloud();
-    if (_oneDriveToken != null && _shouldSync(CloudProvider.oneDrive)) await syncToOneDrive();
+    if (oneDriveConnected && _shouldSync(CloudProvider.oneDrive)) await syncToOneDrive();
     if (_webDavSession != null && _shouldSync(CloudProvider.webDav)) await syncToWebDav();
     if (_dropboxToken != null && _shouldSync(CloudProvider.dropbox)) await syncToDropbox();
   }
@@ -427,6 +470,7 @@ extension MultiCloudStorage on LiveRepository {
     // goes now instead of waiting for a tap on Sync.
     if (_token == null && _shouldSync(CloudProvider.googleDrive)) await _refreshDrive();
     final wantDrive = _token != null && _shouldSync(CloudProvider.googleDrive);
+    if (oneDriveConnected && _shouldSync(CloudProvider.oneDrive)) await _ensureOneDrive();
     final wantOne = _oneDriveToken != null && _shouldSync(CloudProvider.oneDrive);
     final wantDav = _webDavSession != null && _shouldSync(CloudProvider.webDav);
     final wantDbx = _dropboxToken != null && _shouldSync(CloudProvider.dropbox);
@@ -451,7 +495,7 @@ extension MultiCloudStorage on LiveRepository {
   Future<String?> syncAllClouds() async {
     if (_busy != null) return 'An operation is already in progress.';
     final wantGoogle = _token != null && _shouldSync(CloudProvider.googleDrive);
-    final wantOneDrive = _oneDriveToken != null && _shouldSync(CloudProvider.oneDrive);
+    final wantOneDrive = oneDriveConnected && _shouldSync(CloudProvider.oneDrive);
     final wantWebDav = _webDavSession != null && _shouldSync(CloudProvider.webDav);
     final wantDropbox = _dropboxToken != null && _shouldSync(CloudProvider.dropbox);
     if (!wantGoogle && !wantOneDrive && !wantWebDav && !wantDropbox) {
@@ -512,7 +556,10 @@ extension MultiCloudStorage on LiveRepository {
 
   void _restoreClouds() {
     final od = _readCloud('onedrive');
-    if (_oneDriveToken == null && od?['token'] is String) _oneDriveToken = od!['token'] as String;
+    if (_oneDriveToken == null && od?['token'] is String) {
+      _oneDriveToken = od!['token'] as String;
+      _oneDriveUntil = DateTime.tryParse((od['until'] as String?) ?? '');
+    }
     final db = _readCloud('dropbox');
     if (_dropboxToken == null && db?['token'] is String) {
       _dropboxToken = db!['token'] as String;

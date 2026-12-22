@@ -226,6 +226,30 @@ String cloudProblemText(String raw) {
   return 'Drive-এ পাঠানো যায়নি: $short';
 }
 
+/// Turns a OneDrive upload error into one plain sentence for the owner.
+String oneDriveProblemText(String raw) {
+  final e = raw.toLowerCase();
+  if (e.contains('original not on this device')) return cloudProblemText(raw);
+  if (e.contains('checksum') || e.contains('mismatch') || e.contains('did not match')) {
+    return 'OneDrive-এর copy আর আসল file মেলেনি। আবার পাঠালে ঠিক হবে।';
+  }
+  if (e.contains('401')) return 'OneDrive-এর অনুমতির সময় শেষ। Connect চেপে আবার Microsoft account বেছে নিন।';
+  if (e.contains('quota') || e.contains('507') || e.contains('insufficientstorage')) return 'OneDrive-এ জায়গা নেই।';
+  if (e.contains('403') || e.contains('accessdenied')) {
+    return 'OneDrive এই file রাখতে দেয়নি (অনুমতি বা account-এর নিয়ম)। Disconnect করে আবার Connect করুন।';
+  }
+  if (e.contains('409') || e.contains('nameal') || e.contains('invalidrequest')) {
+    return 'OneDrive এই নাম বা folder নিতে পারেনি। File-এর নাম একটু বদলে আবার চেষ্টা করুন।';
+  }
+  if (e.contains('429') || e.contains('503') || e.contains('throttl')) return 'OneDrive এখন ব্যস্ত। একটু পরে Sync now চাপুন।';
+  if (e.contains('download link') || e.contains('read-back')) return 'OneDrive-এ file গেছে, কিন্তু যাচাই করা যায়নি। Sync now চাপুন।';
+  if (e.contains('failed to fetch') || e.contains('network') || e.contains('offline') || e.contains('timeout')) {
+    return 'Internet বা OneDrive-এর সাথে যোগাযোগ কেটে গিয়েছিল। Sync now চাপুন।';
+  }
+  final short = raw.length > 140 ? '${raw.substring(0, 140)}…' : raw;
+  return 'OneDrive-এ পাঠানো যায়নি: $short';
+}
+
 String formatDay(DateTime d) => '${d.day} ${_monthNames[d.month - 1]} ${d.year}';
 
 String formatWhen(DateTime d) {
@@ -349,6 +373,7 @@ class LiveRepository extends DocumentRepository {
   String? _busy;
   String? _token;
   String? _oneDriveToken;
+  DateTime? _oneDriveUntil;
   WebDavSession? _webDavSession;
   String? _dropboxToken;
   String? _dropboxAccount;
@@ -1094,6 +1119,7 @@ class LiveRepository extends DocumentRepository {
   }
 
   String? _cloudProblem(LocalDoc d) {
+    if (d.cloudError == null && d.oneDriveError != null) return oneDriveProblemText(d.oneDriveError!);
     final raw = d.cloudError ?? d.oneDriveError ?? d.webDavError ?? d.dropboxError;
     return raw == null ? null : cloudProblemText(raw);
   }
@@ -1400,7 +1426,7 @@ class LiveRepository extends DocumentRepository {
       waitingForCloud: filed.where((d) => !d.cloudVerified).length,
       inCloud: filed.where((d) => d.cloudVerified).length,
       oneDriveConfigured: bridge.oneDriveConfigured,
-      oneDriveConnected: _oneDriveToken != null,
+      oneDriveConnected: oneDriveConnected,
       inOneDrive: filed.where((d) => d.oneDriveVerified).length,
       waitingForOneDrive: filed.where((d) => !d.oneDriveVerified).length,
       webDavConnected: _webDavSession != null,

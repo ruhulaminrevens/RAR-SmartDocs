@@ -369,6 +369,15 @@ class NativeVault implements PlatformBridge {
   Future<String> oneDriveSignIn() async => throw UnsupportedError('Offline preview');
 
   @override
+  Future<String?> oneDriveRenew() async => null;
+
+  @override
+  bool get oneDriveRenewable => false;
+
+  @override
+  void oneDriveForget() {}
+
+  @override
   Future<CloudUpload> oneDriveUpload({
     required String token,
     required List<String> folders,

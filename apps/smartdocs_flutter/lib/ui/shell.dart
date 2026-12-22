@@ -186,6 +186,7 @@ class _AppShellState extends State<AppShell> {
     widget.cloud.removeListener(_accountChanged);
     widget.live.removeListener(_accountChanged);
     widget.live.notice.removeListener(_onNotice);
+    _closeToast();
     super.dispose();
   }
 
@@ -194,18 +195,37 @@ class _AppShellState extends State<AppShell> {
     if (m != null) _toast(m);
   }
 
+  OverlayEntry? _toastEntry;
+  Timer? _toastTimer;
+
   void _toast(String message) {
     if (!mounted) return;
     final screenWidth = MediaQuery.sizeOf(context).width;
-    final wideToast = screenWidth >= 520;
     final p = Palette.of(context);
+    if (screenWidth >= 720) {
+      // Wide screens: the notice sits at the top right, out of the way of the
+      // page and its buttons.
+      _closeToast();
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      final entry = OverlayEntry(
+        builder: (_) => Positioned(
+          top: 84,
+          right: 24,
+          width: 420,
+          child: _CornerToast(key: const ValueKey('toast'), message: message, onClose: _closeToast),
+        ),
+      );
+      _toastEntry = entry;
+      Overlay.of(context).insert(entry);
+      _toastTimer = Timer(const Duration(seconds: 6), _closeToast);
+      return;
+    }
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
         content: Text(message),
         behavior: SnackBarBehavior.floating,
-        width: wideToast ? 460 : null,
-        margin: wideToast ? null : const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         showCloseIcon: true,
         closeIconColor: p.muted,
         dismissDirection: DismissDirection.horizontal,
@@ -213,6 +233,13 @@ class _AppShellState extends State<AppShell> {
         backgroundColor: p.panelRaised,
         duration: const Duration(seconds: 6),
       ));
+  }
+
+  void _closeToast() {
+    _toastTimer?.cancel();
+    _toastTimer = null;
+    _toastEntry?.remove();
+    _toastEntry = null;
   }
 
   Future<void> _run(Future<String?> Function() action) async {
@@ -947,6 +974,61 @@ class _StorageMeter extends StatelessWidget {
             style: TextStyle(color: Palette.of(context).muted, fontSize: 12),
           ),
         ],
+      ),
+    );
+  }
+}
+
+
+/// A notice in the top-right corner on wide screens; slides in, can be
+/// closed or swiped away, and goes by itself after a few seconds.
+class _CornerToast extends StatelessWidget {
+  const _CornerToast({super.key, required this.message, required this.onClose});
+
+  final String message;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      builder: (context, t, child) => Opacity(
+        opacity: t,
+        child: Transform.translate(offset: Offset(24 * (1 - t), 0), child: child),
+      ),
+      child: Dismissible(
+        key: const ValueKey('toast-swipe'),
+        direction: DismissDirection.horizontal,
+        onDismissed: (_) => onClose(),
+        child: Material(
+          color: p.panelRaised,
+          elevation: 6,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: p.lineStrong),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 4, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    message,
+                    style: TextStyle(color: p.text, fontSize: 14, fontFamilyFallback: AppFonts.fallback),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  icon: Icon(Icons.close, size: 18, color: p.muted),
+                  onPressed: onClose,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

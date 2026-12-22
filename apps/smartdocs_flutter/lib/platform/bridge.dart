@@ -235,6 +235,16 @@ abstract class PlatformBridge {
   /// Signs in to Microsoft OneDrive (least-scope AppFolder PKCE) for this session.
   Future<String> oneDriveSignIn();
 
+  /// A fresh OneDrive access token from the kept refresh token, without a
+  /// pop-up; null when there is none or Microsoft refused it.
+  Future<String?> oneDriveRenew();
+
+  /// Whether a OneDrive refresh token is kept on this device.
+  bool get oneDriveRenewable;
+
+  /// Forgets the kept OneDrive refresh token (Disconnect).
+  void oneDriveForget();
+
   /// Uploads an individual file under OneDrive AppFolder/[folders]/[name] and
   /// returns a SHA-256 verified result.
   Future<CloudUpload> oneDriveUpload({

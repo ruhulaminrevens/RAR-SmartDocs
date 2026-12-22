@@ -3,7 +3,7 @@ import 'dart:ui' show Size, Offset;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart' show Material, SizedBox, SnackBar, TextField, ValueKey;
+import 'package:flutter/material.dart' show SizedBox, TextField, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartdocs/ui/widgets/whats_new.dart';
 import 'package:smartdocs/app.dart';
@@ -463,11 +463,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(find.text('Export ZIP'));
     await tester.pump(const Duration(milliseconds: 300));
-    final snack = find.byType(SnackBar);
-    expect(snack, findsOneWidget);
-    final surface = find.descendant(of: snack, matching: find.byType(Material)).first;
-    final box = tester.getSize(surface);
+    final toast = find.byKey(const ValueKey('toast'));
+    expect(toast, findsOneWidget);
+    final box = tester.getRect(toast);
     expect(box.width, lessThanOrEqualTo(480));
+    expect(box.right, greaterThan(1440 - 48));
+    expect(box.top, lessThan(200));
     expect(tester.takeException(), isNull);
   });
 

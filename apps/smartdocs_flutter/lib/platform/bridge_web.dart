@@ -107,6 +107,15 @@ external JSPromise<JSUint8Array> _driveDownload(JSString token, JSString fileId,
 @JS('smartdocsOneDriveToken')
 external JSPromise<JSString> _oneDriveToken();
 
+@JS('smartdocsOneDriveRenew')
+external JSPromise<JSString> _oneDriveRenew();
+
+@JS('smartdocsOneDriveRenewable')
+external JSBoolean _oneDriveRenewable();
+
+@JS('smartdocsOneDriveForget')
+external void _oneDriveForget();
+
 @JS('smartdocsOneDriveUpload')
 external JSPromise<JSString> _oneDriveUpload(JSString token, JSString folders, JSString name, JSString type, JSUint8Array bytes);
 
@@ -380,6 +389,32 @@ class WebBridge implements PlatformBridge {
 
   @override
   Future<String> oneDriveSignIn() async => (await _oneDriveToken().toDart).toDart;
+
+  @override
+  Future<String?> oneDriveRenew() async {
+    try {
+      final t = (await _oneDriveRenew().toDart).toDart;
+      return t.isEmpty ? null : t;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  bool get oneDriveRenewable {
+    try {
+      return _oneDriveRenewable().toDart;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  void oneDriveForget() {
+    try {
+      _oneDriveForget();
+    } catch (_) {}
+  }
 
   @override
   Future<CloudUpload> oneDriveUpload({

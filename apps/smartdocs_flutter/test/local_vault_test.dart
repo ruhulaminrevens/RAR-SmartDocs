@@ -342,6 +342,42 @@ void main() {
       expect(repo.vaultHealthPercent(), 100);
     });
 
+    test('OneDrive renews an ended hour once and sends the file again', () async {
+      repo.setPrimaryStorage(CloudProvider.oneDrive);
+      await repo.connectOneDrive();
+      bridge.oneDriveRenewToken = 'onedrive-renewed';
+      bridge.expireNextOneDriveUpload = true;
+      await repo.addPicked([file('Trade_License_2026.pdf', 'tl-content')]);
+      expect(bridge.oneDriveRenewals, 1);
+      expect(bridge.oneDriveUploads, 2);
+      expect(repo.documents().single.oneDriveVerified, isTrue);
+    });
+
+    test('OneDrive keeps going after the hour from the kept refresh token, without a pop-up', () async {
+      var at = DateTime(2026, 12, 20, 10);
+      final r = LiveRepository(bridge, clock: () => at)..setPrimaryStorage(CloudProvider.oneDrive);
+      await r.connectOneDrive();
+      bridge.oneDriveRenewToken = 'onedrive-renewed';
+      at = at.add(const Duration(hours: 2));
+      await r.addPicked([file('Trade_License_2026.pdf', 'tl-content')]);
+      expect(bridge.oneDriveRenewals, 1);
+      expect(r.documents().single.oneDriveVerified, isTrue);
+      expect(r.oneDriveConnected, isTrue);
+      await r.disconnectOneDrive();
+      expect(bridge.oneDriveRenewable, isFalse);
+      expect(r.oneDriveConnected, isFalse);
+    });
+
+    test('OneDrive failure notice says why', () async {
+      repo.setPrimaryStorage(CloudProvider.oneDrive);
+      bridge.failOneDriveUploads = true;
+      await repo.addPicked([file('Trade_License_2026.pdf', 'tl-content')]);
+      final msg = await repo.connectOneDrive();
+      expect(msg, contains('যায়নি'));
+      expect(msg, contains('Internet'));
+      expect(repo.documents().single.cloudProblem, contains('OneDrive'));
+    });
+
     test('OneDrive checksum mismatch is reported as failed', () async {
       repo.setPrimaryStorage(CloudProvider.oneDrive);
       bridge.oneDriveShaOverride = '0' * 64;

@@ -15,9 +15,19 @@ class ReleaseNote {
   final List<String> highlights;
 }
 
-const currentAppVersion = '0.4.13';
+const currentAppVersion = '0.4.14';
 
 const releaseNotes = <ReleaseNote>[
+  ReleaseNote(
+    version: '0.4.14',
+    date: '2026-12-22',
+    highlights: [
+      'OneDrive: copies are checked with the checksum OneDrive itself reports, so files no longer fail after they arrive.',
+      'OneDrive stays connected for up to a day: when the one-hour access ends, the app renews it without a pop-up.',
+      'A OneDrive failure now says why, in the notice and on the document.',
+      'On a computer, notices appear at the top right instead of over the page.',
+    ],
+  ),
   ReleaseNote(
     version: '0.4.13',
     date: '2026-12-22',
