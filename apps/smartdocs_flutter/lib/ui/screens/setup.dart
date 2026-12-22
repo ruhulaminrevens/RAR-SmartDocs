@@ -11,6 +11,7 @@ import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../widgets/motion.dart' show showGlideDialog;
 import '../widgets/common.dart';
+import '../widgets/pictures.dart';
 import '../widgets/whats_new.dart';
 
 /// Where files come from, where they are kept, and the workspace itself.
@@ -138,12 +139,7 @@ class _SetupScreenState extends State<SetupScreen> {
         );
     return Panel(
       child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-        CircleAvatar(
-          radius: 26,
-          backgroundColor: p.accent,
-          child: Text(name.isEmpty ? '?' : name.characters.first.toUpperCase(),
-              style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)),
-        ),
+        ProfileAvatar(name: name, repository: repo, size: 56),
         const SizedBox(width: 16),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -177,7 +173,7 @@ class _SetupScreenState extends State<SetupScreen> {
       'Import': 'Import', 'Email': 'Email',
     };
     const notes = {
-      'Profile': 'Name, phone, sign-in', 'Workspace': 'Switch, add, rename',
+      'Profile': 'Photo, name, companies', 'Workspace': 'Switch, add, rename',
       'Appearance': 'Dark or light', 'Backup': 'Save and restore',
       'App': 'Install and version', 'Storage': 'Clouds and sync',
       'Import': 'Files, folder, camera', 'Email': 'Mail server',
@@ -258,10 +254,9 @@ class _SetupScreenState extends State<SetupScreen> {
     final spaces = repo.spaces;
     final active = spaces.firstWhere((s) => s.id == repo.activeId);
     final others = spaces.where((s) => s.id != active.id);
-    final company = active.kind == 'company';
-    Widget entry(IconData icon, String title, VoidCallback? action, {String? note}) => ListTile(
+    Widget entry(IconData? icon, String title, VoidCallback? action, {String? note, VaultSpace? logo}) => ListTile(
       contentPadding: EdgeInsets.zero,
-      leading: Icon(icon, color: palette.accent),
+      leading: logo == null ? Icon(icon, color: palette.accent) : SpaceLogo(repository: repo, space: logo, size: 34),
       title: Text(title, style: t.titleMedium),
       subtitle: note == null ? null : Text(note, style: t.bodySmall),
       trailing: const Icon(Icons.chevron_right_rounded),
@@ -271,11 +266,11 @@ class _SetupScreenState extends State<SetupScreen> {
       Text('Active vault', style:t.bodySmall),
       const SizedBox(height: 8),
       Row(children: [
-        Icon(active.team ? Icons.groups_outlined : company ? Icons.business_outlined : Icons.person_outline, color:palette.accent,size:24),
+        SpaceLogo(repository: repo, space: active, size: 40),
         const SizedBox(width:12),
         Expanded(child: Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(active.name, style:t.titleLarge),
-          Text('${active.detail} · ${repo.documents().length} filed · ${repo.waitingCount} pending',style:t.bodySmall),
+          Text('${active.detail} · ${repo.storage().filesInVault} filed · ${repo.ownWaiting} pending',style:t.bodySmall),
           if (active.team)
             Text(repo.teamError ?? 'Members-এর সবাই এই vault-এর একই নথির তালিকা দেখেন। File থাকে যিনি যোগ করেছেন তাঁর device আর Drive-এ।',
                 style: t.bodySmall?.copyWith(color: repo.teamError == null ? palette.dim : palette.amber)),
@@ -288,8 +283,7 @@ class _SetupScreenState extends State<SetupScreen> {
         const Divider(height: 26),
         Text('Switch vault', style:t.bodySmall),
         for (final s in others)
-          entry(s.team ? Icons.groups_outlined : s.kind == 'company' ? Icons.business_outlined : Icons.person_outline, s.name,
-            busy ? null : () => repo.switchSpace(s.id), note: s.detail),
+          entry(null, s.name, busy ? null : () => repo.switchSpace(s.id), note: s.detail, logo: s),
       ],
       const Divider(height: 26),
       entry(Icons.add_business_outlined,'Add business', busy ? null : () => _editVault(repo,create:'company'),
@@ -299,6 +293,67 @@ class _SetupScreenState extends State<SetupScreen> {
       const Divider(height: 22),
       entry(Icons.group_outlined,'Manage members', widget.onOpenMembers,
         note:'Owner সহ ১০ জন। যাঁদের যোগ করবেন, তাঁরা team vault-এ একই নথির তালিকা দেখবেন। এই device-এর নিজের vault কারও সাথে share হয় না।'),
+    ]));
+  }
+
+  /// The person's photo, with buttons to set or remove it.
+  Widget _photo(LiveRepository repo) {
+    final has = repo.hasPicture(PictureStore.profileSlot);
+    final name = repo.displayName.trim().isNotEmpty ? repo.displayName.trim() : (widget.cloud?.email?.split('@').first ?? 'Guest');
+    return Row(children: [
+      ProfileAvatar(name: name, repository: repo, size: 72),
+      const SizedBox(width: 16),
+      Expanded(child: Wrap(spacing: 8, runSpacing: 8, children: [
+        SecondaryButton(label: has ? 'Change photo' : 'Upload photo', icon: Icons.photo_camera_outlined, dense: true,
+          onPressed: () => widget.run(() => choosePicture(repo, PictureStore.profileSlot))),
+        if (has) TextButton(onPressed: () => widget.run(() async {
+          await repo.setPicture(PictureStore.profileSlot, null);
+          return 'Profile photo সরানো হয়েছে।';
+        }), child: const Text('Remove')),
+      ])),
+    ]);
+  }
+
+  /// Every company of this profile: its logo, and a tap to open it.
+  Widget _companies(LiveRepository repo) {
+    final palette = Palette.of(context);
+    final t = Theme.of(context).textTheme;
+    final busy = repo.busyMessage != null;
+    return Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Semantics(header: true, child: Text('Your companies', style: t.titleLarge)),
+      const SizedBox(height: 6),
+      Text('নামে চাপ দিলে সেই company খুলবে, camera icon-এ চাপ দিলে logo বসবে। Photo ও logo শুধু এই device-এ থাকে।', style: t.bodySmall),
+      const SizedBox(height: 10),
+      for (final s in repo.spaces)
+        ListTile(
+          key: ValueKey('company-${s.id}'),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.control)),
+          selected: s.id == repo.activeId,
+          selectedTileColor: palette.selection,
+          leading: SpaceLogo(repository: repo, space: s, size: 40),
+          title: Text(s.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.titleMedium),
+          subtitle: Text(s.id == repo.activeId ? '${s.detail} · এখন খোলা' : s.detail, style: t.bodySmall),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (repo.hasPicture(s.id))
+              IconButton(tooltip: 'Remove logo', icon: const Icon(Icons.close_rounded, size: 18),
+                onPressed: () => widget.run(() async {
+                  await repo.setPicture(s.id, null);
+                  return '${s.name}-এর logo সরানো হয়েছে।';
+                })),
+            IconButton(tooltip: repo.hasPicture(s.id) ? 'Change logo' : 'Upload logo',
+              icon: Icon(Icons.add_a_photo_outlined, size: 20, color: palette.accent),
+              onPressed: () => widget.run(() => choosePicture(repo, s.id))),
+          ]),
+          onTap: busy || s.id == repo.activeId ? null : () => repo.switchSpace(s.id),
+        ),
+      const Divider(height: 22),
+      ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+        leading: SizedBox(width: 40, child: Icon(Icons.add_business_outlined, color: palette.accent)),
+        title: Text('Add business', style: t.titleMedium),
+        onTap: busy ? null : () => _editVault(repo, create: 'company'),
+      ),
     ]));
   }
 
@@ -1080,6 +1135,8 @@ class _SetupScreenState extends State<SetupScreen> {
         ),
       if (_tab == 'Profile' && repo is LiveRepository)
         section('Profile information', [
+          _photo(repo),
+          const SizedBox(height: 16),
           Text(widget.cloud?.email ?? 'Guest · this browser', style: t.titleMedium),
           const SizedBox(height: 6),
           Text('নাম ও ফোন এই browser-এ এই profile-এর জন্য সংরক্ষিত থাকবে। Sign-in email অপরিবর্তিত থাকবে।', style: t.bodySmall),
@@ -1095,6 +1152,10 @@ class _SetupScreenState extends State<SetupScreen> {
             return 'Profile saved on this device.';
           })),
         ]),
+      if (_tab == 'Profile' && repo is LiveRepository) ...[
+        const SizedBox(height: Space.lg),
+        _companies(repo),
+      ],
       if (_tab == 'Appearance') section('Colour theme', [
         Text('Dark is the default. System default follows your device. Your choice is saved here.', style: t.bodySmall),
         const SizedBox(height: 14),
@@ -1111,7 +1172,7 @@ class _SetupScreenState extends State<SetupScreen> {
       ]),
       if (_tab == 'Backup' && repo is LiveRepository)
         section('Backup & restore', [
-          Text('${repo.workspace.name} · ${repo.documents().length} filed · ${repo.waitingCount} pending'),
+          Text('${repo.workspace.name} · ${repo.storage().filesInVault} filed · ${repo.ownWaiting} pending'),
           const SizedBox(height: 10),
           line(
             Icons.schedule_outlined,

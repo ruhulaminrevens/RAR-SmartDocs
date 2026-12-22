@@ -250,7 +250,7 @@ void main() {
   testWidgets('switching between my vault and demo', (tester) async {
     await pumpAt(tester, const Size(1440, 1000), demo: false);
     expect(find.textContaining('sample data'), findsNothing);
-    await tester.tap(find.byTooltip('Account & workspaces'));
+    await tester.tap(find.byTooltip('Account'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds:400));
     await tester.tap(find.text('Demo'));
@@ -304,7 +304,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.textContaining('sample data'),findsNothing);
     expect(find.text('Demo'),findsNothing);
-    await tester.tap(find.byTooltip('Account & workspaces'));
+    await tester.tap(find.byTooltip('Account'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds:400));
     expect(find.text('Demo'),findsNothing);

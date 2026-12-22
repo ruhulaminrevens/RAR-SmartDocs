@@ -15,9 +15,21 @@ class ReleaseNote {
   final List<String> highlights;
 }
 
-const currentAppVersion = '0.4.14';
+const currentAppVersion = '0.4.15';
 
 const releaseNotes = <ReleaseNote>[
+  ReleaseNote(
+    version: '0.4.15',
+    date: '2026-12-22',
+    highlights: [
+      'Personal is now the head of all your companies: open Personal to see every company\'s files together in the Vault, Command center, Review queue and search, each marked with the company it belongs to.',
+      'Command center → Personal & companies: how many files each one holds, waits for review or needs renewal. Tap one to see only its files.',
+      'Switch company from the top bar: tap the name to see every company and open one, and you stay on the page you were on.',
+      'Move now has two tabs, Category and Company, in the Vault and in the Review queue, so files can go to another company in one step.',
+      'The account menu is short: your profile, members, settings and sign out.',
+      'Settings → Account: a profile photo, and every company with its own logo. Pictures stay on this device.',
+    ],
+  ),
   ReleaseNote(
     version: '0.4.14',
     date: '2026-12-22',

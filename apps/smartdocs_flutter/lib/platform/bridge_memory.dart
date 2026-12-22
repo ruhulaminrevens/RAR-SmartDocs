@@ -37,6 +37,11 @@ class MemoryBridge implements PlatformBridge {
   @override
   Future<Uint8List?> pickBackup() async => backupInput;
 
+  Uint8List? nextPicture;
+
+  @override
+  Future<Uint8List?> pickPicture() async => nextPicture;
+
   @override
   Future<String> installApp() async => 'Use browser install';
 

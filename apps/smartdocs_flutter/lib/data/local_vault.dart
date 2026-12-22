@@ -26,6 +26,8 @@ import 'team_sync.dart';
 
 part 'spaces.dart';
 part 'backup.dart';
+part 'head.dart';
+part 'pictures.dart';
 part 'team.dart';
 part 'storage_manager.dart';
 
@@ -280,7 +282,10 @@ class LiveRepository extends DocumentRepository {
     // Drive copies left unfinished by a hidden or closed page go on by
     // themselves when the app is back on screen (the web bridge also says so
     // once, a few seconds after start).
-    _shownSub = bridge.pageShown.listen((_) => unawaited(_resumeCloudCopies()));
+    _shownSub = bridge.pageShown.listen((_) {
+      _sisterCache = null; // another tab may have changed them
+      unawaited(_resumeCloudCopies());
+    });
 
     _drops = bridge.drops.listen((files) async {
       if (!allowDrops) {
@@ -298,6 +303,11 @@ class LiveRepository extends DocumentRepository {
 
   LiveRepository._target(this.bridge, this._clock, this._actor, this._space) {
     _load();
+  }
+
+  /// Another vault's documents, for showing only (see head.dart).
+  LiveRepository._reader(this.bridge, this._clock, this._actor, this._space) : _viewPrefix = '$_space::' {
+    _read();
   }
 
   String _actor = 'guest';
@@ -365,7 +375,22 @@ class LiveRepository extends DocumentRepository {
 
   final List<LocalDoc> _docs = [];
   final List<LocalDoc> _trash = [];
-  final Set<String> _decidedThisSession = {};
+  Set<String> _decidedThisSession = {};
+
+  // Head view (see head.dart).
+  String _viewPrefix = '';
+  List<LiveRepository>? _sisterCache;
+  int _sisterWrites = 0;
+
+  /// How often a vault that is not on screen was written, per device storage.
+  static final _writes = Expando<int>();
+  void _wrote() {
+    if (!_ownsPage) _writes[bridge] = (_writes[bridge] ?? 0) + 1;
+  }
+
+  // Profile photo and vault logos already read (see pictures.dart).
+  final Map<String, Uint8List> _pictures = {};
+  final Set<String> _pictureReads = {};
   late String _wsName;
   late String _wsKind;
   int _duplicates = 0;
@@ -389,6 +414,16 @@ class LiveRepository extends DocumentRepository {
   // ---- persistence --------------------------------------------------------
 
   void _load() {
+    _read();
+    _purgeTrash();
+    _syncKnownFileHints();
+    _restoreDrive();
+    _restoreClouds();
+    unawaited(_refreshDrive());
+    _kickCloud();
+  }
+
+  void _read() {
     final current = _readSpace(_space);
     _wsKind = current.kind;
     _wsName = current.name;
@@ -410,13 +445,7 @@ class LiveRepository extends DocumentRepository {
       for (final j in jsonDecode(trashed) as List) {
         _trash.add(LocalDoc.fromJson(j as Map<String, dynamic>));
       }
-      _purgeTrash();
     }
-    _syncKnownFileHints();
-    _restoreDrive();
-    _restoreClouds();
-    unawaited(_refreshDrive());
-    _kickCloud();
   }
 
   // Google gives a Drive token for about an hour. It is kept with the vault
@@ -608,6 +637,7 @@ class LiveRepository extends DocumentRepository {
   }
 
   void _syncKnownFileHints() {
+    if (!_ownsPage) return;
     bridge.setKnownFileHints([
       for (final d in _docs)
         if (d.decision != Decision.rejected) '${d.originalName.toLowerCase()}|${d.size}',
@@ -634,8 +664,10 @@ class LiveRepository extends DocumentRepository {
     _teamChangedLocally();
   }
 
-  void _persistTrash() =>
-      bridge.writeSetting(_trashKey, jsonEncode([for (final d in _trash) d.toJson()]));
+  void _persistTrash() {
+    bridge.writeSetting(_trashKey, jsonEncode([for (final d in _trash) d.toJson()]));
+    _wrote();
+  }
 
   void _save() {
     _persist();
@@ -648,12 +680,14 @@ class LiveRepository extends DocumentRepository {
     }
     bridge.writeSetting(_dupKey, jsonEncode({'count': _duplicates, 'bytes': _duplicateBytes}));
     bridge.writeSetting(_docsKey, jsonEncode([for (final d in _docs) d.toJson()]));
+    _wrote();
     _syncKnownFileHints();
   }
 
   void setWorkspace({required String name, required String kind}) {
     _wsName = name.trim().isEmpty ? _wsName : name.trim();
     _wsKind = kind == 'personal' ? 'personal' : 'company';
+    _sisterCache = null;
     bridge.writeSetting(_wsKey, jsonEncode({'name': _wsName, 'kind': _wsKind}));
     for (final d in _docs) {
       d.newName = _name(d, categoryByCode(categories, d.categoryCode));
@@ -740,6 +774,7 @@ class LiveRepository extends DocumentRepository {
     final made = _customCategory(code, clean);
     _custom = [...customCategories, made];
     bridge.writeSetting(_customKey, jsonEncode([for (final c in _custom) {'code': c.code, 'name': c.en}]));
+    _wrote();
     notifyListeners();
     return (category: made, error: null);
   }
@@ -749,15 +784,17 @@ class LiveRepository extends DocumentRepository {
 
   @override
   Future<List<Uint8List>> pdfPages(String id, {int maxPages = 3, int width = 900}) {
+    final vault = HeadView._elsewhere(id) ? ownerOf([id]) : this;
+    if (vault == null) return Future.value(const []);
     final key = '$id/$maxPages/$width';
     final hit = _pageCache.remove(key);
     if (hit != null) return _pageCache[key] = hit; // most recent last
-    final d = _find(id);
+    final d = vault._find(HeadView._split(id).$2);
     if (d == null || !(d.mime == 'application/pdf' || d.originalName.toLowerCase().endsWith('.pdf'))) {
       return Future.value(const []);
     }
     final pages = () async {
-      final bytes = await bridge.loadOriginal(_blob(d.id));
+      final bytes = await bridge.loadOriginal(vault._blob(d.id));
       if (bytes == null) return const <Uint8List>[];
       return bridge.renderPdfPages(bytes, maxPages: maxPages, width: width);
     }();
@@ -770,6 +807,7 @@ class LiveRepository extends DocumentRepository {
 
   @override
   Future<String?> openPreview(String id, {bool textMode = false}) async {
+    if (HeadView._elsewhere(id)) return _readAt(id, (r, own) => r.openPreview(own, textMode: textMode));
     final d = _find(id);
     if (d == null) return null;
     final bytes = await bridge.loadOriginal(_blob(d.id));
@@ -784,6 +822,7 @@ class LiveRepository extends DocumentRepository {
 
   @override
   Future<String?> moveDocuments(List<String> ids, String categoryCode) async {
+    if (ids.any(HeadView._elsewhere)) return _changeAt(ids, (r, own) => r.moveDocuments(own, categoryCode));
     if (_busy != null) return 'An operation is already in progress.';
     if (!canEditVault) return viewerNote;
     final target = categories.where((c) => c.code == categoryCode).firstOrNull;
@@ -831,9 +870,8 @@ class LiveRepository extends DocumentRepository {
     return '${parts.join(', ')}।';
   }
 
-  /// This device's other vaults that documents can be moved into.
-  List<VaultSpace> get moveTargets =>
-      isTeamSpace ? const [] : [for (final w in _localSpaces) if (w.id != _space) w];
+  /// This device's other vaults that this vault's documents can move into.
+  List<VaultSpace> get moveTargets => moveTargetsFor(const ['']);
 
   /// Moves documents, their files and history, into another vault on this
   /// device (for example from "My Company" to the company they belong to).
@@ -842,39 +880,37 @@ class LiveRepository extends DocumentRepository {
     if (_busy != null) return 'An operation is already in progress.';
     if (!canEditVault) return viewerNote;
     if (isTeamSpace) return 'Team vault থেকে অন্য vault-এ সরানো যায় না।';
-    final dest = _localSpaces.where((w) => w.id == spaceId && w.id != _space).firstOrNull;
+    final dest = moveTargetsFor(ids).where((w) => w.id == spaceId).firstOrNull;
     if (dest == null) return 'এই vault পাওয়া যায়নি।';
-    final picked = [for (final id in ids) _find(id)].whereType<LocalDoc>().toList();
-    if (picked.isEmpty) return null;
-    final target = LiveRepository._target(bridge, _clock, _actor, dest.id).._token = _token;
-    var moved = 0, there = 0;
-    String? cloudNote;
-    try {
-      final now = _clock();
-      for (final d in picked) {
-        if (target._docs.any((x) => x.id == d.id)) {
-          there++;
-          continue;
-        }
-        final bytes = d.local ? await bridge.loadOriginal(_blob(d.id)) : null;
-        final copy = LocalDoc.fromJson(jsonDecode(jsonEncode(d.toJson())) as Map<String, dynamic>);
-        copy.newName = target._name(copy, target._cat(copy));
-        if (copy.cloudId != null) copy.cloudMovePending = true;
-        copy.log('Moved to vault', '$_wsName → ${dest.name}', now);
-        if (bytes != null) await bridge.saveOriginal(target._blob(copy.id), bytes);
-        target._docs.add(copy);
-        _docs.remove(d);
-        _decidedThisSession.remove(d.id);
-        if (bytes != null) await bridge.deleteOriginal(_blob(d.id));
-        moved++;
-      }
-      target._save();
-      _save();
-      notifyListeners();
-      if (target._token != null) cloudNote = await target._applyCloudMoves();
-    } finally {
-      target.dispose();
+    final from = <String, List<String>>{};
+    for (final id in ids) {
+      final (space, own) = HeadView._split(id);
+      (from[space.isEmpty ? _space : space] ??= []).add(own);
     }
+    var moved = 0, there = from.remove(dest.id)?.length ?? 0;
+    if (from.isEmpty) return null;
+    String? cloudNote;
+    _setBusy('"${dest.name}"-এ সরানো হচ্ছে…');
+    // The vault on screen is written through this object only: a second copy
+    // of it would be overwritten by the next save here.
+    final target = dest.id == _space ? this : _open(dest.id);
+    try {
+      for (final MapEntry(key: space, value: own) in from.entries) {
+        final source = space == _space ? this : _open(space);
+        try {
+          final n = await source._handOver(own, target);
+          moved += n.moved;
+          there += n.there;
+        } finally {
+          if (source != this) source.dispose();
+        }
+      }
+      if (moved > 0 && target._token != null) cloudNote = await target._applyCloudMoves();
+    } finally {
+      if (target != this) target.dispose();
+      _setBusy(null);
+    }
+    if (moved == 0 && there == 0) return null;
     return [
       '$movedটা file "${dest.name}" vault-এ সরানো হয়েছে',
       if (there > 0) '$thereটা আগে থেকেই সেখানে ছিল',
@@ -882,8 +918,51 @@ class LiveRepository extends DocumentRepository {
     ].join(', ') + '।';
   }
 
+  /// Moves this vault's documents [ids] into [target].
+  Future<({int moved, int there})> _handOver(List<String> ids, LiveRepository target) async {
+    var there = 0;
+    final now = _clock();
+    final gone = <LocalDoc>[];
+    final copied = <String>[];
+    for (final d in [for (final id in ids) _find(id)].whereType<LocalDoc>()) {
+      if (target._docs.any((x) => x.id == d.id)) {
+        there++;
+        continue;
+      }
+      final bytes = d.local ? await bridge.loadOriginal(_blob(d.id)) : null;
+      final copy = LocalDoc.fromJson(jsonDecode(jsonEncode(d.toJson())) as Map<String, dynamic>);
+      // A category of the person's own goes along with its documents.
+      final own = customCategories.where((c) => c.code == d.categoryCode).firstOrNull;
+      if (own != null) copy.categoryCode = target.createCategory(own.en).category?.code ?? copy.categoryCode;
+      copy.newName = target._name(copy, target._cat(copy));
+      if (copy.cloudId != null) copy.cloudMovePending = true;
+      copy.log('Moved to vault', '$_wsName → ${target._wsName}', now);
+      if (bytes != null) {
+        await bridge.saveOriginal(target._blob(copy.id), bytes);
+        copied.add(_blob(d.id));
+      }
+      target._docs.add(copy);
+      gone.add(d);
+    }
+    if (gone.isEmpty) return (moved: 0, there: there);
+    // Written to the new vault before anything leaves this one, so a full
+    // or failing browser storage never loses a file.
+    target._save();
+    _docs.removeWhere(gone.contains);
+    _decidedThisSession.removeAll(gone.map((d) => d.id));
+    _save();
+    notifyListeners();
+    for (final blob in copied) {
+      await bridge.deleteOriginal(blob);
+    }
+    return (moved: gone.length, there: there);
+  }
+
   @override
   Future<String?> editFiled(String id, {required String categoryCode, String? year, DateTime? expiry}) async {
+    if (HeadView._elsewhere(id)) {
+      return _changeAt([id], (r, own) => r.editFiled(own.single, categoryCode: categoryCode, year: year, expiry: expiry));
+    }
     if (_busy != null) return 'An operation is already in progress.';
     if (!canEditVault) return viewerNote;
     final d = _find(id);
@@ -935,6 +1014,7 @@ class LiveRepository extends DocumentRepository {
 
   @override
   Future<String?> renameDocument(String id, String name) async {
+    if (HeadView._elsewhere(id)) return _changeAt([id], (r, own) => r.renameDocument(own.single, name));
     if (_busy != null) return 'An operation is already in progress.';
     if (!canEditVault) return viewerNote;
     final d = _find(id);
@@ -956,6 +1036,7 @@ class LiveRepository extends DocumentRepository {
 
   @override
   Future<String?> fixPage(String id) async {
+    if (HeadView._elsewhere(id)) return _changeAt([id], (r, own) => r.fixPage(own.single));
     if (_busy != null) return 'An operation is already in progress.';
     if (!canEditVault) return viewerNote;
     final d = _find(id);
@@ -1043,7 +1124,7 @@ class LiveRepository extends DocumentRepository {
   }
 
   @override
-  bool get isEmpty => _docs.isEmpty;
+  bool get isEmpty => _vaults.every((r) => r._docs.isEmpty);
 
   double? _busyProgress;
   bool _canCancelBusy = false;
@@ -1067,10 +1148,13 @@ class LiveRepository extends DocumentRepository {
   }
 
   Iterable<LocalDoc> get _filed => _docs.where((d) => d.decision == Decision.filed);
+  Iterable<LocalDoc> get _allDocs => _vaults.expand((r) => r._docs);
+  Iterable<LocalDoc> get _allFiled => _vaults.expand((r) => r._filed);
+  Iterable<LocalDoc> get _allWaiting => _vaults.expand((r) => r._waiting);
   Iterable<LocalDoc> get _waiting => _docs.where((d) => d.decision == Decision.waiting);
 
   @override
-  int get waitingCount => _waiting.length;
+  int get waitingCount => _allWaiting.length;
 
   DocCategory _cat(LocalDoc d) => categoryByCode(categories, d.categoryCode);
 
@@ -1152,13 +1236,13 @@ class LiveRepository extends DocumentRepository {
   List<PipelineStage> pipeline() {
     final cloudOn = storage().connected || oneDriveConnected || webDavConnected || dropboxConnected;
     return [
-      PipelineStage(label: 'Capture', count: _docs.length, note: 'files added'),
-      PipelineStage(label: 'Read (OCR)', count: _docs.where((d) => d.text.trim().isNotEmpty).length, note: 'বাংলা + English'),
-      PipelineStage(label: 'Classify', count: _docs.where((d) => d.autoFiled).length, note: 'auto-filed'),
-      PipelineStage(label: 'Review', count: _waiting.length, note: 'needs you', needsUser: _waiting.isNotEmpty),
+      PipelineStage(label: 'Capture', count: _allDocs.length, note: 'files added'),
+      PipelineStage(label: 'Read (OCR)', count: _allDocs.where((d) => d.text.trim().isNotEmpty).length, note: 'বাংলা + English'),
+      PipelineStage(label: 'Classify', count: _allDocs.where((d) => d.autoFiled).length, note: 'auto-filed'),
+      PipelineStage(label: 'Review', count: _allWaiting.length, note: 'needs you', needsUser: _allWaiting.isNotEmpty),
       PipelineStage(
         label: 'Verify & file',
-        count: cloudOn ? _filed.where(_anyCloudVerified).length : _filed.length,
+        count: cloudOn ? _allFiled.where(_anyCloudVerified).length : _allFiled.length,
         note: cloudOn ? 'in cloud' : 'filed here',
       ),
     ];
@@ -1166,14 +1250,16 @@ class LiveRepository extends DocumentRepository {
 
   /// The newest changes across the vault (newest first).
   List<ActivityItem> recentActivity({int limit = 8}) {
-    final all = <ActivityItem>[];
+    final all = <ActivityItem>[for (final r in _sisters) ...r.recentActivity(limit: limit)];
+    final space = _shownSpace.isEmpty ? '' : _wsName;
     for (final d in _docs) {
       if (d.decision == Decision.rejected) continue;
       for (final h in d.history.take(6)) {
         final when = DateTime.tryParse(h['when'] ?? '');
         if (when == null) continue;
         all.add(ActivityItem(
-          docId: d.id,
+          docId: _viewId(d),
+          space: space,
           fileName: d.decision == Decision.waiting ? d.originalName : d.newName,
           title: h['title'] ?? '',
           detail: h['detail'] ?? '',
@@ -1190,7 +1276,7 @@ class LiveRepository extends DocumentRepository {
   AttentionCounts attention() {
     final today = _clock();
     var expired = 0, soon = 0, pending = 0, failed = 0;
-    for (final d in _filed) {
+    for (final (r, d) in [for (final r in _vaults) for (final d in r._filed) (r, d)]) {
       final e = d.expiry;
       if (e != null) {
         final days = e.difference(DateTime(today.year, today.month, today.day)).inDays;
@@ -1200,18 +1286,18 @@ class LiveRepository extends DocumentRepository {
           soon++;
         }
       }
-      final st = _status(d);
+      final st = r._status(d);
       if (st == DocStatus.failed) failed++;
       if (st == DocStatus.uploading || st == DocStatus.sending) pending++;
     }
-    return AttentionCounts(waiting: _waiting.length, expired: expired, expiringSoon: soon, uploadPending: pending, uploadFailed: failed);
+    return AttentionCounts(waiting: waitingCount, expired: expired, expiringSoon: soon, uploadPending: pending, uploadFailed: failed);
   }
 
   @override
   List<Kpi> kpis() {
     final week = _clock().subtract(const Duration(days: 7));
-    final filed = _filed.toList();
-    final waiting = _waiting.toList()..sort((a, b) => a.addedAt.compareTo(b.addedAt));
+    final filed = _allFiled.toList();
+    final waiting = _allWaiting.toList()..sort((a, b) => a.addedAt.compareTo(b.addedAt));
     final oldest = waiting.isEmpty ? null : _clock().difference(waiting.first.addedAt).inDays;
     final soon = renewals();
     return [
@@ -1235,12 +1321,12 @@ class LiveRepository extends DocumentRepository {
             : soon.any((r) => r.daysLeft < 0)
                 ? '${soon.where((r) => r.daysLeft < 0).length} already expired'
                 : '${soon.first.title}: ${soon.first.daysLeft} days',
-        trend: _trend(_docs.where((d) => d.expiry != null)),
+        trend: _trend(_allDocs.where((d) => d.expiry != null)),
       ),
       Kpi(
         label: 'Duplicates prevented',
-        value: '$_duplicates',
-        note: 'Saved ${formatSize(_duplicateBytes)}',
+        value: '${_vaults.fold<int>(0, (n, r) => n + r._duplicates)}',
+        note: 'Saved ${formatSize(_vaults.fold<int>(0, (n, r) => n + r._duplicateBytes))}',
         trend: const [],
       ),
     ];
@@ -1248,25 +1334,34 @@ class LiveRepository extends DocumentRepository {
 
   @override
   List<IntakeItem> intake() {
-    final recent = [..._docs]..sort((a, b) => b.addedAt.compareTo(a.addedAt));
+    final recent = [
+      for (final r in _vaults)
+        for (final d in r._docs)
+          if (d.decision != Decision.rejected) (r, d),
+    ]..sort((a, b) => b.$2.addedAt.compareTo(a.$2.addedAt));
+    final all = showsAll;
     return [
-      for (final d in recent.where((d) => d.decision != Decision.rejected).take(8))
+      for (final (r, d) in recent.take(8))
         IntakeItem(
-          id: d.id,
+          id: r._viewId(d),
           fileName: d.decision == Decision.waiting ? d.originalName : d.newName,
           source: d.source,
-          sourceLabel: _sourceLabel(d),
+          sourceLabel: r._sourceLabel(d),
+          space: all ? r._wsName : '',
           filedAs: d.decision == Decision.waiting && d.confidence < 50
               ? 'Unclear'
-              : [_cat(d).en, if (d.year != null) d.year!].join(' · '),
+              : [r._cat(d).en, if (d.year != null) d.year!].join(' · '),
           confidence: d.confidence,
-          status: _status(d),
+          status: r._status(d),
         ),
     ];
   }
 
   @override
-  List<Renewal> renewals() {
+  List<Renewal> renewals() => [for (final r in _vaults) ...r._ownRenewals()]
+    ..sort((a, b) => a.daysLeft.compareTo(b.daysLeft));
+
+  List<Renewal> _ownRenewals() {
     final today = _clock();
     final out = <Renewal>[];
     for (final d in _filed) {
@@ -1276,21 +1371,20 @@ class LiveRepository extends DocumentRepository {
         out.add(Renewal(title: [_cat(d).en, if (d.year != null) d.year!].join(' '), entity: _wsName, daysLeft: days));
       }
     }
-    out.sort((a, b) => a.daysLeft.compareTo(b.daysLeft));
     return out;
   }
 
   @override
   int vaultHealthPercent() {
-    final filed = _filed.length;
+    final filed = _allFiled.length;
     if (filed == 0) return 0;
-    return (_filed.where(_anyCloudVerified).length * 100 / filed).round();
+    return (_allFiled.where(_anyCloudVerified).length * 100 / filed).round();
   }
 
   @override
   String vaultHealthNote() {
-    final filed = _filed.length;
-    final ok = _filed.where(_anyCloudVerified).length;
+    final filed = _allFiled.length;
+    final ok = _allFiled.where(_anyCloudVerified).length;
     if (filed == 0) return 'File যোগ করলে এখানে দেখাবে কতগুলোর copy cloud-এ যাচাই হয়েছে।';
     if (!storage().configured && !bridge.oneDriveConfigured && !webDavConnected && !dropboxConnected) {
       return '$filed files are filed on this device. Cloud যুক্ত হলে প্রতিটার copy যাচাই হবে।';
@@ -1300,18 +1394,21 @@ class LiveRepository extends DocumentRepository {
 
   @override
   List<ReviewItem> reviewQueue() {
-    final items = _docs
-        .where((d) => d.decision == Decision.waiting || _decidedThisSession.contains(d.id))
-        .toList()
-      ..sort((a, b) => a.addedAt.compareTo(b.addedAt));
-    return [for (final d in items) _reviewItem(d)];
+    final items = [
+      for (final r in _vaults)
+        for (final d in r._docs)
+          if (d.decision == Decision.waiting || _decidedThisSession.contains(r._viewId(d))) (r, d),
+    ]..sort((a, b) => a.$2.addedAt.compareTo(b.$2.addedAt));
+    final all = showsAll;
+    return [for (final (r, d) in items) r._reviewItem(d, space: all ? r._wsName : '')];
   }
 
-  ReviewItem _reviewItem(LocalDoc d) {
+  ReviewItem _reviewItem(LocalDoc d, {String space = ''}) {
     final c = _cat(d);
     final lowConfidence = d.confidence < 50;
     return ReviewItem(
-      id: d.id,
+      id: _viewId(d),
+      space: space,
       fileName: d.originalName,
       sourceLabel: _sourceLabel(d),
       suggestion: lowConfidence ? 'Unclear' : [c.en, if (d.year != null) d.year!].join(' · '),
@@ -1354,6 +1451,22 @@ class LiveRepository extends DocumentRepository {
 
   @override
   List<VaultFolder> folders() {
+    if (!showsAll) return _ownFolders();
+    return [
+      VaultFolder(name: 'All documents', depth: 0, count: _allFiled.length),
+      for (final r in _vaults)
+        for (final f in r._ownFolders())
+          VaultFolder(
+            name: f.name,
+            depth: f.depth + 1,
+            key: f.key.isEmpty ? '@${r._space}' : '@${r._space}/${f.key}',
+            count: f.count,
+            restricted: f.restricted,
+          ),
+    ];
+  }
+
+  List<VaultFolder> _ownFolders() {
     final filed = _filed.toList();
     final out = <VaultFolder>[VaultFolder(name: _wsName, depth: 0, count: filed.length)];
     for (final c in categories) {
@@ -1372,11 +1485,18 @@ class LiveRepository extends DocumentRepository {
 
   @override
   List<VaultDocument> documents() {
-    final filed = _filed.toList()..sort((a, b) => b.addedAt.compareTo(a.addedAt));
-    return [
-      for (final d in filed)
+    final filed = [
+      for (final r in _vaults)
+        for (final d in r._filed) (r, d),
+    ]..sort((a, b) => b.$2.addedAt.compareTo(a.$2.addedAt));
+    final all = showsAll;
+    return [for (final (r, d) in filed) r._document(d, spaceId: all ? r._space : '')];
+  }
+
+  VaultDocument _document(LocalDoc d, {String spaceId = ''}) =>
         VaultDocument(
-          id: d.id,
+          id: _viewId(d),
+          spaceId: spaceId,
           folderKey: _folderKey(d),
           searchText: '${_cat(d).bn} ${d.text}',
           expiryDate: d.expiry,
@@ -1410,9 +1530,7 @@ class LiveRepository extends DocumentRepository {
                 when: DateTime.tryParse(h['when'] ?? '') == null ? '' : formatWhen(DateTime.parse(h['when']!)),
               ),
           ],
-        ),
-    ];
-  }
+        );
 
   @override
   StorageStatus storage() {
@@ -1441,7 +1559,9 @@ class LiveRepository extends DocumentRepository {
   }
 
   @override
-  Future<Uint8List?> preview(String id) async => _find(id) == null ? null : bridge.loadOriginal(_blob(id));
+  Future<Uint8List?> preview(String id) async => HeadView._elsewhere(id)
+      ? _readAt(id, (r, own) => r.preview(own))
+      : _find(id) == null ? null : bridge.loadOriginal(_blob(id));
 
   // ---- actions ------------------------------------------------------------
 
@@ -1673,7 +1793,7 @@ class LiveRepository extends DocumentRepository {
       _setBusy(null);
     }
     if (_prefix != scope) return null;
-    if (routed.length == 1 && added == 0 && dup == 0 && failed == 0) switchSpace(routed.keys.single);
+    if (_ownsPage && routed.length == 1 && added == 0 && dup == 0 && failed == 0) switchSpace(routed.keys.single);
     if (!cancelled && autoSync && auto > 0) {
       await _autoSyncConnectedClouds();
     }
@@ -1693,6 +1813,10 @@ class LiveRepository extends DocumentRepository {
 
   @override
   Future<String?> approve(String id, {String? categoryCode, String? year, DateTime? expiry, bool editExpiry = false}) async {
+    if (HeadView._elsewhere(id)) {
+      return _changeAt([id], (r, own) =>
+          r.approve(own.single, categoryCode: categoryCode, year: year, expiry: expiry, editExpiry: editExpiry));
+    }
     final d = _find(id);
     if (d == null || d.decision != Decision.waiting || _busy != null) return null;
     if (!canEditVault) return viewerNote;
@@ -1729,6 +1853,7 @@ class LiveRepository extends DocumentRepository {
 
   @override
   Future<String?> reject(String id) async {
+    if (HeadView._elsewhere(id)) return _changeAt([id], (r, own) => r.reject(own.single));
     final d = _find(id);
     if (d == null || d.decision != Decision.waiting || _busy != null) return null;
     if (!canEditVault) return viewerNote;
@@ -1744,6 +1869,7 @@ class LiveRepository extends DocumentRepository {
 
   @override
   Future<String?> downloadOriginal(String id) async {
+    if (HeadView._elsewhere(id)) return _readAt(id, (r, own) => r.downloadOriginal(own));
     final d = _find(id);
     if (d == null) return null;
     final bytes = d.local ? await bridge.loadOriginal(_blob(id)) : null;
@@ -1765,6 +1891,7 @@ class LiveRepository extends DocumentRepository {
 
   @override
   Future<String?> openInCloud(String id) async {
+    if (HeadView._elsewhere(id)) return _readAt(id, (r, own) => r.openInCloud(own));
     final d = _find(id);
     if (d?.cloudLink == null || d!.cloudLink!.isEmpty) return 'এই file এখনো Drive-এ যায়নি।';
     bridge.openLink(d.cloudLink!);
@@ -1773,6 +1900,7 @@ class LiveRepository extends DocumentRepository {
 
   @override
   Future<String?> removeFromVault(String id) async {
+    if (HeadView._elsewhere(id)) return _changeAt([id], (r, own) => r.removeFromVault(own.single));
     final d = _find(id);
     if (d == null) return null;
     if (!canEditVault) return viewerNote;
@@ -1791,9 +1919,15 @@ class LiveRepository extends DocumentRepository {
 
   @override
   List<VaultDocument> trash() => [
+        ..._ownTrash(_shownSpace),
+        for (final r in _sisters) ...r._ownTrash(r._space),
+      ];
+
+  List<VaultDocument> _ownTrash(String spaceId) => [
         for (final d in _trash)
           VaultDocument(
-            id: d.id,
+            id: _viewId(d),
+            spaceId: spaceId,
             folderKey: '',
             fileName: d.newName,
             entity: _wsName,
@@ -1813,6 +1947,7 @@ class LiveRepository extends DocumentRepository {
 
   @override
   Future<String?> restoreFromTrash(String id) async {
+    if (HeadView._elsewhere(id)) return _changeAt([id], (r, own) => r.restoreFromTrash(own.single));
     final d = _trash.where((t) => t.id == id).firstOrNull;
     if (d == null) return null;
     if (!canEditVault) return viewerNote;
@@ -1830,6 +1965,7 @@ class LiveRepository extends DocumentRepository {
 
   @override
   Future<String?> deleteForever(String id, {bool alsoCloud = false}) async {
+    if (HeadView._elsewhere(id)) return _changeAt([id], (r, own) => r.deleteForever(own.single, alsoCloud: alsoCloud));
     final d = _trash.where((t) => t.id == id).firstOrNull;
     if (d == null) return null;
     if (!canEditVault) return viewerNote;
@@ -1849,6 +1985,13 @@ class LiveRepository extends DocumentRepository {
 
   @override
   Future<String?> emptyTrash({bool alsoCloud = false}) async {
+    if (_sisters.any((r) => r._trash.isNotEmpty)) {
+      return _changeAt([for (final d in trash()) d.id], (r, _) => r._emptyTrash(alsoCloud: alsoCloud));
+    }
+    return _emptyTrash(alsoCloud: alsoCloud);
+  }
+
+  Future<String?> _emptyTrash({required bool alsoCloud}) async {
     if (_trash.isEmpty) return 'Trash খালি।';
     if (!canEditVault) return viewerNote;
     if (_busy != null) return 'An operation is already in progress.';
@@ -1915,6 +2058,7 @@ class LiveRepository extends DocumentRepository {
 
   @override
   Future<String?> rejectMany(Iterable<String> ids) async {
+    if (ids.any(HeadView._elsewhere)) return _changeAt(ids, (r, own) => r.rejectMany(own));
     if (!canEditVault) return viewerNote;
     var n = 0;
     for (final id in ids.toList()) {
@@ -1928,6 +2072,7 @@ class LiveRepository extends DocumentRepository {
 
   @override
   Future<String?> removeMany(Iterable<String> ids) async {
+    if (ids.any(HeadView._elsewhere)) return _changeAt(ids, (r, own) => r.removeMany(own));
     if (!canEditVault) return viewerNote;
     var n = 0;
     for (final id in ids.toList()) {
@@ -1953,13 +2098,15 @@ class LiveRepository extends DocumentRepository {
   @override
   Future<String?> exportReminders({String? id}) async {
     final items = [
-      for (final d in _filed)
-        if (d.expiry != null && (id == null || d.id == id))
+      for (final r in _vaults)
+      for (final d in r._filed)
+        if (d.expiry != null && (id == null || r._viewId(d) == id))
           ExpiryReminder(
-            id: d.id.substring(0, 24),
+            // The same file in two companies is two reminders.
+            id: '${d.id.substring(0, 24)}${identical(r, this) ? '' : '-${r._space.substring(0, r._space.length.clamp(0, 8))}'}',
             title: d.newName,
             expiry: d.expiry!,
-            detail: '${_cat(d).en} · $_wsName · RAR SmartDocs',
+            detail: '${r._cat(d).en} · ${r._wsName} · RAR SmartDocs',
           ),
     ];
     if (items.isEmpty) return 'কোনো document-এ মেয়াদের তারিখ নেই।';
@@ -1983,20 +2130,24 @@ class LiveRepository extends DocumentRepository {
 
   Future<String?> exportSelection(Set<String>? ids) async {
     if (_busy != null) return 'An operation is already in progress.';
-    final filed = _filed.where((d) => ids == null || ids.contains(d.id)).toList();
+    final filed = [
+      for (final r in _vaults)
+        for (final d in r._filed)
+          if (ids == null || ids.contains(r._viewId(d))) (r, d),
+    ];
     if (filed.isEmpty) return 'Export করার মতো কোনো filed document নেই।';
     _setBusy('ZIP বানানো হচ্ছে…');
     try {
       final archive = Archive();
       final used = <String>{};
       var missing = 0;
-      for (final d in filed) {
-        final bytes = await bridge.loadOriginal(_blob(d.id));
+      for (final (r, d) in filed) {
+        final bytes = await bridge.loadOriginal(r._blob(d.id));
         if (bytes == null) {
           missing++;
           continue;
         }
-        final segments = _folders(d).map(_safeSegment).toList();
+        final segments = r._folders(d).map(_safeSegment).toList();
         final name = _safeSegment(d.newName);
         var path = [...segments, name].join('/');
         var n = 2;

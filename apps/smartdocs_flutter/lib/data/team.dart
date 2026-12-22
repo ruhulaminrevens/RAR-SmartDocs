@@ -205,6 +205,7 @@ extension TeamVault on LiveRepository {
   /// Toggles per-document OCR privacy. When enabled, OCR text stays local and
   /// is scrubbed from Supabase on the next team sync.
   Future<String?> setDocumentOcrPrivate(String id, bool keepLocal) async {
+    if (HeadView._elsewhere(id)) return _changeAt([id], (r, own) => r.setDocumentOcrPrivate(own.single, keepLocal));
     final d = _find(id);
     if (d == null) return null;
     if (!canEditVault) return viewerNote;

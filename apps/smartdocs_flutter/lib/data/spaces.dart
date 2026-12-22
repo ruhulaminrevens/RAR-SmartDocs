@@ -77,6 +77,7 @@ extension VaultDirectory on LiveRepository {
 
   void _activate(String id) {
     _space = id;
+    _sisterCache = null;
     // A server-linked Drive is the person's, so it carries over to the new
     // vault; only an hour-long browser token belongs to one vault.
     if (!driveLinked) _token = null;
@@ -100,6 +101,8 @@ extension VaultDirectory on LiveRepository {
     final id = sha256.convert(utf8.encode('$kind:$clean:${DateTime.now().microsecondsSinceEpoch}')).toString();
     bridge.writeSetting('${_prefixFor(id)}workspace.v1', jsonEncode({'name': clean, 'kind': kind}));
     bridge.writeSetting(_indexKey, jsonEncode([...all.map((w) => w.id), id]));
+    _sisterCache = null;
+    _wrote();
     return VaultSpace(id, clean, kind);
   }
 

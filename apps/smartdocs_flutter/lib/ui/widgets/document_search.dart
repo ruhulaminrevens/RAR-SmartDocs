@@ -21,9 +21,9 @@ class DocumentHit {
   static List<DocumentHit> from(DocumentRepository repo) => [
     for (final d in repo.reviewQueue())
       if (d.decision == Decision.waiting)
-        DocumentHit(d.id, d.fileName, d.suggestion, true, '${d.newName} ${d.textSnippet}'),
+        DocumentHit(d.id, d.fileName, [if (d.space.isNotEmpty) d.space, d.suggestion].join(' · '), true, '${d.newName} ${d.textSnippet}'),
     for (final d in repo.documents())
-      DocumentHit(d.id, d.fileName, '${d.docType} · ${d.originalName}', false,
+      DocumentHit(d.id, d.fileName, [if (d.spaceId.isNotEmpty) d.entity, d.docType, d.originalName].join(' · '), false,
           '${d.entity} ${d.folderKey} ${d.searchText} ${d.expires}'),
   ];
 }

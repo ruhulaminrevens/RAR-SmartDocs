@@ -259,6 +259,24 @@
       location.reload();
     }
   };
+  // One picture for the profile photo or a company logo.
+  window.smartdocsPickPicture = () => new Promise((resolve, reject) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/png,image/jpeg,image/webp';
+    input.style.display = 'none';
+    input.addEventListener('cancel', () => { input.remove(); resolve(null); });
+    input.addEventListener('change', async () => {
+      const file = input.files[0];
+      input.remove();
+      if (!file) return resolve(null);
+      if (file.size > 15 * 1024 * 1024) return reject(new Error('Picture too large'));
+      try { resolve(new Uint8Array(await file.arrayBuffer())); } catch (error) { reject(error); }
+    });
+    document.body.appendChild(input);
+    input.click();
+  });
+
   window.smartdocsBackup = () => new Promise((resolve, reject) => {
     const input = document.createElement('input');
     input.type = 'file';

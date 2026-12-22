@@ -59,6 +59,7 @@ class IntakeItem {
   final String id;
   const IntakeItem({
     this.id = '',
+    this.space = '',
     required this.fileName,
     required this.source,
     required this.sourceLabel,
@@ -67,6 +68,8 @@ class IntakeItem {
     required this.status,
   });
 
+  /// The vault it is in, when several are shown together.
+  final String space;
   final String fileName;
   final IntakeSource source;
   final String sourceLabel;
@@ -110,7 +113,11 @@ class ReviewItem {
     this.readNote,
     this.expiry,
     this.filingStatus,
+    this.space = '',
   });
+
+  /// The vault it is in, when several are shown together.
+  final String space;
 
   /// Why no text could be read, when the reader failed.
   final String? readNote;
@@ -214,6 +221,7 @@ class VaultDocument {
     required this.size,
     required this.history,
     this.id = '',
+    this.spaceId = '',
     this.folderKey = '',
     this.mime = '',
     this.driveLink,
@@ -241,6 +249,9 @@ class VaultDocument {
   final String categoryCode;
   final String? year;
   final String id;
+
+  /// The vault it is in, when several are shown together ([entity] is its name).
+  final String spaceId;
   final String folderKey;
   final String mime;
   final String? driveLink;
@@ -321,8 +332,11 @@ typedef PreviewLoader = Future<Uint8List?> Function(String id);
 
 /// One recent change in the vault, for the dashboard's activity list.
 class ActivityItem {
-  const ActivityItem({required this.docId, required this.fileName, required this.title, required this.detail, required this.when, required this.waiting});
+  const ActivityItem({required this.docId, required this.fileName, required this.title, required this.detail, required this.when, required this.waiting, this.space = ''});
   final String docId;
+
+  /// The vault it is in, when several are shown together.
+  final String space;
   final String fileName;
   final String title;
   final String detail;

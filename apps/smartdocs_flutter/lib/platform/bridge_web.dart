@@ -13,6 +13,9 @@ PlatformBridge createPlatformBridge() => WebBridge();
 @JS('smartdocsBackup')
 external JSPromise<JSUint8Array?> _backup();
 
+@JS('smartdocsPickPicture')
+external JSPromise<JSUint8Array?> _pickPicture();
+
 @JS('smartdocsInstall')
 external JSPromise<JSString> _install();
 
@@ -162,6 +165,9 @@ PickedFile _toPicked(_Record r) =>
 class WebBridge implements PlatformBridge {
   @override
   Future<Uint8List?> pickBackup() async => (await _backup().toDart)?.toDart;
+
+  @override
+  Future<Uint8List?> pickPicture() async => (await _pickPicture().toDart)?.toDart;
 
   @override
   Future<String> installApp() async => (await _install().toDart).toDart;

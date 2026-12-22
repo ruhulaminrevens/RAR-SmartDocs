@@ -6,6 +6,7 @@ import '../../data/repository.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../widgets/scanner.dart';
+import '../widgets/companies_panel.dart';
 import '../widgets/group_panel.dart';
 import '../widgets/smart_folders.dart';
 import '../widgets/aurora.dart';
@@ -40,6 +41,7 @@ class CommandCenterScreen extends StatelessWidget {
     required this.onDocument,
     this.onGroupDocument,
     required this.onFolder,
+    this.onCompany,
   });
 
   final DocumentRepository repository;
@@ -55,11 +57,15 @@ class CommandCenterScreen extends StatelessWidget {
   final void Function(String spaceId, String docId)? onGroupDocument;
   final ValueChanged<SmartFolder> onFolder;
 
+  /// Opens the vault page on one vault's documents (Head view).
+  final ValueChanged<String>? onCompany;
+
   @override
   Widget build(BuildContext context) {
     final busy = repository.busyMessage != null;
     final demo = repository.isSample;
     final empty = repository.isEmpty;
+    final all = repository is LiveRepository && (repository as LiveRepository).showsAll;
     final folders = SmartFolders(repo: repository, onOpen: onFolder, onAll: onOpenVault);
     final waiting = repository.waitingCount;
     final storage = repository.storage();
@@ -70,7 +76,7 @@ class CommandCenterScreen extends StatelessWidget {
             onBackup: onBackup, onStorage: onStorage)
       else ...[
         PageHeader(
-          kicker: 'COMMAND CENTER · ${repository.workspace.name.toUpperCase()}',
+          kicker: 'COMMAND CENTER · ${repository.workspace.name.toUpperCase()}${all ? ' + ALL COMPANIES' : ''}',
           title: 'Document overview',
           actions: [
             if (demo) const SampleBanner()
@@ -112,6 +118,7 @@ class CommandCenterScreen extends StatelessWidget {
           ],
         ),
         _KpiGrid(kpis: repository.kpis(), onTap: [onOpenVault, onOpenReview, onOpenVault, null]),
+        if (all && onCompany != null) CompaniesPanel(live: repository as LiveRepository, onOpen: onCompany!),
         if (!demo && repository is LiveRepository)
           _Insights(
             live: repository as LiveRepository,
@@ -440,7 +447,7 @@ class _Insights extends StatelessWidget {
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(e.title, style: const TextStyle(fontWeight: FontWeight.w600)),
-                      Text(e.fileName, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodySmall),
+                      Text([if (e.space.isNotEmpty) e.space, e.fileName].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodySmall),
                     ]),
                   ),
                   Text(ago(e.when), style: t.bodySmall),
@@ -514,7 +521,7 @@ class _IntakeTable extends StatelessWidget {
                     onTap: () => onDocument(item.id, item.status == DocStatus.review),
                     leading: Icon(sourceIcon(item.source), color: Palette.of(context).accent),
                     title: Text(item.fileName, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    subtitle: Text(item.filedAs, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle: Text([if (item.space.isNotEmpty) item.space, item.filedAs].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
                     trailing: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 100),
                       child: StatusChip(tone: toneForStatus(item.status), label: labelForStatus(item.status))),
                   ),
@@ -580,7 +587,8 @@ class _IntakeTable extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(item.fileName, style: const TextStyle(fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis),
-                Text(item.sourceLabel, style: TextStyle(color: Palette.of(context).dim, fontSize: 12)),
+                Text([if (item.space.isNotEmpty) item.space, item.sourceLabel].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: Palette.of(context).dim, fontSize: 12)),
               ],
             ),
           ),

@@ -135,6 +135,10 @@ abstract class PlatformBridge {
 
   Future<Uint8List?> pickBackup();
 
+  /// One picture (JPG, PNG or WebP, up to 15 MB) for a profile photo or a
+  /// company logo; null when the person cancels.
+  Future<Uint8List?> pickPicture();
+
   /// Photographs pages with the camera (or picks photos on a computer) and
   /// returns them as JPEGs in order, turned and cleaned up as the person
   /// chose. Empty when they cancel.
