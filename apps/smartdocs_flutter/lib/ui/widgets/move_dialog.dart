@@ -88,7 +88,7 @@ class _MoveDialogState extends State<_MoveDialog> {
               Align(
                 alignment: Alignment.centerLeft,
                 child: PrimaryButton(
-                  label: 'নতুন category: "${_query.text.trim()}"',
+                  label: 'Create "${_query.text.trim()}"',
                   icon: Icons.create_new_folder_outlined,
                   onPressed: _create,
                 ),

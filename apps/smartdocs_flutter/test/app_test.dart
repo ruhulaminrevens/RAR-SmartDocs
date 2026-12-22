@@ -37,10 +37,10 @@ void main() {
     expect(find.text('3 files'), findsOneWidget);
     await tester.tap(find.text('Licences'));
     await tester.pumpAndSettle();
-    expect(find.text('Export results (3)'), findsOneWidget);
+    expect(find.text('Export (3)'), findsOneWidget);
     await tester.tap(find.text('Exit folder'));
     await tester.pumpAndSettle();
-    expect(find.text('Export results (4)'), findsOneWidget);
+    expect(find.text('Export (4)'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -90,7 +90,7 @@ void main() {
 
   testWidgets('phone welcome opens restore and shows WhatsApp instructions', (tester) async {
     await pumpAt(tester, const Size(360, 800), demo: false);
-    expect(find.text('Add documents').hitTestable(), findsOneWidget);
+    expect(find.text('Add files').hitTestable(), findsOneWidget);
     await tester.ensureVisible(find.text('WhatsApp attachments'));
     await tester.tap(find.text('WhatsApp attachments'));
     await tester.pumpAndSettle();
@@ -98,7 +98,7 @@ void main() {
     await tester.ensureVisible(find.text('Backup & restore'));
     await tester.tap(find.text('Backup & restore'));
     await tester.pumpAndSettle();
-    expect(find.text('Restore backup'), findsOneWidget);
+    expect(find.text('Restore'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -114,7 +114,7 @@ void main() {
     await tester.tap(find.text('Vault'));
     await tester.pumpAndSettle();
     expect(find.text('Your vault is empty'), findsOneWidget);
-    expect(find.text('Add documents'), findsOneWidget);
+    expect(find.text('Add files'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -225,7 +225,7 @@ void main() {
       PickedFile(name: 'Trade_License_2026.pdf', path: 'Trade_License_2026.pdf', mime: 'application/pdf', bytes: Uint8List.fromList(utf8.encode('a'))),
       PickedFile(name: 'photo.jpg', path: 'photo.jpg', mime: 'image/png', bytes: Uint8List.fromList(utf8.encode('b'))),
     ];
-    await tester.tap(find.text('Add documents').first);
+    await tester.tap(find.text('Add files').first);
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.textContaining('2টা file যোগ হয়েছে'), findsOneWidget);
     expect(find.text('Live intake'), findsOneWidget);
@@ -278,7 +278,7 @@ void main() {
     expect(find.text('Email দিয়ে sign in'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).last, 'owner@example.test');
-    await tester.tap(find.text('Sign-in link পাঠান'));
+    await tester.tap(find.text('Send link'));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Email দেখুন'), findsOneWidget);
     expect(cloud.calls, contains('POST /auth/v1/otp'));
@@ -316,8 +316,8 @@ void main() {
     await tester.tap(find.text('Email'));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Email server (SMTP)'), findsOneWidget);
-    await tester.ensureVisible(find.text('Hostinger mailbox'));
-    await tester.tap(find.text('Hostinger mailbox'));
+    await tester.ensureVisible(find.text('Hostinger'));
+    await tester.tap(find.text('Hostinger'));
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.byWidgetPredicate((w) => w is TextField && w.controller?.text == 'smtp.hostinger.com'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -338,7 +338,7 @@ void main() {
     await tester.tap(find.text('Email'));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Email server (SMTP)'), findsOneWidget);
-    expect(find.text('Members-এ যান'), findsOneWidget);
+    expect(find.text('Members'), findsNWidgets(2)); // sidebar + the button
     expect(tester.takeException(), isNull);
   });
 
@@ -370,7 +370,7 @@ void main() {
     await pumpAt(tester, const Size(360, 760), demo: false);
     await tester.tap(find.byTooltip('Search documents'));
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('Add documents to start searching'), findsOneWidget);
+    expect(find.text('Add files to start searching'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -392,7 +392,7 @@ void main() {
     await tap(find.byTooltip('Open menu'));
     await tap(find.text('Settings').last);
     await tester.enterText(find.byType(TextField).first,'Test Owner');
-    await tap(find.text('Save profile'));
+    await tap(find.text('Save'));
     expect(bridge.settings.values, contains('Test Owner'));
     await choose('Appearance');
     for (final label in ['Light','Dark','System default']) {
@@ -400,7 +400,7 @@ void main() {
       expect(bridge.settings['theme'],label.split(' ').first.toLowerCase());
     }
     await choose('Backup');
-    expect(find.text('Restore backup'),findsOneWidget);
+    expect(find.text('Restore'),findsOneWidget);
     await choose('App');
     expect(find.text('Install app'),findsOneWidget);
     await choose('Workspace');
@@ -481,16 +481,16 @@ void main() {
 
     // Fresh empty visit does not interrupt with What's new modal.
     expect(find.text("What's new"), findsNothing);
-    expect(find.text('Update & reload'), findsNothing);
+    expect(find.text('Update'), findsNothing);
 
     // Simulated new release deployed -> bottom compact Update & reload popup appears.
     bridge.emitUpdate('0.3.6');
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('New update ready v0.3.6'), findsOneWidget);
-    expect(find.text('Update & reload'), findsOneWidget);
+    expect(find.text('Update'), findsOneWidget);
 
     // Clicking Update & reload clears cache & marks whats_new.pending for next load.
-    await tester.tap(find.text('Update & reload'));
+    await tester.tap(find.text('Update'));
     await tester.pump();
     expect(bridge.cacheClearedAndReloaded, isTrue);
     expect(bridge.readSetting('whats_new.pending'), '1');

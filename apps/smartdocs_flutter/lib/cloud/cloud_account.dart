@@ -760,7 +760,7 @@ class CloudAccount extends ChangeNotifier implements TeamSync, DriveLink {
         'p_from_name': fromName.trim(),
       });
       await _loadMailSettings();
-      return 'Email server save হয়েছে। এখন "Test email পাঠান" চাপুন।';
+      return 'Email server save হয়েছে। এখন "Send test" চাপুন।';
     });
   }
 

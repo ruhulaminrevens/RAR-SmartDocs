@@ -132,7 +132,7 @@ class _MembersScreenState extends State<MembersScreen> {
         ),
       ),
       const SizedBox(height: 12),
-      PrimaryButton(label: 'Sign-in link পাঠান', icon: Icons.send_rounded, onPressed: cloud.busy ? null : _send),
+      PrimaryButton(label: 'Send link', icon: Icons.send_rounded, onPressed: cloud.busy ? null : _send),
       const SizedBox(height: 14),
       Text('Sign in ছাড়াও এই browser-এ file রাখা, সাজানো আর ZIP আগের মতোই চলবে।', style: monoStyle(context).copyWith(fontSize: 12)),
     ]);
@@ -148,11 +148,11 @@ class _MembersScreenState extends State<MembersScreen> {
         const SizedBox(height: 14),
         Wrap(spacing: 10, runSpacing: 10, children: [
           SecondaryButton(
-            label: 'আবার পাঠান',
+            label: 'Resend',
             icon: Icons.send_rounded,
             onPressed: cloud.busy ? null : () => widget.run(() => cloud.sendLink(cloud.linkSentTo!)),
           ),
-          SecondaryButton(label: 'অন্য email', onPressed: cloud.cancelLink),
+          SecondaryButton(label: 'Change email', onPressed: cloud.cancelLink),
         ]),
       ]);
 
@@ -169,19 +169,19 @@ class _MembersScreenState extends State<MembersScreen> {
         const SizedBox(height: 12),
         Wrap(spacing: 10, runSpacing: 10, children: [
           ChoiceChip(
-            label: const Text('Business · ১০ জন পর্যন্ত'),
+            label: const Text('Business (10)'),
             selected: _wsKind == 'company',
             onSelected: (_) => setState(() => _wsKind = 'company'),
           ),
           ChoiceChip(
-            label: const Text('Personal · ১০ জন পর্যন্ত'),
+            label: const Text('Personal (10)'),
             selected: _wsKind == 'personal',
             onSelected: (_) => setState(() => _wsKind = 'personal'),
           ),
         ]),
         const SizedBox(height: 14),
         PrimaryButton(
-          label: 'Workspace বানান',
+          label: 'Create',
           icon: Icons.add_business_outlined,
           onPressed: cloud.busy
               ? null
@@ -211,7 +211,7 @@ class _MembersScreenState extends State<MembersScreen> {
         ),
         const SizedBox(height: 12),
         SecondaryButton(
-          label: 'সব company বানান',
+          label: 'Create all',
           icon: Icons.domain_add_outlined,
           onPressed: cloud.busy
               ? null
@@ -275,7 +275,7 @@ class _MembersScreenState extends State<MembersScreen> {
                   ]),
                 ),
                 SecondaryButton(
-                  label: 'বাতিল',
+                  label: 'Cancel',
                   color: Palette.of(context).red,
                   onPressed: cloud.busy ? null : () => widget.run(() => cloud.revokeInvite(i.id)),
                 ),
@@ -357,7 +357,7 @@ class _MembersScreenState extends State<MembersScreen> {
             ? 'আবার যোগ দিতে নতুন invite লাগবে।'
             : 'উনি আর এই workspace দেখতে পারবেন না। পরে আবার ডাকা যায়।'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('না')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('No')),
           TextButton(onPressed: () => Navigator.pop(context, true), child: Text(mine ? 'ছেড়ে দিন' : 'বাদ দিন')),
         ],
       ),
@@ -449,12 +449,12 @@ class _MembersScreenState extends State<MembersScreen> {
             }),
           ),
           SecondaryButton(
-            label: 'Email-এ পাঠান',
+            label: 'Email',
             icon: Icons.mail_outline_rounded,
             onPressed: cloud.busy ? null : () => widget.run(cloud.emailInvite),
           ),
           SecondaryButton(
-            label: 'WhatsApp-এ পাঠান',
+            label: 'WhatsApp',
             icon: Icons.chat_outlined,
             onPressed: () => cloud.shareOnWhatsApp(
                 'RAR SmartDocs-এ "${ws.name}" workspace-এ আপনাকে ডাকছি। এই link খুলে ${cloud.lastInviteEmail} দিয়ে sign in করুন: $link'),
@@ -514,7 +514,7 @@ class AuditScreen extends StatelessWidget {
                 ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text('Sign in করে workspace বানালে এখানে member যোগ, role বদল আর invite-এর হিসাব থাকবে।', style: t.bodySmall),
                     const SizedBox(height: 12),
-                    PrimaryButton(label: 'Members-এ যান', icon: Icons.group_outlined, onPressed: onOpenMembers),
+                    PrimaryButton(label: 'Members', icon: Icons.group_outlined, onPressed: onOpenMembers),
                   ])
                 : cloud.events.isEmpty
                     ? Text(cloud.canManage ? 'এখনো কিছু হয়নি।' : 'আপনার role-এ এখানে শুধু নিজের কাজ দেখা যায়, এখনো কিছু নেই।', style: t.bodySmall)

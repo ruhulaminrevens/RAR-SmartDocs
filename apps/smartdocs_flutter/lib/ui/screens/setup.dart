@@ -233,7 +233,7 @@ class _SetupScreenState extends State<SetupScreen> {
         content: Text('$count filed documents are waiting. New filings will also sync to the Google account you choose until you disconnect or reload.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          PrimaryButton(label: 'Continue to Google', onPressed: () => Navigator.pop(ctx, true)),
+          PrimaryButton(label: 'Continue', onPressed: () => Navigator.pop(ctx, true)),
         ],
       ),
     );
@@ -249,7 +249,7 @@ class _SetupScreenState extends State<SetupScreen> {
         content: Text('$count filed documents are waiting. SmartDocs uses least-scope AppFolder access (Apps/RAR SmartDocs) and checks SHA-256 after upload.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          PrimaryButton(label: 'Continue to Microsoft', onPressed: () => Navigator.pop(ctx, true)),
+          PrimaryButton(label: 'Continue', onPressed: () => Navigator.pop(ctx, true)),
         ],
       ),
     );
@@ -317,7 +317,7 @@ class _SetupScreenState extends State<SetupScreen> {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            PrimaryButton(label: 'Verify & sync', onPressed: submit),
+            PrimaryButton(label: 'Connect', onPressed: submit),
           ],
         );
       },
@@ -361,7 +361,7 @@ class _SetupScreenState extends State<SetupScreen> {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            PrimaryButton(label: 'Verify & sync', onPressed: submit),
+            PrimaryButton(label: 'Connect', onPressed: submit),
           ],
         );
       },
@@ -409,7 +409,7 @@ class _SetupScreenState extends State<SetupScreen> {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            FilledButton(onPressed: submit, child: const Text('Encrypt & continue')),
+            FilledButton(onPressed: submit, child: const Text('Encrypt')),
           ],
         );
       },
@@ -544,7 +544,7 @@ class _SetupScreenState extends State<SetupScreen> {
             style: t.bodySmall),
         if (widget.onOpenMembers != null) ...[
           const SizedBox(height: 12),
-          SecondaryButton(label: 'Members-এ যান', icon: Icons.group_outlined, onPressed: widget.onOpenMembers),
+          SecondaryButton(label: 'Members', icon: Icons.group_outlined, onPressed: widget.onOpenMembers),
         ],
       ];
     }
@@ -584,8 +584,8 @@ class _SetupScreenState extends State<SetupScreen> {
       ]),
       const SizedBox(height: 14),
       Wrap(spacing: 10, runSpacing: 10, children: [
-        ActionChip(label: const Text('Hostinger mailbox'), onPressed: _hostinger),
-        ActionChip(label: const Text('Gmail (App Password)'), onPressed: _gmail),
+        ActionChip(label: const Text('Hostinger'), onPressed: _hostinger),
+        ActionChip(label: const Text('Gmail'), onPressed: _gmail),
       ]),
       const SizedBox(height: 14),
       field(_smtpHost, 'SMTP server', hint: 'smtp.hostinger.com'),
@@ -624,7 +624,7 @@ class _SetupScreenState extends State<SetupScreen> {
                   }),
         ),
         SecondaryButton(
-          label: 'Test email পাঠান',
+          label: 'Send test',
           icon: Icons.send_rounded,
           onPressed: busy || m == null ? null : () => widget.run(cloud.sendTestMail),
         ),
@@ -694,7 +694,7 @@ class _SetupScreenState extends State<SetupScreen> {
         ? 'Google-এর Client ID যুক্ত হলে এখানে "Connect" চালু হবে। ততক্ষণ file এই browser-এ থাকে, আর Export ZIP দিয়ে যেকোনো সময় নামাতে পারেন।'
         : s.connected
             ? 'যুক্ত${account == null ? '' : ' ($account)'}। ${s.inCloud}টা file Drive-এ যাচাই করা, ${s.waitingForCloud}টা বাকি।'
-                '${linked ? ' দিনের পর দিন connect থাকবে, নিজে নিজে নতুন অনুমতি নেয়।' : lasting ? ' এখন প্রায় ১ ঘণ্টার connect। দিনের পর দিন রাখতে "দিনের পর দিন রাখুন" একবার চাপুন।' : ' Sign in করলে Drive দিনের পর দিন connect থাকবে; না হলে প্রায় ১ ঘণ্টা।'}'
+                '${linked ? ' দিনের পর দিন connect থাকবে, নিজে নিজে নতুন অনুমতি নেয়।' : lasting ? ' এখন প্রায় ১ ঘণ্টার connect। দিনের পর দিন রাখতে "Stay linked" একবার চাপুন।' : ' Sign in করলে Drive দিনের পর দিন connect থাকবে; না হলে প্রায় ১ ঘণ্টা।'}'
             : 'App শুধু নিজের বানানো "RAR SmartDocs" folder আর তার ভেতরের file দেখতে পায়। আপনার Drive-এর বাকি কিছুতে হাত দেয় না।'
                 '${lasting ? ' একবার connect করলেই দিনের পর দিন connect থাকবে।' : ''}';
 
@@ -705,10 +705,10 @@ class _SetupScreenState extends State<SetupScreen> {
       if (_tab == 'Import') section('File কোথা থেকে আসবে', [
         line(Icons.upload_file_outlined, 'এই device থেকে file',
             'ছবি (JPG, PNG, WebP), VCF আর PDF, একবারে অনেকগুলো। Window-এ টেনে এনে ছাড়লেও হয়।',
-            action: SecondaryButton(label: 'Add documents', onPressed: busy ? null : () => widget.run(() => repo.addFiles()))),
+            action: SecondaryButton(label: 'Add files', onPressed: busy ? null : () => widget.run(() => repo.addFiles()))),
         line(Icons.folder_open_outlined, 'Folder scan (PC বা laptop)',
             'একটা folder বাছুন, যেমন Downloads বা অফিসের document folder। ভেতরের সব sub-folder সহ ছবি আর PDF নেওয়া হয়। একই file দুবার এলে বাদ যায়।',
-            action: SecondaryButton(label: 'Scan a folder', onPressed: busy ? null : () => widget.run(() => repo.addFiles(folder: true)))),
+            action: SecondaryButton(label: 'Scan folder', onPressed: busy ? null : () => widget.run(() => repo.addFiles(folder: true)))),
         line(Icons.document_scanner_outlined, 'Camera scan',
             'Phone-এর camera দিয়ে কাগজের নথির এক বা একাধিক পাতার ছবি তুলুন। পাতা ঘোরানো, বাদ দেওয়া আর পরিষ্কার করার পর একটা PDF হয়ে vault-এ যায়।',
             action: SecondaryButton(label: 'Camera scan', onPressed: busy ? null : () => widget.run(repo.scanDocument))),
@@ -717,7 +717,7 @@ class _SetupScreenState extends State<SetupScreen> {
                 'Computer: WhatsApp Desktop বা Web থেকে Download করে Downloads folder scan করুন। '
                 'প্রতিটা নতুন file নিজে থেকে আনতে WhatsApp Business API লাগবে (Meta-র অনুমোদন দরকার)।'),
         line(Icons.phone_android_outlined, 'Phone (Android, iPhone)',
-            'Phone-এর browser-এ এই site খুলে Add documents বা Camera scan ব্যবহার করুন। Install করলে app-এর মতো আলাদা window-এ খোলে, internet না থাকলেও খোলে। iPhone-এ Share → Add to Home Screen।'),
+            'Phone-এর browser-এ এই site খুলে Add files বা Camera scan ব্যবহার করুন। Install করলে app-এর মতো আলাদা window-এ খোলে, internet না থাকলেও খোলে। iPhone-এ Share → Add to Home Screen।'),
       ]),
       if (_tab == 'Storage') ...[
         section('Storage & Sync', [
@@ -805,7 +805,7 @@ class _SetupScreenState extends State<SetupScreen> {
                   if (s.connected || s.oneDriveConnected || s.webDavConnected || s.dropboxConnected) ...[
                     const SizedBox(height: 6),
                     PrimaryButton(
-                      label: 'Sync & migrate all clouds',
+                      label: 'Sync all',
                       icon: Icons.sync_rounded,
                       onPressed: busy ? null : () => widget.run(repo.syncAllClouds),
                     ),
@@ -825,7 +825,7 @@ class _SetupScreenState extends State<SetupScreen> {
                     children: [
                       if (repo is LiveRepository && s.connected && lasting && !linked) ...[
                         PrimaryButton(
-                          label: 'দিনের পর দিন রাখুন',
+                          label: 'Stay linked',
                           icon: Icons.all_inclusive_rounded,
                           onPressed: busy ? null : () => widget.run(repo.keepDriveConnected),
                         ),
@@ -1012,7 +1012,7 @@ class _SetupScreenState extends State<SetupScreen> {
           const SizedBox(height: 8),
           TextField(controller: _phone, maxLength: 24, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone (optional)', prefixIcon: Icon(Icons.phone_outlined))),
           const SizedBox(height: 10),
-          PrimaryButton(label: 'Save profile', icon: Icons.check, onPressed: () => widget.run(() async {
+          PrimaryButton(label: 'Save', icon: Icons.check, onPressed: () => widget.run(() async {
             if (_display.text.trim().isEmpty) return 'Enter a display name.';
             if (!RegExp(r'^[0-9০-৯ +()-]*$').hasMatch(_phone.text)) return 'Check your phone number.';
             repo.editProfile(_display.text, _phone.text);
@@ -1064,7 +1064,7 @@ class _SetupScreenState extends State<SetupScreen> {
               runSpacing: 8,
               children: [
                 PrimaryButton(
-                  label: 'Download encrypted',
+                  label: 'Encrypted',
                   icon: Icons.lock_outline_rounded,
                   onPressed: busy
                       ? null
@@ -1076,7 +1076,7 @@ class _SetupScreenState extends State<SetupScreen> {
                         },
                 ),
                 SecondaryButton(
-                  label: 'Download backup',
+                  label: 'Plain',
                   onPressed: busy ? null : () => widget.run(() => repo.backup()),
                 ),
               ],
@@ -1110,7 +1110,7 @@ class _SetupScreenState extends State<SetupScreen> {
                   children: [
                     if (one.available || repo.backupTarget == BackupTarget.google)
                       PrimaryButton(
-                        label: 'Encrypted cloud backup',
+                        label: 'Cloud backup',
                         icon: Icons.lock_outline_rounded,
                         onPressed: busy || (!s.connected && repo.backupTarget != BackupTarget.microsoft)
                             ? null
@@ -1125,7 +1125,7 @@ class _SetupScreenState extends State<SetupScreen> {
                       ),
                     if (one.available || repo.backupTarget == BackupTarget.google)
                       SecondaryButton(
-                        label: 'Back up now',
+                        label: 'Back up',
                         onPressed: busy || (!s.connected && repo.backupTarget != BackupTarget.microsoft)
                             ? null
                             : () async {
@@ -1158,7 +1158,7 @@ class _SetupScreenState extends State<SetupScreen> {
                   : 'সরাসরি restore করতে আগে Sources & storage-এ Google Drive connect করুন, অথবা Drive থেকে .smartdocs/.smartdocs.enc ফাইল ডাউনলোড করে নিচের Restore backup ব্যবহার করুন।',
               action: s.connected
                   ? SecondaryButton(
-                      label: 'Choose Drive backup',
+                      label: 'From Drive',
                       icon: Icons.history_rounded,
                       onPressed: busy ? null : () => _restoreFromGoogleDrive(repo),
                     )
@@ -1167,7 +1167,7 @@ class _SetupScreenState extends State<SetupScreen> {
             if (one.available)
               line(Icons.cloud_download_outlined, 'Restore from OneDrive',
                 'Select a verified backup (.smartdocs or .smartdocs.enc). Existing documents stay unchanged.',
-                action: SecondaryButton(label: 'Choose backup', onPressed: busy ? null : () => widget.run(() => repo.restore(
+                action: SecondaryButton(label: 'Choose file', onPressed: busy ? null : () => widget.run(() => repo.restore(
                   (source, count) => _confirmRestore(repo, source, count),
                   cloudPick: one.pick,
                   askPassphrase: _askUnlockPassphrase,
@@ -1175,7 +1175,7 @@ class _SetupScreenState extends State<SetupScreen> {
           ],
           line(Icons.restore_rounded, 'Restore from this device',
             'Local vault-এ .smartdocs, .smartdocs.enc (encrypted) অথবা .json বেছে নিন। একই ধরনের vault বাছুন। যাচাই শেষে নতুন file যোগ হবে। পুরোনো file বদলাবে না।',
-            action: SecondaryButton(label: 'Restore backup', onPressed: busy ? null : () => widget.run(() => repo.restore(
+            action: SecondaryButton(label: 'Restore', onPressed: busy ? null : () => widget.run(() => repo.restore(
               (source, count) => _confirmRestore(repo, source, count),
               askPassphrase: _askUnlockPassphrase,
             )))),
@@ -1185,20 +1185,20 @@ class _SetupScreenState extends State<SetupScreen> {
           line(
             Icons.system_update_alt_rounded,
             'App updates & cache',
-            'নতুন ভার্সন deploy হলে নিচে Update & reload popup আসবে। Clear cache & reload করলে শুধু app cache মুছে নতুন ভার্সন লোড হবে — আপনার vault-এর ফাইল ও settings নিরাপদ থাকবে।',
+            'নতুন ভার্সন deploy হলে নিচে Update popup আসবে। Clear cache করলে শুধু app cache মুছে নতুন ভার্সন লোড হবে — আপনার vault-এর ফাইল ও settings নিরাপদ থাকবে।',
             action: Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
                 SecondaryButton(
-                  label: 'Check for update',
+                  label: 'Check updates',
                   icon: Icons.refresh_rounded,
                   onPressed: busy
                       ? null
                       : () => widget.run(() async {
                             final next = await repo.bridge.checkForUpdate();
                             if (next != null && next.isNotEmpty) {
-                              return 'নতুন update (v$next) পাওয়া গেছে — নিচের Update & reload বাটনে চাপ দিন।';
+                              return 'নতুন update (v$next) পাওয়া গেছে — নিচের Update বাটনে চাপ দিন।';
                             }
                             return 'আপনি সর্বশেষ সংস্করণে (v$currentAppVersion) আছেন।';
                           }),
@@ -1210,7 +1210,7 @@ class _SetupScreenState extends State<SetupScreen> {
                 ),
                 OutlinedButton.icon(
                   icon: Icon(Icons.cleaning_services_outlined, size: 18, color: Palette.of(context).red),
-                  label: Text('Clear cache & reload', style: TextStyle(color: Palette.of(context).red)),
+                  label: Text('Clear cache', style: TextStyle(color: Palette.of(context).red)),
                   style: OutlinedButton.styleFrom(
                     side: BorderSide(color: Palette.of(context).red.withAlpha(110)),
                     minimumSize: const Size(0, 44),

@@ -100,16 +100,19 @@ Color confidenceColor(BuildContext context, int pct) {
 
 /// Status pill: always a dot plus words, never colour alone.
 class StatusChip extends StatelessWidget {
-  const StatusChip({super.key, required this.tone, required this.label});
+  const StatusChip({super.key, required this.tone, required this.label, this.dense = false});
 
   final Tone tone;
   final String label;
+
+  /// Slimmer side padding, so a row of chips fits a phone width.
+  final bool dense;
 
   @override
   Widget build(BuildContext context) {
     final c = toneColor(context, tone);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      padding: EdgeInsets.symmetric(horizontal: dense ? 8 : 10, vertical: 3),
       decoration: BoxDecoration(
         color: c.withAlpha(24),
         borderRadius: BorderRadius.circular(AppRadii.chip),
@@ -120,7 +123,7 @@ class StatusChip extends StatelessWidget {
         children: [
           Container(width: 6, height: 6, decoration: BoxDecoration(color: c, shape: BoxShape.circle,
             boxShadow: [BoxShadow(color: c.withAlpha(150), blurRadius: 6)])),
-          const SizedBox(width: 6),
+          SizedBox(width: dense ? 5 : 6),
           Flexible(
             child: Text(
               label,

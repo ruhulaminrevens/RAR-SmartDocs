@@ -75,15 +75,23 @@ class CommandCenterScreen extends StatelessWidget {
           actions: [
             if (demo) const SampleBanner()
             else if (repository is LiveRepository && !(repository as LiveRepository).canEditVault)
-              const StatusChip(tone: Tone.review, label: 'Team vault · শুধু দেখা')
-            else ...[
-              SecondaryButton(label: 'Scan a folder', icon: Icons.folder_open_outlined,
-                  onPressed: busy ? null : () => run(() => repository.addFiles(folder: true))),
-              SecondaryButton(label: 'Camera scan', icon: Icons.document_scanner_outlined,
-                  onPressed: busy ? null : () => run(repository.scanDocument)),
-              PrimaryButton(label: 'Add documents', icon: Icons.add_rounded,
-                  onPressed: busy ? null : () => run(() => repository.addFiles())),
-            ],
+              const StatusChip(tone: Tone.review, label: 'View only')
+            else
+              // One row on a phone too: the main action first, short labels.
+              Builder(builder: (context) {
+                final phone = MediaQuery.sizeOf(context).width < 600;
+                return ButtonRow(
+                  flex: const [5, 4, 4],
+                  children: [
+                    PrimaryButton(label: 'Add files', icon: Icons.add_rounded, dense: true,
+                        onPressed: busy ? null : () => run(() => repository.addFiles())),
+                    SecondaryButton(label: phone ? 'Folder' : 'Scan folder', icon: Icons.folder_open_outlined, dense: true,
+                        onPressed: busy ? null : () => run(() => repository.addFiles(folder: true))),
+                    SecondaryButton(label: phone ? 'Camera' : 'Camera scan', icon: Icons.document_scanner_outlined, dense: true,
+                        onPressed: busy ? null : () => run(repository.scanDocument)),
+                  ],
+                );
+              }),
           ],
         ),
         ScanSurface(
@@ -473,7 +481,7 @@ class _Aside extends StatelessWidget {
                   child: TextButton.icon(
                     onPressed: onCalendar,
                     icon: const Icon(Icons.event_available_outlined, size: 18),
-                    label: const Text('Add reminders to calendar'),
+                    label: const Text('Add to calendar'),
                   ),
                 ),
               if (renewals.isEmpty)
@@ -570,9 +578,9 @@ class _Welcome extends StatelessWidget {
             ? 'PDF, ছবি বা vCard বেছে নিন। SmartDocs ধরন অনুযায়ী সাজাবে।'
             : 'Drop PDFs, images or vCards here.\nবাংলা ও ইংরেজি নথি পড়ার পর ধরন অনুযায়ী সাজাবে।',
         actions: [
-          _ScanButton(label: 'Add documents', icon: Icons.add_rounded,
+          _ScanButton(label: 'Add files', icon: Icons.add_rounded,
             onPressed: busy ? null : () => run(() => repository.addFiles())),
-          _ScanButton(label: 'Scan a folder', icon: Icons.folder_open_rounded, secondary: true,
+          _ScanButton(label: 'Scan folder', icon: Icons.folder_open_rounded, secondary: true,
             onPressed: busy ? null : () => run(() => repository.addFiles(folder: true))),
           _ScanButton(label: 'Camera scan', icon: Icons.document_scanner_outlined, secondary: true,
             onPressed: busy ? null : () => run(repository.scanDocument)),
@@ -607,7 +615,7 @@ class _Welcome extends StatelessWidget {
           childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           children: const [
             Text('Android phone-এ SmartDocs install করুন (Settings → App → Install app)। তারপর WhatsApp-এ ছবি বা PDF ধরে রেখে Share → SmartDocs চাপুন, নথি সরাসরি এখানে চলে আসবে। '
-                'Computer-এ WhatsApp থেকে ডাউনলোড করে Add documents দিয়ে দিন।'),
+                'Computer-এ WhatsApp থেকে ডাউনলোড করে Add files দিয়ে দিন।'),
           ],
         ),
       ])),

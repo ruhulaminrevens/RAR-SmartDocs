@@ -114,7 +114,7 @@ class _VaultScreenState extends State<VaultScreen> {
         content: const Text('৩০ দিনের মধ্যে Trash থেকে ফেরত আনা যাবে। পুরো মুছতে চাইলে পরে Trash থেকে "Delete forever" বা "Trash খালি করুন" দিন।'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-          SecondaryButton(label: 'Trash-এ সরান', color: Palette.of(context).red, onPressed: () => Navigator.pop(c, true)),
+          SecondaryButton(label: 'Trash', color: Palette.of(context).red, onPressed: () => Navigator.pop(c, true)),
         ],
       ),
     );
@@ -183,14 +183,14 @@ class _VaultScreenState extends State<VaultScreen> {
         actions: [
           if (repo.isSample) const SampleBanner(),
           if (documents.isNotEmpty) SecondaryButton(
-            label: 'Export results (${matches.length})',
+            label: 'Export (${matches.length})',
             icon: Icons.archive_outlined,
             onPressed: busy || matches.isEmpty || repo is! LiveRepository ? null
                 : () => widget.run(() => repo.exportSelection(matches.map((d) => d.id).toSet())),
           ),
           if (repo is LiveRepository && documents.isNotEmpty)
             SecondaryButton(
-              label: 'CSV report',
+              label: 'CSV',
               icon: Icons.table_view_outlined,
               onPressed: busy || matches.isEmpty ? null : () => widget.run(() async {
                 repo.bridge.download('SmartDocs-register.csv', registerCsv(matches, today), 'text/csv');
@@ -208,7 +208,7 @@ class _VaultScreenState extends State<VaultScreen> {
             ),
           if (documents.isNotEmpty) _ViewToggle(grid: _grid, onChanged: (g) => setState(() => _grid = g)),
           PrimaryButton(
-            label: 'Add documents',
+            label: 'Add files',
             icon: Icons.upload_rounded,
             onPressed: busy ? null : () => widget.run(() => repo.addFiles()),
           ),
@@ -241,7 +241,7 @@ class _VaultScreenState extends State<VaultScreen> {
             _pending = false;
             _expiry = 'All dates';
             _reset();
-          }), child: const Text('Reset filters')),
+          }), child: const Text('Reset')),
         if (pages > 1) ...[
           IconButton(tooltip: 'Previous page', onPressed: _page > 0 ? () => setState(() {
             _page--; _selectedId = null;
@@ -501,7 +501,7 @@ class _DocumentList extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  sample ? 'Sample documents' : storage.connected ? 'Drive connected · See file status' : 'Stored in this browser · Export a backup',
+                  sample ? 'Sample documents' : storage.connected ? 'Drive connected · See file status' : 'Stored in browser · Back up',
                   style: TextStyle(color: Palette.of(context).muted, fontSize: 13),
                 ),
               ),
@@ -831,7 +831,7 @@ class _DetailPanel extends StatelessWidget {
             ),
           const SizedBox(height: 6),
           if (!sample && doc.cloudProblem != null && onRetryCloud != null) ...[
-            SecondaryButton(label: 'আবার পাঠান', icon: Icons.cloud_upload_outlined, onPressed: onRetryCloud),
+            SecondaryButton(label: 'Retry', icon: Icons.cloud_upload_outlined, onPressed: onRetryCloud),
             const SizedBox(height: 8),
           ],
           // One compact row: the main action, the two everyday ones, and the
@@ -841,13 +841,13 @@ class _DetailPanel extends StatelessWidget {
             final rowAction = onEdit != null;
             final more = <PopupMenuEntry<String>>[
               if (rowAction && onMove != null)
-                _menuItem(context, 'move', Icons.drive_file_move_outline, 'Move to category…'),
+                _menuItem(context, 'move', Icons.drive_file_move_outline, 'Move'),
               if (doc.googleDriveVerified && doc.driveLink != null)
                 _menuItem(context, 'drive', Icons.open_in_new_rounded, 'Open in Drive'),
               if (doc.oneDriveVerified && doc.oneDriveLink != null && onOpenOneDrive != null)
                 _menuItem(context, 'onedrive', Icons.open_in_new_rounded, 'Open in OneDrive'),
               if (!sample && doc.expiryDate != null)
-                _menuItem(context, 'reminder', Icons.event_available_outlined, 'Reminder (.ics)'),
+                _menuItem(context, 'reminder', Icons.event_available_outlined, 'Reminder'),
               if (!sample && onToggleOcrPrivate != null)
                 _menuItem(
                   context,
@@ -1094,7 +1094,7 @@ class _TrashDialogState extends State<_TrashDialog> {
           actions: [
             if (items.isNotEmpty)
               SecondaryButton(
-                label: 'Trash খালি করুন (${items.length})',
+                label: 'Empty trash',
                 icon: Icons.delete_sweep_outlined,
                 color: p.red,
                 onPressed: () async {
@@ -1191,7 +1191,7 @@ class _SelectionBar extends StatelessWidget {
             Icon(Icons.check_circle_rounded, color: p.accent, size: 20),
             const SizedBox(width: 8),
             Expanded(child: Text('$countটা file বাছা হয়েছে', style: const TextStyle(fontWeight: FontWeight.w600))),
-            TextButton(onPressed: onAll, style: small, child: const Text('এই page-এর সব')),
+            TextButton(onPressed: onAll, style: small, child: const Text('Select page')),
             TextButton(onPressed: onClear, style: small, child: const Text('Clear')),
           ]),
           const SizedBox(height: 8),
@@ -1200,8 +1200,8 @@ class _SelectionBar extends StatelessWidget {
             child: ButtonRow(
               flex: const [1, 1],
               children: [
-                PrimaryButton(label: 'Move to…', icon: Icons.drive_file_move_outline, dense: true, onPressed: onMove),
-                SecondaryButton(label: 'Trash-এ সরান', icon: Icons.delete_outline_rounded, color: p.red, dense: true, onPressed: onRemove),
+                PrimaryButton(label: 'Move', icon: Icons.drive_file_move_outline, dense: true, onPressed: onMove),
+                SecondaryButton(label: 'Trash', icon: Icons.delete_outline_rounded, color: p.red, dense: true, onPressed: onRemove),
               ],
             ),
           ),

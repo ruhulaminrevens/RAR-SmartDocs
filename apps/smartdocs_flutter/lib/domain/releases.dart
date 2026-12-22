@@ -15,9 +15,17 @@ class ReleaseNote {
   final List<String> highlights;
 }
 
-const currentAppVersion = '0.4.5';
+const currentAppVersion = '0.4.6';
 
 const releaseNotes = <ReleaseNote>[
+  ReleaseNote(
+    version: '0.4.6',
+    date: '2026-12-22',
+    highlights: [
+      'Buttons across the app now use short English labels of one or two words (Add files, Select all, Move, Retry, Send link, Stay linked), so rows stay compact.',
+      'Lines that spilled one or two words onto a new line are shorter: review status chips sit on one line, the "Files to" path stays on one line, and Add files, Folder and Camera share one row on Home.',
+    ],
+  ),
   ReleaseNote(
     version: '0.4.5',
     date: '2026-12-22',

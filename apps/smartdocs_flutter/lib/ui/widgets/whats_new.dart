@@ -276,7 +276,7 @@ class UpdateAvailableBanner extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     minimumSize: const Size(0, 36),
                   ),
-                  child: const Text('Update & reload'),
+                  child: const Text('Update'),
                 ),
                 const SizedBox(width: 2),
                 IconButton(

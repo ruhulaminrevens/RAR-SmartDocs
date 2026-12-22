@@ -116,7 +116,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
               onPressed: () => widget.run(() => widget.repository.openPreview(item.id)),
             ),
           if (waiting > 0 && (approved || waiting > 1))
-            SecondaryButton(label: 'Next pending', icon: Icons.skip_next_rounded, onPressed: () {
+            SecondaryButton(label: 'Next', icon: Icons.skip_next_rounded, onPressed: () {
               for (var n = 1; n <= queue.length; n++) {
                 final i = (_selected + n) % queue.length;
                 if (queue[i].decision == Decision.waiting) {
@@ -146,29 +146,35 @@ class _ReviewScreenState extends State<ReviewScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    _picked.isEmpty ? 'একসাথে কয়েকটা file বেছে এক category-তে রাখুন' : '${_picked.length}টা file বাছা হয়েছে',
+                    _picked.isEmpty ? 'কয়েকটা file বেছে একসাথে সরান' : '${_picked.length}টা file বাছা হয়েছে',
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                 ),
-                if (_picked.isNotEmpty)
+                if (_picked.isNotEmpty) ...[
+                  TextButton(
+                    onPressed: () => setState(() => _picked.addAll([for (final q in queue) if (q.decision == Decision.waiting) q.id])),
+                    style: TextButton.styleFrom(minimumSize: const Size(44, 36), padding: const EdgeInsets.symmetric(horizontal: 8)),
+                    child: const Text('All'),
+                  ),
                   TextButton(
                     onPressed: () => setState(_picked.clear),
-                    style: TextButton.styleFrom(minimumSize: const Size(44, 36), padding: const EdgeInsets.symmetric(horizontal: 10)),
+                    style: TextButton.styleFrom(minimumSize: const Size(44, 36), padding: const EdgeInsets.symmetric(horizontal: 8)),
                     child: const Text('Clear'),
                   ),
+                ],
               ]),
               const SizedBox(height: 10),
               ButtonRow(
-                flex: [_picked.isEmpty ? 4 : 3, 4, if (_picked.isNotEmpty) 3],
                 children: [
-                  SecondaryButton(
-                    label: _picked.isEmpty ? 'সব pending বাছুন' : 'সব বাছুন',
-                    icon: _picked.isEmpty ? Icons.select_all_rounded : null,
-                    dense: true,
-                    onPressed: () => setState(() => _picked.addAll([for (final q in queue) if (q.decision == Decision.waiting) q.id])),
-                  ),
+                  if (_picked.isEmpty)
+                    SecondaryButton(
+                      label: 'Select all',
+                      icon: Icons.select_all_rounded,
+                      dense: true,
+                      onPressed: () => setState(() => _picked.addAll([for (final q in queue) if (q.decision == Decision.waiting) q.id])),
+                    ),
                   PrimaryButton(
-                    label: 'Move to…',
+                    label: 'Move',
                     icon: Icons.drive_file_move_outline,
                     dense: true,
                     onPressed: _picked.isEmpty || widget.repository.isSample || widget.repository.busyMessage != null
@@ -213,7 +219,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
               content: Text('${item.fileName} will be removed from this queue. The source file stays unchanged.'),
               actions: [
                 TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-                TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Reject file')),
+                TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Reject')),
               ],
             ));
             if (ok == true && mounted) widget.run(() => widget.repository.reject(item.id));
@@ -458,15 +464,16 @@ class _Viewer extends StatelessWidget {
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(border: Border(top: BorderSide(color: Palette.of(context).line))),
             child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: 6,
+              runSpacing: 6,
               children: [
-                const StatusChip(tone: Tone.muted, label: 'Original kept unchanged'),
+                const StatusChip(tone: Tone.muted, label: 'Original safe', dense: true),
                 StatusChip(
                   tone: repository.isSample || item.textSnippet.trim().isNotEmpty ? Tone.info : Tone.review,
-                  label: repository.isSample || item.textSnippet.trim().isNotEmpty ? 'Text read: বাংলা + English' : 'No text could be read',
+                  label: repository.isSample || item.textSnippet.trim().isNotEmpty ? 'OCR: BN + EN' : 'No text read',
+                  dense: true,
                 ),
-                const StatusChip(tone: Tone.ok, label: 'No duplicate found'),
+                const StatusChip(tone: Tone.ok, label: 'No duplicate', dense: true),
               ],
             ),
           ),
@@ -716,16 +723,22 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
           ],
           Text('Files to', style: t.labelMedium),
           const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              for (var i = 0; i < item.destination.length; i++) ...[
-                _Crumb(text: item.destination[i], last: i == item.destination.length - 1),
-                if (i < item.destination.length - 1) Text('/', style: TextStyle(color: Palette.of(context).dim)),
+          // One line: the path scrolls sideways, the target folder in view.
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            reverse: true,
+            child: Row(
+              children: [
+                for (var i = 0; i < item.destination.length; i++) ...[
+                  _Crumb(text: item.destination[i], last: i == item.destination.length - 1),
+                  if (i < item.destination.length - 1)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      child: Icon(Icons.chevron_right_rounded, size: 16, color: Palette.of(context).dim),
+                    ),
+                ],
               ],
-            ],
+            ),
           ),
           const SizedBox(height: 10),
           Container(
@@ -833,7 +846,7 @@ class _Crumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: last ? Palette.of(context).selection : Palette.of(context).wash,
         borderRadius: BorderRadius.circular(8),

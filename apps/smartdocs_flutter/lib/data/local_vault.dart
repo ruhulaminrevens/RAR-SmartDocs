@@ -212,7 +212,7 @@ String cloudProblemText(String raw) {
   if (e.contains('404')) return 'Drive-এ গন্তব্য folder-টা পাওয়া যায়নি (মুছে বা সরানো হয়েছে)। আবার পাঠালে নতুন folder বানাবে।';
   if (e.contains('413') || e.contains('too large')) return 'File-টা Drive-এ এক বারে পাঠানোর জন্য খুব বড়।';
   if (e.contains('failed to fetch') || e.contains('offline') || e.contains('network') || e.contains('timeout')) {
-    return 'Internet বা Google-এর সাথে যোগাযোগ কেটে গিয়েছিল। আবার পাঠান।';
+    return 'Internet বা Google-এর সাথে যোগাযোগ কেটে গিয়েছিল। Retry চাপুন।';
   }
   final short = raw.length > 140 ? '${raw.substring(0, 140)}…' : raw;
   return 'Drive-এ পাঠানো যায়নি: $short';
@@ -946,7 +946,7 @@ class LiveRepository extends DocumentRepository {
       Kpi(
         label: 'Renewals in 60 days',
         value: '${soon.where((r) => r.daysLeft >= 0).length}',
-        note: soon.isEmpty ? 'No expiry dates found yet' : '${soon.first.title}: ${soon.first.daysLeft} days',
+        note: soon.isEmpty ? 'No expiry dates' : '${soon.first.title}: ${soon.first.daysLeft} days',
         trend: _trend(_docs.where((d) => d.expiry != null)),
       ),
       Kpi(

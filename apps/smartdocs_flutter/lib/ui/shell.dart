@@ -942,8 +942,8 @@ class _StorageMeter extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             storage.connected || storage.inCloud > 0
-                ? '${storage.inCloud} of ${storage.filesInVault} files আপনার নিজের Drive-এ যাচাই করা'
-                : '${storage.filesInVault} files · ${formatSize(storage.bytesInVault)} · Drive এখনো যুক্ত হয়নি',
+                ? '${storage.inCloud}/${storage.filesInVault} files Drive-এ যাচাই করা'
+                : '${storage.filesInVault} ${storage.filesInVault == 1 ? 'file' : 'files'} · ${formatSize(storage.bytesInVault)} · Drive off',
             style: TextStyle(color: Palette.of(context).muted, fontSize: 12),
           ),
         ],

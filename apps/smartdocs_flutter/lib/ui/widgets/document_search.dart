@@ -118,7 +118,7 @@ class _DocumentSearchState extends State<DocumentSearch> {
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Icon(_index.isEmpty ? Icons.folder_outlined : Icons.search_off, size: 32),
                 const SizedBox(height: Space.sm),
-                Text(_index.isEmpty ? 'Add documents to start searching' : 'No matching documents',
+                Text(_index.isEmpty ? 'Add files to start searching' : 'No matching documents',
                     style: Theme.of(context).textTheme.titleMedium, textAlign: TextAlign.center),
                 if (_index.isNotEmpty)
                   TextButton(onPressed: _clear, child: const Text('Show all documents')),
