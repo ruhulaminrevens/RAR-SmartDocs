@@ -1,4 +1,13 @@
 # RAR SmartDocs — Project State / Handover
+
+## 22 December 2026 · Personal as the head of all companies, company switcher, logos (v0.4.15)
+
+- **Head view (`lib/data/head.dart`)**: while the first Personal vault is open, the read models (documents, folders, review queue, KPIs, renewals, activity, trash, export) cover every local vault. Documents of another vault carry the id `vaultId::documentId`. Reads go to a read-only copy of that vault; changes open the owning vault, run there with the app busy, and close it. Nothing is copied or merged in storage. Team vaults are not included (the group panel covers them). Cloud sync, storage counts and backups stay per vault.
+- **Rule for later changes**: a method that takes a document id must route ids of other vaults (`HeadView._elsewhere`), and the vault on screen is only ever written through the live repository object.
+- **Switcher and Move**: the top-bar company name switches vault in place. Move has Category and Company tabs, also from the Review queue. `moveToVault` saves the target before removing from the source.
+- **Pictures (`lib/data/pictures.dart`)**: profile photo and vault logos are 256 px PNGs kept on this device only; not in backups, not synced.
+- **Known limits**: renaming a vault does not rename its Drive folder. OneDrive, WebDAV and Dropbox copies do not follow a move to another company; Google Drive copies do.
+- Rollback: revert the commit. No storage format change, so older builds read the same vaults.
 ## RAR-AI launcher · review on 5b716cb
 
 Members → company workspace, web only. Require matching signed-in owner/admin membership. No document access or automatic submission. Native platforms use a stub. Check owner/admin visibility and absence for personal, sample, viewer, loading, error and signed-out states after switching teams. Flutter build and real tenant tests pending at handover. Remove the card and platform imports to roll back.

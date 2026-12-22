@@ -1,25 +1,46 @@
 import 'package:flutter/material.dart';
 
+import '../../data/local_vault.dart';
 import '../../data/repository.dart';
 import '../../domain/categories.dart';
 import '../../theme/tokens.dart';
 import 'common.dart';
 import 'motion.dart';
+import 'pictures.dart';
 
-/// Asks where [count] documents should go: any category of this vault, or a
-/// new one typed here. Returns the chosen category code, or null.
-Future<String?> showMoveDialog(BuildContext context, DocumentRepository repository, {required int count, String? current}) =>
-    showGlideDialog<String>(
+/// Where the person wants documents to go: a category of this vault, or
+/// another vault (company) on this device.
+class MoveChoice {
+  const MoveChoice.category(String this.category) : space = null;
+  const MoveChoice.vault(VaultSpace this.space) : category = null;
+
+  final String? category;
+  final VaultSpace? space;
+}
+
+/// Asks where the documents [ids] should go: any category of this vault, a new
+/// one typed here, or another company. [company] opens the company list first.
+Future<MoveChoice?> showMoveDialog(BuildContext context, DocumentRepository repository,
+        {required List<String> ids, String? current, bool company = false}) =>
+    showGlideDialog<MoveChoice>(
       context: context,
-      builder: (_) => _MoveDialog(repository: repository, count: count, current: current),
+      builder: (_) => _MoveDialog(repository: repository, ids: ids, current: current, company: company),
     );
 
+/// Does what [showMoveDialog] returned.
+Future<String?> applyMove(DocumentRepository repository, List<String> ids, MoveChoice choice) async {
+  final space = choice.space;
+  if (space != null) return repository is LiveRepository ? repository.moveToVault(ids, space.id) : null;
+  return repository.moveDocuments(ids, choice.category!);
+}
+
 class _MoveDialog extends StatefulWidget {
-  const _MoveDialog({required this.repository, required this.count, this.current});
+  const _MoveDialog({required this.repository, required this.ids, required this.company, this.current});
 
   final DocumentRepository repository;
-  final int count;
+  final List<String> ids;
   final String? current;
+  final bool company;
 
   @override
   State<_MoveDialog> createState() => _MoveDialogState();
@@ -28,6 +49,48 @@ class _MoveDialog extends StatefulWidget {
 class _MoveDialogState extends State<_MoveDialog> {
   final _query = TextEditingController();
   String? _error;
+  late bool _company = widget.company || _home == null;
+
+  /// The vault the documents are in, whose categories are offered. Null when
+  /// they come from several vaults, which share no categories.
+  late final DocumentRepository? _home = switch (widget.repository) {
+    final LiveRepository live => live.ownerOf(widget.ids),
+    final other => other,
+  };
+
+  /// The other companies and personal vaults on this device.
+  List<VaultSpace> get _vaults {
+    final repo = widget.repository;
+    return repo is LiveRepository ? repo.moveTargetsFor(widget.ids) : const [];
+  }
+
+  Widget _companies(LiveRepository repo) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('${_home == null ? '' : 'এখন আছে "${_home.workspace.name}"-এ। '}File, তার history আর Google Drive-এর copy নতুন company-র folder-এ চলে যাবে।',
+              style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 8),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.5),
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final w in _vaults)
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    leading: SpaceLogo(repository: repo, space: w, size: 34),
+                    title: Text(w.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                    subtitle: Text(w.detail, style: const TextStyle(fontSize: 12)),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.of(context).pop(MoveChoice.vault(w)),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      );
 
   @override
   void dispose() {
@@ -36,9 +99,9 @@ class _MoveDialogState extends State<_MoveDialog> {
   }
 
   void _create() {
-    final r = widget.repository.createCategory(_query.text);
+    final r = _home!.createCategory(_query.text);
     if (r.category != null) {
-      Navigator.of(context).pop(r.category!.code);
+      Navigator.of(context).pop(MoveChoice.category(r.category!.code));
     } else {
       setState(() => _error = r.error);
     }
@@ -48,21 +111,35 @@ class _MoveDialogState extends State<_MoveDialog> {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final q = _query.text.trim().toLowerCase();
-    final mine = {for (final c in widget.repository.customCategories) c.code};
-    final all = widget.repository.categories
+    final mine = {for (final c in _home?.customCategories ?? const <DocCategory>[]) c.code};
+    final categories = _home?.categories ?? const <DocCategory>[];
+    final all = categories
         .where((c) => q.isEmpty || c.en.toLowerCase().contains(q) || c.bn.contains(q) || c.keywords.any((k) => k.contains(q)))
         .toList();
-    final exact = widget.repository.categories.any((c) => c.en.toLowerCase() == q || c.bn == _query.text.trim());
+    final exact = categories.any((c) => c.en.toLowerCase() == q || c.bn == _query.text.trim());
     final width = MediaQuery.sizeOf(context).width;
     return AlertDialog(
       backgroundColor: p.panelRaised,
-      title: Text(widget.count == 1 ? 'Move to category' : 'Move ${widget.count} files'),
+      title: Text(widget.ids.length == 1 ? 'Move file' : 'Move ${widget.ids.length} files'),
       content: SizedBox(
         width: width < 560 ? width - 48 : 460,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (_vaults.isNotEmpty && _home != null) ...[
+              SegmentedButton<bool>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: false, icon: Icon(Icons.folder_outlined, size: 18), label: Text('Category')),
+                  ButtonSegment(value: true, icon: Icon(Icons.business_outlined, size: 18), label: Text('Company')),
+                ],
+                selected: {_company},
+                onSelectionChanged: (v) => setState(() => _company = v.first),
+              ),
+              const SizedBox(height: 14),
+            ],
+            if (_company && _vaults.isNotEmpty) _companies(widget.repository as LiveRepository) else ...[
             TextField(
               controller: _query,
               autofocus: true,
@@ -73,7 +150,7 @@ class _MoveDialogState extends State<_MoveDialog> {
               onChanged: (_) => setState(() => _error = null),
               onSubmitted: (_) {
                 if (all.length == 1) {
-                  Navigator.of(context).pop(all.first.code);
+                  Navigator.of(context).pop(MoveChoice.category(all.first.code));
                 } else if (q.isNotEmpty && !exact) {
                   _create();
                 }
@@ -123,11 +200,12 @@ class _MoveDialogState extends State<_MoveDialog> {
                         : c.restricted
                             ? Icon(Icons.lock_outline_rounded, size: 15, color: p.dim)
                             : null,
-                    onTap: () => Navigator.of(context).pop(c.code),
+                    onTap: () => Navigator.of(context).pop(MoveChoice.category(c.code)),
                   );
                 },
               ),
             ),
+            ],
           ],
         ),
       ),

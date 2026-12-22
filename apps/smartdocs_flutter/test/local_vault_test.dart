@@ -247,7 +247,9 @@ void main() {
     await r.addPicked([file('Trade_License_2026.pdf','x'), file('NID.pdf','y'),file('TIN.pdf','t')]);
     expect(r.workspace.kind, 'personal');
     expect(r.waitingCount, 1);
-    expect(r.documents().single.docType,'TIN');
+    // Personal, the head, shows both; each file is kept in its own vault.
+    expect({for (final d in r.documents()) d.docType: d.entity}, {'TIN': 'Personal', 'Trade License': 'Example Co'});
+    expect(r.storage().filesInVault, 1);
     expect(r.spaces.last.name, 'Example Co');
     r.switchSpace(r.spaces.last.id);
     expect(r.documents().single.docType, 'Trade License');
@@ -321,7 +323,8 @@ void main() {
     expect(r.documents().single.docType,'BIN (VAT)');
     r.switchSpace('home');
     expect(r.workspace.kind,'personal');
-    expect(r.documents(),isEmpty);
+    expect(r.storage().filesInVault,0);
+    expect(r.documents().single.entity,'My Company');
     await r.addPicked([source]);
     expect(r.spaces.length,2);
     expect(r.documents(),hasLength(1));

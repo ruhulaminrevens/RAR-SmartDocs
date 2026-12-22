@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../../data/local_vault.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
 import '../../theme/app_theme.dart';
@@ -53,10 +54,10 @@ class _ReviewScreenState extends State<ReviewScreen> {
 
   Future<void> _move(List<String> ids) async {
     final repo = widget.repository;
-    final code = await showMoveDialog(context, repo, count: ids.length);
-    if (code == null || !mounted) return;
+    final choice = await showMoveDialog(context, repo, ids: ids);
+    if (choice == null || !mounted) return;
     widget.run(() async {
-      final note = await repo.moveDocuments(ids, code);
+      final note = await applyMove(repo, ids, choice);
       if (mounted) setState(_picked.clear);
       return note;
     });
@@ -75,7 +76,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
     final result = await showGlideDialog<FilingEdit>(
       context: context,
       builder: (_) => FilingDetailsDialog(
-        repository: repo,
+        repository: repo is LiveRepository ? repo.ownerOf([item.id]) ?? repo : repo,
         categoryCode: item.categoryCode,
         year: item.fields.where((f) => f.label == 'Year').map((f) => f.value).firstOrNull ?? '',
         expiry: item.expiry,
@@ -387,7 +388,11 @@ class _QueueTile extends StatelessWidget {
                     children: [
                       Text(item.fileName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
                       const SizedBox(height: 2),
-                      Text('${item.sourceLabel} · ${item.suggestion}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Palette.of(context).dim, fontSize: 12)),
+                      Text.rich(TextSpan(children: [
+                        if (item.space.isNotEmpty)
+                          TextSpan(text: '${item.space} · ', style: TextStyle(color: Palette.of(context).accent, fontWeight: FontWeight.w600)),
+                        TextSpan(text: '${item.sourceLabel} · ${item.suggestion}'),
+                      ]), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Palette.of(context).dim, fontSize: 12)),
                       const SizedBox(height: 2),
                       Text(
                         approved
@@ -699,6 +704,8 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
                     Text('SUGGESTED FILING', style: t.labelSmall?.copyWith(color: Palette.of(context).secondary)),
                     const SizedBox(height: 2),
                     Text(item.suggestion, style: t.headlineSmall?.copyWith(fontSize: 20)),
+                    if (item.space.isNotEmpty)
+                      Text(item.space, style: TextStyle(color: Palette.of(context).accent, fontSize: 13, fontWeight: FontWeight.w600)),
                   ],
                 ),
               ),

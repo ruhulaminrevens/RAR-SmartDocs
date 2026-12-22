@@ -6,6 +6,7 @@ import 'widgets/aurora.dart';
 import 'widgets/common.dart';
 import 'widgets/document_search.dart';
 import 'widgets/motion.dart';
+import 'widgets/pictures.dart';
 import 'widgets/smart_folders.dart';
 import 'widgets/whats_new.dart';
 
@@ -87,14 +88,17 @@ class _AppShellState extends State<AppShell> {
 
   void _accountMenu(String action) {
     if (action.startsWith('space/')) {
+      // Stay on the same page, now showing the other company.
       widget.live.switchSpace(action.substring(6));
-      _go(AppSection.commandCenter);
+      _go(_section);
     } else if (action == 'Members') {
       _go(AppSection.members);
     } else if (action == 'Sign out') {
       _run(widget.cloud.signOut);
     } else if (action == 'Demo') {
       _setDemo(true);
+    } else if (action == 'Settings') {
+      _go(AppSection.settings);
     } else {
       _settings(action);
     }
@@ -104,6 +108,9 @@ class _AppShellState extends State<AppShell> {
 
   String? _target;
   SmartFolder? _collection;
+
+  /// The vault folder to open first, such as one company's documents.
+  String? _folder;
   int _navigation = 0;
   bool _searchOpen = false;
 
@@ -114,6 +121,7 @@ class _AppShellState extends State<AppShell> {
       _demoMode = value;
       _target = null;
       _collection = null;
+      _folder = null;
       _section = AppSection.commandCenter;
     });
   }
@@ -251,13 +259,14 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
-  void _go(AppSection section, {String? target, SmartFolder? collection}) {
+  void _go(AppSection section, {String? target, SmartFolder? collection, String? folder}) {
     if (_demoMode && _manageNav.any((e) => e.section == section)) {
       _setDemo(false);
     }
     setState(() {
       _target = target;
       _collection = collection;
+      _folder = folder;
       _section = section;
       _navigation++;
     });
@@ -282,13 +291,14 @@ class _AppShellState extends State<AppShell> {
             if (mounted) _open(id, false);
           },
           onFolder: (folder) => _go(AppSection.vault, collection: folder),
+          onCompany: (space) => _go(AppSection.vault, folder: '@$space'),
           onSetup: () => _settings('Workspace'),
           onStorage: () => _go(AppSection.setup),
           onBackup: () => _settings('Backup'),
           run: _run,
         ),
       AppSection.review => ReviewScreen(key: key, target: _target, repository: repo, run: _run),
-      AppSection.vault => VaultScreen(key: key, target: _target, collection: _collection, repository: repo, run: _run),
+      AppSection.vault => VaultScreen(key: key, target: _target, collection: _collection, folder: _folder, repository: repo, run: _run),
       AppSection.setup || AppSection.settings => SetupScreen(
           onTab: (tab) {
             if (_section == AppSection.settings) _settingsTab = tab;
@@ -351,7 +361,6 @@ class _AppShellState extends State<AppShell> {
                       live: widget.live,
                       cloud: widget.cloud,
                       onAction: _accountMenu,
-                      onWorkspace: () => _settings('Workspace'),
                       onSearch: _search,
                     ),
                     if (repo.busyMessage != null)
@@ -462,7 +471,6 @@ class _TopBar extends StatelessWidget {
     required this.compact,
     required this.full,
     required this.onMenu,
-    required this.onWorkspace,
     required this.live, required this.cloud, required this.onAction,
     required this.onSearch,
   });
@@ -473,7 +481,6 @@ class _TopBar extends StatelessWidget {
   final bool compact;
   final bool full;
   final VoidCallback? onMenu;
-  final VoidCallback onWorkspace;
   final LiveRepository live;
   final CloudAccount cloud;
   final ValueChanged<String> onAction;
@@ -481,7 +488,6 @@ class _TopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ws = repository.workspace;
     final signed = cloud.state == CloudState.signedIn;
     final name = live.displayName.isNotEmpty ? live.displayName : cloud.email?.split('@').first ?? 'My profile';
     final busy = live.busyMessage != null || cloud.busy;
@@ -516,12 +522,9 @@ class _TopBar extends StatelessWidget {
             _Brand(compact: compact),
           SizedBox(width: compact ? 6 : (onMenu == null ? 76 : 20)),
           if (compact) ...[
-            Expanded(child: InkWell(
-              onTap: demo ? null : onWorkspace,
-              child: Container(alignment: Alignment.centerLeft, constraints: const BoxConstraints(minHeight: 46),
-                child: Text(demo ? 'Demo' : ws.name, maxLines:1, overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleMedium)),
-            )),
+            Expanded(child: demo
+              ? Text('Demo', maxLines:1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium)
+              : _SpaceSwitcher(live: live, enabled: !busy, onAction: onAction, look: _SwitcherLook.phone)),
             IconButton(tooltip: 'Search documents', icon: const Icon(Icons.search_rounded), onPressed: onSearch),
           ] else Expanded(child: _SearchField(onTap: onSearch)),
           if (!compact) const SizedBox(width: 10),
@@ -532,51 +535,47 @@ class _TopBar extends StatelessWidget {
           else ...[
             if (!signed && !busy)
               TextButton(onPressed: () => onAction('Members'), child: const Text('Sign in')),
-            if (full) ...[
+            if (!compact) ...[
               const SizedBox(width: 12),
-              _WorkspaceButton(name: ws.name,
-                detail: VaultSpace(live.activeId, ws.name, ws.kind).detail,
-                onTap: onWorkspace),
+              _SpaceSwitcher(live: live, enabled: !busy, onAction: onAction,
+                look: full ? _SwitcherLook.full : _SwitcherLook.logo),
             ],
           ],
           if (!compact) const SizedBox(width: 6),
           PopupMenuButton<String>(
             enabled: !busy,
-            tooltip: 'Account & workspaces',
+            tooltip: 'Account',
             position: PopupMenuPosition.under,
             constraints: const BoxConstraints(minWidth: 240,maxWidth: 300),
             onSelected: onAction,
             itemBuilder: (context) => [
-              action(Icons.person_outline, signed ? '$name · ${cloud.email}' : name, 'Profile'),
+              PopupMenuItem(value: 'Profile', height: 64, child: Row(children: [
+                ProfileAvatar(name: name, repository: demo ? null : live, size: 40),
+                const SizedBox(width: 12),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                  Text(signed ? cloud.email ?? '' : 'Guest · this browser', maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: Palette.of(context).muted, fontSize: 12)),
+                ])),
+              ])),
               if (!demo) ...[
                 const PopupMenuDivider(),
-                for (final space in live.spaces)
-                  action(space.id == live.activeId ? Icons.check_circle_outline : Icons.folder_outlined,
-                    '${space.name} · ${space.detail}', 'space/${space.id}'),
-                action(Icons.add_business_outlined, 'Manage vaults', 'Workspace'),
-                const PopupMenuDivider(),
+                action(Icons.badge_outlined, 'Profile & companies', 'Profile'),
                 action(Icons.group_outlined, signed ? 'Members & teams' : 'Sign in & members', 'Members'),
-                action(Icons.backup_outlined, 'Backup & restore', 'Backup'),
-                action(Icons.contrast, 'Appearance', 'Appearance'),
-                action(Icons.install_desktop, 'Install & version', 'App'),
+                action(Icons.settings_outlined, 'Settings', 'Settings'),
                 if (!signed && !live.storage().connected) action(Icons.visibility_outlined, 'Demo', 'Demo'),
-                if (signed) action(Icons.logout, 'Sign out', 'Sign out'),
+                if (signed) ...[
+                  const PopupMenuDivider(),
+                  action(Icons.logout, 'Sign out', 'Sign out'),
+                ],
               ],
             ],
-            icon: _Avatar(initials: _initials(demo ? 'Demo' : name), label: demo ? 'Demo' : name),
+            icon: ProfileAvatar(name: demo ? 'Demo' : name, repository: demo ? null : live),
           ),
         ],
       ),
     );
   }
-}
-
-String _initials(String name) {
-  final words = name.split(RegExp(r'\s+')).where((w) => w.isNotEmpty && RegExp(r'[A-Za-z\u0980-\u09FF]').hasMatch(w[0])).toList();
-  if (words.isEmpty) return 'SD';
-  final first = String.fromCharCode(words.first.runes.first);
-  final second = words.length > 1 ? String.fromCharCode(words[1].runes.first) : '';
-  return (first + second).toUpperCase();
 }
 
 class _BusyBar extends StatelessWidget {
@@ -689,54 +688,95 @@ class _Brand extends StatelessWidget {
   }
 }
 
-class _WorkspaceButton extends StatelessWidget {
-  const _WorkspaceButton({required this.name, required this.detail, required this.onTap});
+/// The open company in the header. Tapping it lists the others, to switch
+/// right there without going through Settings.
+class _SpaceSwitcher extends StatelessWidget {
+  const _SpaceSwitcher({required this.live, required this.enabled, required this.onAction, required this.look});
 
-  final String name;
-  final String detail;
-  final VoidCallback onTap;
+  final LiveRepository live;
+  final bool enabled;
+  final ValueChanged<String> onAction;
+  final _SwitcherLook look;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Palette.of(context).glass,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: Palette.of(context).line),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(6, 6, 10, 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(gradient: AppGradients.brand, borderRadius: BorderRadius.circular(9)),
-                child: Text(_initials(name).substring(0, 1), style: const TextStyle(fontFamily: AppFonts.display, fontWeight: FontWeight.w700, color: Colors.white)),
+    final p = Palette.of(context);
+    final spaces = live.spaces;
+    // The first Personal vault shows every company's documents too.
+    final head = spaces.where((s) => !s.team && s.kind == 'personal').firstOrNull?.id;
+    final active = spaces.where((s) => s.id == live.activeId).firstOrNull ??
+        VaultSpace(live.activeId, live.workspace.name, live.workspace.kind);
+    PopupMenuItem<String> row(String value, Widget leading, String title, {String? note, bool here = false}) => PopupMenuItem(
+          value: value,
+          height: 52,
+          child: Semantics(
+            selected: here,
+            child: Row(children: [
+              SizedBox(width: 32, child: Center(child: leading)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: here ? p.accent : p.text)),
+                  if (note != null) Text(note, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 12)),
+                ]),
               ),
-              const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(width: 150, child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
-                  Text(detail, style: TextStyle(color: Palette.of(context).muted, fontSize: 12)),
-                ],
-              ),
-              const SizedBox(width: 6),
-              const Icon(Icons.expand_more_rounded, size: 18),
-            ],
+              if (here) Icon(Icons.check_circle_rounded, size: 20, color: p.accent),
+            ]),
           ),
-        ),
-      ),
+        );
+    const chevron = Icon(Icons.expand_more_rounded, size: 18);
+    final name = Text(active.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+        style: look == _SwitcherLook.phone
+            ? Theme.of(context).textTheme.titleMedium
+            : const TextStyle(fontWeight: FontWeight.w600, fontSize: 13));
+    return PopupMenuButton<String>(
+      key: const ValueKey('space-switcher'),
+      enabled: enabled,
+      tooltip: 'Switch company',
+      position: PopupMenuPosition.under,
+      borderRadius: BorderRadius.circular(12),
+      constraints: const BoxConstraints(minWidth: 280, maxWidth: 320),
+      onSelected: onAction,
+      itemBuilder: (_) => [
+        for (final s in spaces)
+          row('space/${s.id}', SpaceLogo(repository: live, space: s), s.name,
+              note: s.id == head && spaces.where((w) => !w.team).length > 1 ? 'সব company-র file একসাথে' : s.detail, here: s.id == live.activeId),
+        const PopupMenuDivider(),
+        row('Workspace', Icon(Icons.add_business_outlined, size: 20, color: p.accent), 'Add or manage'),
+      ],
+      child: look == _SwitcherLook.phone
+          ? Container(
+              alignment: Alignment.centerLeft,
+              constraints: const BoxConstraints(minHeight: 46),
+              child: Row(children: [Flexible(child: name), const SizedBox(width: 2), chevron]),
+            )
+          : Container(
+              padding: const EdgeInsets.fromLTRB(6, 6, 10, 6),
+              decoration: BoxDecoration(color: p.glass, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.line)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                SpaceLogo(repository: live, space: active),
+                if (look == _SwitcherLook.full) ...[
+                  const SizedBox(width: 10),
+                  SizedBox(
+                    width: 150,
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                      name,
+                      Text(live.showsAll ? 'All companies' : active.detail, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 12)),
+                    ]),
+                  ),
+                ],
+                const SizedBox(width: 6),
+                chevron,
+              ]),
+            ),
     );
   }
 }
+
+/// How much room the header has for the switcher: name only on a phone, logo
+/// only on a tablet, both on a wide screen.
+enum _SwitcherLook { phone, logo, full }
 
 class _SearchField extends StatelessWidget {
   const _SearchField({required this.onTap});
@@ -766,34 +806,6 @@ class _SearchField extends StatelessWidget {
                 child: Text('Ctrl K', style: monoStyle(context)),
               ),
           ]),
-        ),
-      ),
-    );
-  }
-}
-
-class _Avatar extends StatelessWidget {
-  const _Avatar({required this.initials, required this.label});
-
-  final String initials;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      label: label,
-      child: Container(
-        width: 32,
-        height: 32,
-        padding: const EdgeInsets.all(2),
-        decoration: const BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: AppGradients.brand,
-        ),
-        child: Container(
-          alignment: Alignment.center,
-          decoration: BoxDecoration(color: Palette.of(context).selection, shape: BoxShape.circle),
-          child: Text(initials, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
         ),
       ),
     );

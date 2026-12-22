@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../data/local_vault.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
+import '../../domain/categories.dart';
 import '../../theme/tokens.dart';
 import 'motion.dart';
 
@@ -30,8 +32,17 @@ enum SmartFolder {
   final Set<String> codes;
 
   bool containsKey(String key) => codes.contains(key.split('/').first);
-  String types(DocumentRepository repo) => repo.categories
-      .where((c) => codes.contains(c.code)).map((c) => c.en).join(' · ');
+  String types(DocumentRepository repo) => {
+        for (final c in [...repo.categories, if (_showsAll(repo)) ...companyCategories])
+          if (codes.contains(c.code)) c.en,
+      }.join(' · ');
+
+  static bool _showsAll(DocumentRepository repo) => repo is LiveRepository && repo.showsAll;
+
+  /// The folders for what [repo] shows: Personal as the head of the companies
+  /// needs both kinds.
+  static List<SmartFolder> forRepository(DocumentRepository repo) =>
+      _showsAll(repo) ? const [licenses, identity, travel, money, business, records] : forVault(repo.workspace);
 
   static List<SmartFolder> forVault(Workspace workspace) => [
     if (workspace.kind == 'company') licenses else identity,
@@ -50,12 +61,14 @@ class SmartFolders extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final t = Theme.of(context).textTheme;
-    final folders = SmartFolder.forVault(repo.workspace);
+    final folders = SmartFolder.forRepository(repo);
     final counts = <SmartFolder,int>{};
     for (final f in repo.folders()) {
-      if (f.key.isEmpty || f.key.contains('/')) continue;
+      // In the Head view a key starts with its vault: "@vault/category".
+      final key = f.key.startsWith('@') ? f.key.split('/').skip(1).join('/') : f.key;
+      if (key.isEmpty || key.contains('/')) continue;
       for (final group in folders) {
-        if (group.containsKey(f.key)) counts[group] = (counts[group] ?? 0) + f.count;
+        if (group.containsKey(key)) counts[group] = (counts[group] ?? 0) + f.count;
       }
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -67,7 +80,7 @@ class SmartFolders extends StatelessWidget {
       const SizedBox(height: Space.xs),
       LayoutBuilder(builder: (context, c) {
         final large = MediaQuery.textScalerOf(context).scale(14) > 18;
-        final columns = c.maxWidth >= 780 && !large ? 4 : (c.maxWidth >= (large ? 430 : 280) ? 2 : 1);
+        final columns = c.maxWidth >= 780 && !large ? (folders.length > 4 ? 3 : 4) : (c.maxWidth >= (large ? 430 : 280) ? 2 : 1);
         final width = (c.maxWidth - 12 * (columns - 1)) / columns;
         return Wrap(spacing: 12, runSpacing: 12, children: [
           for (final folder in folders)

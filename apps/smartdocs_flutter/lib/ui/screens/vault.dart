@@ -13,10 +13,14 @@ import '../widgets/filing_dialog.dart';
 import '../widgets/move_dialog.dart';
 import '../widgets/archive_art.dart';
 import '../widgets/common.dart';
+import '../widgets/companies_panel.dart';
 import '../widgets/smart_folders.dart';
 
 class VaultScreen extends StatefulWidget {
-  const VaultScreen({super.key, required this.repository, required this.run, this.target, this.collection});
+  const VaultScreen({super.key, required this.repository, required this.run, this.target, this.collection, this.folder});
+
+  /// The folder to open first, or null for all documents.
+  final String? folder;
   final SmartFolder? collection;
   final String? target;
 
@@ -29,7 +33,7 @@ class VaultScreen extends StatefulWidget {
 
 class _VaultScreenState extends State<VaultScreen> {
   late SmartFolder? _group = widget.collection;
-  late String _folder = widget.repository.isSample && _group == null ? 'trade-license/2026' : '';
+  late String _folder = widget.folder ?? (widget.repository.isSample && _group == null ? 'trade-license/2026' : '');
   static const _pageSize = 12;
   int _page = 0;
   String? _selectedId;
@@ -62,7 +66,7 @@ class _VaultScreenState extends State<VaultScreen> {
     final result = await showGlideDialog<FilingEdit>(
       context: context,
       builder: (_) => FilingDetailsDialog(
-        repository: repo,
+        repository: repo is LiveRepository ? repo.ownerOf([doc.id]) ?? repo : repo,
         categoryCode: doc.categoryCode,
         year: doc.year ?? '',
         expiry: doc.expiryDate,
@@ -88,12 +92,13 @@ class _VaultScreenState extends State<VaultScreen> {
     });
   }
 
-  Future<void> _move(List<String> ids, {String? current}) async {
+  /// Moves documents to another category or another company, after a pick.
+  Future<void> _move(List<String> ids, {String? current, bool company = false}) async {
     final repo = widget.repository;
-    final code = await showMoveDialog(context, repo, count: ids.length, current: current);
-    if (code == null || !mounted) return;
+    final choice = await showMoveDialog(context, repo, ids: ids, current: current, company: company);
+    if (choice == null || !mounted) return;
     widget.run(() async {
-      final note = await repo.moveDocuments(ids, code);
+      final note = await applyMove(repo, ids, choice);
       if (mounted) setState(_picked.clear);
       return note;
     });
@@ -117,49 +122,11 @@ class _VaultScreenState extends State<VaultScreen> {
 
   bool _grid = true;
 
-  bool _inFolder(VaultDocument d) => _group?.containsKey(d.folderKey) ??
-      (_folder.isEmpty || d.folderKey == _folder || d.folderKey.startsWith('$_folder/'));
-
-  /// Moves documents into another vault on this device, after a pick.
-  Future<void> _moveVault(List<String> ids) async {
-    final repo = widget.repository;
-    if (repo is! LiveRepository) return;
-    final targets = repo.moveTargets;
-    if (targets.isEmpty) {
-      widget.run(() async => 'আর কোনো vault নেই। Settings → Workspace থেকে business যোগ করুন।');
-      return;
-    }
-    final p = Palette.of(context);
-    final picked = await showGlideDialog<VaultSpace>(
-      context: context,
-      builder: (c) => AlertDialog(
-        backgroundColor: p.panelRaised,
-        title: Text(ids.length == 1 ? 'Move to vault' : 'Move ${ids.length} files to vault'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('File, তার history আর Drive copy নতুন vault-এর folder-এ চলে যাবে।', style: Theme.of(c).textTheme.bodySmall),
-              const SizedBox(height: 8),
-              for (final w in targets)
-                ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                  leading: Icon(w.kind == 'personal' ? Icons.person_outline_rounded : Icons.business_rounded, color: p.accent),
-                  title: Text(w.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  subtitle: Text(w.kind == 'personal' ? 'Personal' : 'Business'),
-                  onTap: () => Navigator.pop(c, w),
-                ),
-            ],
-          ),
-        ),
-        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel'))],
-      ),
-    );
-    if (picked == null || !mounted) return;
-    setState(_picked.clear);
-    widget.run(() => repo.moveToVault(ids, picked.id));
+  bool _inFolder(VaultDocument d) {
+    if (_group case final group?) return group.containsKey(d.folderKey);
+    if (_folder.isEmpty) return true;
+    final key = d.spaceId.isEmpty ? d.folderKey : '@${d.spaceId}/${d.folderKey}';
+    return key == _folder || key.startsWith('$_folder/');
   }
 
   Future<void> _removePicked() async {
@@ -225,18 +192,17 @@ class _VaultScreenState extends State<VaultScreen> {
     final docs = matches.skip(_page * _pageSize).take(_pageSize).toList();
     final selected = docs.indexWhere((d) => d.id == _selectedId);
     final index = selected < 0 ? 0 : selected;
-    final current = folders.where((f) => f.key == _folder).firstOrNull;
     final title = _folder.isEmpty
         ? 'All documents'
         : [
-            if (current != null && current.depth == 2)
-              folders.where((f) => f.key == _folder.split('/').first).firstOrNull?.name ?? '',
-            current?.name ?? '',
-          ].where((s) => s.isNotEmpty).join(' · ');
+            for (final f in folders)
+              if (f.key.isNotEmpty && (f.key == _folder || _folder.startsWith('${f.key}/'))) f.name,
+          ].join(' · ');
+    final all = repo is LiveRepository && repo.showsAll;
     final busy = repo.busyMessage != null;
     return PageFrame(children: [
       PageHeader(
-        kicker: 'VAULT · ${repo.workspace.name.toUpperCase()}',
+        kicker: 'VAULT · ${repo.workspace.name.toUpperCase()}${all ? ' + ALL COMPANIES' : ''}',
         title: _group?.label ?? title,
         actions: [
           if (repo.isSample) const SampleBanner(),
@@ -268,7 +234,10 @@ class _VaultScreenState extends State<VaultScreen> {
           PrimaryButton(
             label: 'Add files',
             icon: Icons.upload_rounded,
-            onPressed: busy ? null : () => widget.run(() => repo.addFiles()),
+            // With one company's folder open, files go to that company.
+            onPressed: busy ? null : () => widget.run(() => all && _group == null && _folder.isNotEmpty
+                ? repo.addFilesTo(_folder.split('/').first.substring(1))
+                : repo.addFiles()),
           ),
         ],
       ),
@@ -317,11 +286,15 @@ class _VaultScreenState extends State<VaultScreen> {
           onClear: () => setState(_picked.clear),
           onMove: busy || repo.isSample ? null : () => _move(_picked.toList()),
           onRemove: busy || repo.isSample ? null : _removePicked,
-          onVault: busy || repo is! LiveRepository || repo.moveTargets.isEmpty ? null : () => _moveVault(_picked.toList()),
+          onVault: busy || repo is! LiveRepository || repo.moveTargetsFor(_picked).isEmpty ? null : () => _move(_picked.toList(), company: true),
         ),
       LayoutBuilder(builder: (context, c) {
         final tree = _FolderTree(
-          folders: folders,
+          // With several vaults, one vault's own folders open under its name.
+          folders: !all ? folders : [
+            for (final f in folders)
+              if (f.depth < 2 || f.key.split('/').first == _folder.split('/').first) f,
+          ],
           selected: _group == null ? _folder : null,
           provider: repo.storage().provider,
           onSelect: (k) => setState(() {
@@ -369,7 +342,7 @@ class _VaultScreenState extends State<VaultScreen> {
           doc: doc,
           sample: repo.isSample,
           onDownload: () => widget.run(() => repo.downloadOriginal(doc.id)),
-          onRetryCloud: () => widget.run(repo.syncToCloud),
+          onRetryCloud: () => widget.run(() => repo is LiveRepository ? repo.retryCloud(doc.id) : repo.syncToCloud()),
           onPreview: () => widget.run(() => repo.openPreview(doc.id)),
           onMove: repo.isSample ? null : () => _move([doc.id], current: doc.folderKey.split('/').first),
           onEdit: repo.isSample || doc.categoryCode.isEmpty ? null : () => _edit(doc),
@@ -384,7 +357,7 @@ class _VaultScreenState extends State<VaultScreen> {
           onOpenOneDrive: repo is LiveRepository ? () => widget.run(() => repo.openInOneDrive(doc.id)) : null,
           onRemove: () => _remove(doc),
           onReminder: () => widget.run(() => repo.exportReminders(id: doc.id)),
-          onMoveVault: repo is LiveRepository && repo.moveTargets.isNotEmpty ? () => _moveVault([doc.id]) : null,
+          onMoveVault: repo is LiveRepository && repo.moveTargetsFor([doc.id]).isNotEmpty ? () => _move([doc.id], company: true) : null,
           onToggleOcrPrivate: repo is LiveRepository && repo.canEditVault
               ? (value) => widget.run(() => repo.setDocumentOcrPrivate(doc.id, value))
               : null,
@@ -501,7 +474,7 @@ class _FolderTree extends StatelessWidget {
                   : null,
               child: Row(
                 children: [
-                  Icon(Icons.folder_outlined, size: 15, color: f.key == selected ? Palette.of(context).accent : Palette.of(context).dim),
+                  Icon(f.key.startsWith('@') && f.depth == 1 ? Icons.business_outlined : Icons.folder_outlined, size: 15, color: f.key == selected ? Palette.of(context).accent : Palette.of(context).dim),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -694,7 +667,10 @@ class _DocCard extends StatelessWidget {
                     children: [
                       Text(doc.fileName, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
                       const SizedBox(height: 4),
-                      Text(doc.entity, style: TextStyle(color: Palette.of(context).muted, fontSize: 12)),
+                      if (repository case final LiveRepository live when doc.spaceId.isNotEmpty)
+                        SpaceTag(repository: live, spaceId: doc.spaceId, name: doc.entity)
+                      else
+                        Text(doc.entity, style: TextStyle(color: Palette.of(context).muted, fontSize: 12)),
                       const SizedBox(height: 10),
                       Wrap(
                         spacing: 8,
@@ -796,7 +772,11 @@ class _DocRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(doc.fileName, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                      Text('${doc.entity} · Expires ${doc.expires}', overflow: TextOverflow.ellipsis, style: TextStyle(color: Palette.of(context).dim, fontSize: 12)),
+                      Text.rich(TextSpan(children: [
+                        TextSpan(text: doc.entity, style: doc.spaceId.isEmpty ? null
+                            : TextStyle(color: Palette.of(context).accent, fontWeight: FontWeight.w600)),
+                        TextSpan(text: ' · Expires ${doc.expires}'),
+                      ]), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Palette.of(context).dim, fontSize: 12)),
                     ],
                   ),
                 ),
@@ -884,7 +864,7 @@ class _DetailPanel extends StatelessWidget {
               ),
           ]),
           const SizedBox(height: 14),
-          fact(doc.entity.isEmpty ? 'Owner' : 'Workspace', doc.entity),
+          fact(doc.entity.isEmpty ? 'Owner' : doc.spaceId.isEmpty ? 'Workspace' : 'Belongs to', doc.entity),
           fact('Type', doc.docType),
           fact('Expires', doc.expires),
           fact('Original', doc.originalName, mono: true),
@@ -922,7 +902,7 @@ class _DetailPanel extends StatelessWidget {
               if (rowAction && onMove != null)
                 _menuItem(context, 'move', Icons.drive_file_move_outline, 'Move'),
               if (onMoveVault != null)
-                _menuItem(context, 'vault', Icons.swap_horiz_rounded, 'Move to vault'),
+                _menuItem(context, 'vault', Icons.business_outlined, 'Move to company'),
               if (doc.googleDriveVerified && doc.driveLink != null)
                 _menuItem(context, 'drive', Icons.open_in_new_rounded, 'Open in Drive'),
               if (doc.oneDriveVerified && doc.oneDriveLink != null && onOpenOneDrive != null)
@@ -1146,7 +1126,7 @@ class _TrashDialogState extends State<_TrashDialog> {
                                         children: [
                                           Text(d.fileName, maxLines: 1, overflow: TextOverflow.ellipsis,
                                               style: const TextStyle(fontWeight: FontWeight.w600)),
-                                          Text('${d.docType} · ${d.expires}${d.driveLink != null ? ' · Drive-এ আছে' : ''}', style: t.bodySmall),
+                                          Text('${d.spaceId.isEmpty ? '' : '${d.entity} · '}${d.docType} · ${d.expires}${d.driveLink != null ? ' · Drive-এ আছে' : ''}', style: t.bodySmall),
                                         ],
                                       ),
                                     ),
@@ -1286,7 +1266,7 @@ class _SelectionBar extends StatelessWidget {
               children: [
                 PrimaryButton(label: 'Move', icon: Icons.drive_file_move_outline, dense: true, onPressed: onMove),
                 if (onVault != null)
-                  SecondaryButton(label: 'Vault', icon: Icons.swap_horiz_rounded, dense: true, onPressed: onVault),
+                  SecondaryButton(label: 'Company', icon: Icons.business_outlined, dense: true, onPressed: onVault),
                 SecondaryButton(label: 'Trash', icon: Icons.delete_outline_rounded, color: p.red, dense: true, onPressed: onRemove),
               ],
             ),

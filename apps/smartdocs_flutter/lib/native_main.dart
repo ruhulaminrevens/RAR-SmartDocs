@@ -257,6 +257,17 @@ class NativeVault implements PlatformBridge {
   }
 
   @override
+  Future<Uint8List?> pickPicture() async {
+    final file = (await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp'],
+    ))?.files.firstOrNull;
+    if (file == null || file.path == null) return null;
+    if (file.size > 15 * 1024 * 1024) throw StateError('Picture too large');
+    return File(file.path!).readAsBytes();
+  }
+
+  @override
   void download(String fileName, Uint8List bytes, String mime) {
     unawaited(_saveDownload(fileName, bytes));
   }

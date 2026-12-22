@@ -522,6 +522,7 @@ extension MultiCloudStorage on LiveRepository {
   }
 
   Future<String?> openInOneDrive(String id) async {
+    if (HeadView._elsewhere(id)) return _readAt(id, (r, own) => r.openInOneDrive(own));
     final d = _find(id);
     if (d?.oneDriveLink == null || d!.oneDriveLink!.isEmpty) {
       return 'এই file এখনো OneDrive-এ যায়নি।';
