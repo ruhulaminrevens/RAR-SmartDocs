@@ -212,32 +212,41 @@ class _RingPainter extends CustomPainter {
 }
 
 class PrimaryButton extends StatelessWidget {
-  const PrimaryButton({super.key, required this.label, required this.onPressed, this.icon});
+  const PrimaryButton({super.key, required this.label, required this.onPressed, this.icon, this.dense = false});
 
   final String label;
   final VoidCallback? onPressed;
   final IconData? icon;
 
+  /// Tighter side padding, for buttons that share one row.
+  final bool dense;
+
   @override
   Widget build(BuildContext context) {
     final enabled = onPressed != null;
+    final p = Palette.of(context);
+    // Disabled: a soft tinted slab with readable text, so a waiting button is
+    // still legible (the old slate fill hid its label in light mode).
+    final fg = enabled ? Colors.white : p.disabledText;
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(AppRadii.control),
-        color: enabled ? null : Palette.of(context).dim,
+        color: enabled ? null : p.disabledFill,
         gradient: enabled ? AppGradients.action : null,
+        border: enabled ? null : Border.all(color: p.disabledLine),
         boxShadow: enabled
-            ? [BoxShadow(color: AppColors.action.withAlpha(Palette.of(context).light ? 60 : 110), blurRadius: 18, offset: const Offset(0, 6))]
+            ? [BoxShadow(color: AppColors.action.withAlpha(p.light ? 60 : 110), blurRadius: 18, offset: const Offset(0, 6))]
             : null,
       ),
       child: TextButton.icon(
         onPressed: onPressed,
-        icon: Icon(icon ?? Icons.arrow_forward_rounded, size: 18, color: Colors.white),
-        label: Text(label),
+        icon: Icon(icon ?? Icons.arrow_forward_rounded, size: 18, color: fg),
+        label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, softWrap: false),
         style: TextButton.styleFrom(
           foregroundColor: Colors.white,
+          disabledForegroundColor: fg,
           minimumSize: const Size(44, 44),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          padding: EdgeInsets.symmetric(horizontal: dense ? 10 : 18, vertical: 12),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.control)),
           textStyle: const TextStyle(fontFamily: AppFonts.body, fontFamilyFallback: AppFonts.fallback, fontWeight: FontWeight.w600, fontSize: 14),
         ),
@@ -253,6 +262,7 @@ class SecondaryButton extends StatelessWidget {
     required this.onPressed,
     this.icon,
     this.color,
+    this.dense = false,
   });
 
   final String label;
@@ -260,26 +270,201 @@ class SecondaryButton extends StatelessWidget {
   final IconData? icon;
   final Color? color;
 
+  /// Tighter side padding, for buttons that share one row.
+  final bool dense;
+
   @override
   Widget build(BuildContext context) {
-    final color = this.color ?? Palette.of(context).text;
+    final p = Palette.of(context);
+    final color = this.color ?? p.text;
     final style = OutlinedButton.styleFrom(
       foregroundColor: color,
-      backgroundColor: Palette.of(context).glass,
+      backgroundColor: p.glass,
+      disabledForegroundColor: p.disabledText,
+      disabledBackgroundColor: p.disabledFill,
       minimumSize: const Size(44, 44),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      side: BorderSide(color: color == Palette.of(context).text ? Palette.of(context).lineStrong : color.withAlpha(102)),
+      padding: EdgeInsets.symmetric(horizontal: dense ? 12 : 16, vertical: 12),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.control)),
       textStyle: const TextStyle(fontFamily: AppFonts.body, fontFamilyFallback: AppFonts.fallback, fontWeight: FontWeight.w600, fontSize: 14),
+    ).copyWith(
+      side: WidgetStateProperty.resolveWith((states) => BorderSide(
+            color: states.contains(WidgetState.disabled)
+                ? p.disabledLine
+                : color == p.text
+                    ? p.lineStrong
+                    : color.withAlpha(p.light ? 150 : 120),
+          )),
     );
+    final text = Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, softWrap: false);
     if (icon == null) {
-      return OutlinedButton(onPressed: onPressed, style: style, child: Text(label));
+      return OutlinedButton(onPressed: onPressed, style: style, child: text);
     }
     return OutlinedButton.icon(
       onPressed: onPressed,
       style: style,
       icon: Icon(icon, size: 18),
-      label: Text(label),
+      label: text,
+    );
+  }
+}
+
+/// Square outlined icon button with a tooltip, matching [SecondaryButton].
+class SquareIconButton extends StatelessWidget {
+  const SquareIconButton({super.key, required this.icon, required this.tooltip, required this.onPressed, this.color});
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Semantics(
+      button: true,
+      label: tooltip,
+      child: IconButton(
+        tooltip: tooltip,
+        onPressed: onPressed,
+        icon: Icon(icon, size: 20),
+        style: IconButton.styleFrom(
+          foregroundColor: color ?? p.text,
+          backgroundColor: p.glass,
+          disabledForegroundColor: p.disabledText,
+          disabledBackgroundColor: p.disabledFill,
+          fixedSize: const Size(44, 44),
+          minimumSize: const Size(44, 44),
+          side: BorderSide(color: onPressed == null ? p.disabledLine : p.lineStrong),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.control)),
+        ),
+      ),
+    );
+  }
+}
+
+/// One tidy row of buttons. On a narrow width the buttons share the row by
+/// [flex] (labels shorten with an ellipsis rather than wrap onto new lines);
+/// on a wide one they keep their natural size, left aligned.
+class ButtonRow extends StatelessWidget {
+  const ButtonRow({super.key, required this.children, this.flex, this.spacing = 8, this.stretchBelow = 560});
+
+  final List<Widget> children;
+
+  /// Share of the row for each child when stretched; 0 keeps natural width
+  /// (for square icon buttons). Defaults to 1 for every child.
+  final List<int>? flex;
+  final double spacing;
+  final double stretchBelow;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, c) {
+      final stretch = c.maxWidth < stretchBelow;
+      final items = <Widget>[];
+      for (var i = 0; i < children.length; i++) {
+        if (i > 0) items.add(SizedBox(width: spacing));
+        final f = flex == null ? 1 : flex![i];
+        items.add(stretch && f > 0 ? Expanded(flex: f, child: children[i]) : children[i]);
+      }
+      return Row(mainAxisSize: stretch ? MainAxisSize.max : MainAxisSize.min, children: items);
+    });
+  }
+}
+
+/// Equal-width selectable tiles in a compact grid, for a short list of
+/// mutually exclusive options. Replaces long, ragged rows of chips.
+class ChoiceGrid<T> extends StatelessWidget {
+  const ChoiceGrid({
+    super.key,
+    required this.options,
+    required this.selected,
+    required this.label,
+    required this.onSelected,
+    this.minTileWidth = 150,
+  });
+
+  final List<T> options;
+  final T selected;
+  final String Function(T) label;
+  final ValueChanged<T>? onSelected;
+  final double minTileWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return LayoutBuilder(builder: (context, c) {
+      const gap = 8.0;
+      final cols = math.max(2, ((c.maxWidth + gap) / (minTileWidth + gap)).floor()).clamp(2, options.length).toInt();
+      final w = (c.maxWidth - gap * (cols - 1)) / cols;
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [
+          for (final o in options)
+            SizedBox(
+              width: w,
+              child: _ChoiceTile(
+                label: label(o),
+                selected: o == selected,
+                onTap: onSelected == null ? null : () => onSelected!(o),
+                palette: p,
+              ),
+            ),
+        ],
+      );
+    });
+  }
+}
+
+class _ChoiceTile extends StatelessWidget {
+  const _ChoiceTile({required this.label, required this.selected, required this.onTap, required this.palette});
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+  final Palette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final enabled = onTap != null;
+    final fg = !enabled ? p.disabledText : selected ? p.accent : p.text;
+    return Semantics(
+      selected: selected,
+      button: true,
+      inMutuallyExclusiveGroup: true,
+      child: Material(
+        color: selected ? p.selection : p.glass,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.control),
+          side: BorderSide(color: selected ? p.accent : p.lineStrong.withAlpha(p.light ? 120 : 160), width: selected ? 1.4 : 1),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+              child: Row(children: [
+                Icon(selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, size: 18,
+                    color: selected ? p.accent : p.dim),
+                const SizedBox(width: 7),
+                Expanded(
+                  // Long names (WebDAV / Nextcloud) shrink a little rather
+                  // than lose their ending.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(label, maxLines: 1, softWrap: false,
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: fg)),
+                  ),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

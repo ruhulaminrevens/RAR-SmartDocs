@@ -150,8 +150,8 @@ void main() {
     expect(find.text('Example_Trading_Trade_License_2026.jpg'), findsOneWidget);
     expect(find.text('REVIEW QUEUE · 4 WAITING'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Approve & file'));
-    await tester.tap(find.text('Approve & file'));
+    await tester.ensureVisible(find.byKey(const ValueKey('approve-file')));
+    await tester.tap(find.byKey(const ValueKey('approve-file')));
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('Filed and verified in Google Drive'), findsOneWidget);
@@ -233,8 +233,8 @@ void main() {
     await tester.tap(find.text('Review queue'));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('REVIEW QUEUE · 1 WAITING'), findsOneWidget);
-    await tester.ensureVisible(find.text('Approve & file'));
-    await tester.tap(find.text('Approve & file'));
+    await tester.ensureVisible(find.byKey(const ValueKey('approve-file')));
+    await tester.tap(find.byKey(const ValueKey('approve-file')));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Filed in your vault'), findsOneWidget);
     expect(find.text('REVIEW QUEUE · 0 WAITING'), findsOneWidget);

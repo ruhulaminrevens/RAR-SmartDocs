@@ -811,30 +811,75 @@ class _DetailPanel extends StatelessWidget {
                   : 'Syncs up to 4,000 chars',
             ),
           const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              PrimaryButton(label: 'Preview', icon: Icons.visibility_outlined, onPressed: onPreview),
-              if (!sample && doc.cloudProblem != null && onRetryCloud != null)
-                SecondaryButton(label: 'আবার পাঠান', icon: Icons.cloud_upload_outlined, onPressed: onRetryCloud),
-              if (onMove != null) SecondaryButton(label: 'Move', icon: Icons.drive_file_move_outline, onPressed: onMove),
-              SecondaryButton(label: 'Download', icon: Icons.download_rounded, onPressed: onDownload),
+          if (!sample && doc.cloudProblem != null && onRetryCloud != null) ...[
+            SecondaryButton(label: 'আবার পাঠান', icon: Icons.cloud_upload_outlined, onPressed: onRetryCloud),
+            const SizedBox(height: 8),
+          ],
+          // One compact row: the main action, the two everyday ones, and the
+          // rest (open in cloud, reminder, OCR privacy, remove) under More.
+          LayoutBuilder(builder: (context, c) {
+            final narrow = c.maxWidth < 420;
+            final more = <PopupMenuEntry<String>>[
               if (doc.googleDriveVerified && doc.driveLink != null)
-                SecondaryButton(label: 'Open in Drive', icon: Icons.open_in_new_rounded, onPressed: onOpen),
+                _menuItem(context, 'drive', Icons.open_in_new_rounded, 'Open in Drive'),
               if (doc.oneDriveVerified && doc.oneDriveLink != null && onOpenOneDrive != null)
-                SecondaryButton(label: 'Open in OneDrive', icon: Icons.open_in_new_rounded, onPressed: onOpenOneDrive),
+                _menuItem(context, 'onedrive', Icons.open_in_new_rounded, 'Open in OneDrive'),
               if (!sample && doc.expiryDate != null)
-                SecondaryButton(label: 'Reminder', icon: Icons.event_available_outlined, onPressed: onReminder),
+                _menuItem(context, 'reminder', Icons.event_available_outlined, 'Reminder (.ics)'),
               if (!sample && onToggleOcrPrivate != null)
-                SecondaryButton(
-                  label: doc.ocrPrivate ? 'Allow OCR sync' : 'Keep OCR local',
-                  icon: doc.ocrPrivate ? Icons.lock_open_outlined : Icons.lock_outline_rounded,
-                  onPressed: () => onToggleOcrPrivate!(!doc.ocrPrivate),
+                _menuItem(
+                  context,
+                  'ocr',
+                  doc.ocrPrivate ? Icons.lock_open_outlined : Icons.lock_outline_rounded,
+                  doc.ocrPrivate ? 'Allow OCR sync' : 'Keep OCR local',
                 ),
-              if (!sample) SecondaryButton(label: 'Remove', icon: Icons.delete_outline_rounded, color: Palette.of(context).red, onPressed: onRemove),
-            ],
-          ),
+              if (!sample) ...[
+                const PopupMenuDivider(),
+                _menuItem(context, 'remove', Icons.delete_outline_rounded, 'Remove', danger: true),
+              ],
+            ];
+            void pick(String v) {
+              switch (v) {
+                case 'drive':
+                  onOpen();
+                case 'onedrive':
+                  onOpenOneDrive?.call();
+                case 'reminder':
+                  onReminder();
+                case 'ocr':
+                  onToggleOcrPrivate?.call(!doc.ocrPrivate);
+                case 'remove':
+                  onRemove();
+              }
+            }
+
+            // A slim side column (desktop) keeps only Preview as words.
+            final slim = c.maxWidth < 300;
+            return ButtonRow(
+              stretchBelow: 10000,
+              spacing: slim ? 6 : 8,
+              flex: [5, if (onMove != null) slim ? 0 : 4, narrow ? 0 : 4, if (more.isNotEmpty) 0],
+              children: [
+                PrimaryButton(label: 'Preview', icon: Icons.visibility_outlined, dense: true, onPressed: onPreview),
+                if (onMove != null)
+                  slim
+                      ? SquareIconButton(icon: Icons.drive_file_move_outline, tooltip: 'Move', onPressed: onMove)
+                      : SecondaryButton(label: 'Move', icon: Icons.drive_file_move_outline, dense: true, onPressed: onMove),
+                narrow
+                    ? SquareIconButton(icon: Icons.download_rounded, tooltip: 'Download', onPressed: onDownload)
+                    : SecondaryButton(label: 'Download', icon: Icons.download_rounded, dense: true, onPressed: onDownload),
+                if (more.isNotEmpty)
+                  PopupMenuButton<String>(
+                    tooltip: 'More actions',
+                    onSelected: pick,
+                    itemBuilder: (_) => more,
+                    child: IgnorePointer(
+                      child: SquareIconButton(icon: Icons.more_horiz_rounded, tooltip: 'More actions', onPressed: () {}),
+                    ),
+                  ),
+              ],
+            );
+          }),
           const SizedBox(height: 16),
           const Divider(height: 1),
           const SizedBox(height: 14),
@@ -1162,4 +1207,18 @@ class _PdfThumbnail extends StatelessWidget {
       },
     );
   }
+}
+
+PopupMenuItem<String> _menuItem(BuildContext context, String value, IconData icon, String label, {bool danger = false}) {
+  final p = Palette.of(context);
+  final c = danger ? p.red : p.text;
+  return PopupMenuItem<String>(
+    value: value,
+    height: 44,
+    child: Row(children: [
+      Icon(icon, size: 19, color: c),
+      const SizedBox(width: 12),
+      Text(label, style: TextStyle(color: c, fontWeight: FontWeight.w600, fontSize: 14)),
+    ]),
+  );
 }

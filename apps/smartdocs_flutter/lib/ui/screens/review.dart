@@ -131,36 +131,54 @@ class _ReviewScreenState extends State<ReviewScreen> {
       if (waiting > 1 || _picked.isNotEmpty)
         Panel(
           highlight: _picked.isNotEmpty,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Icon(_picked.isEmpty ? Icons.checklist_rounded : Icons.check_circle_rounded, color: Palette.of(context).accent, size: 20),
-              Text(
-                _picked.isEmpty ? 'একসাথে কয়েকটা file বেছে এক category-তে রাখুন' : '${_picked.length}টা file বাছা হয়েছে',
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              TextButton(
-                onPressed: () => setState(() => _picked.addAll([for (final q in queue) if (q.decision == Decision.waiting) q.id])),
-                child: const Text('সব pending বাছুন'),
-              ),
-              if (_picked.isNotEmpty) TextButton(onPressed: () => setState(_picked.clear), child: const Text('Clear')),
-              PrimaryButton(
-                label: 'Move to…',
-                icon: Icons.drive_file_move_outline,
-                onPressed: _picked.isEmpty || widget.repository.isSample || widget.repository.busyMessage != null
-                    ? null
-                    : () => _move(_picked.toList()),
-              ),
-              if (_picked.isNotEmpty)
-                SecondaryButton(
-                  label: 'Reject',
-                  icon: Icons.block_rounded,
-                  color: Palette.of(context).red,
-                  onPressed: widget.repository.isSample || widget.repository.busyMessage != null ? null : _rejectPicked,
+              Row(children: [
+                Icon(_picked.isEmpty ? Icons.checklist_rounded : Icons.check_circle_rounded, color: Palette.of(context).accent, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _picked.isEmpty ? 'একসাথে কয়েকটা file বেছে এক category-তে রাখুন' : '${_picked.length}টা file বাছা হয়েছে',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
                 ),
+                if (_picked.isNotEmpty)
+                  TextButton(
+                    onPressed: () => setState(_picked.clear),
+                    style: TextButton.styleFrom(minimumSize: const Size(44, 36), padding: const EdgeInsets.symmetric(horizontal: 10)),
+                    child: const Text('Clear'),
+                  ),
+              ]),
+              const SizedBox(height: 10),
+              ButtonRow(
+                flex: [_picked.isEmpty ? 4 : 3, 4, if (_picked.isNotEmpty) 3],
+                children: [
+                  SecondaryButton(
+                    label: _picked.isEmpty ? 'সব pending বাছুন' : 'সব বাছুন',
+                    icon: _picked.isEmpty ? Icons.select_all_rounded : null,
+                    dense: true,
+                    onPressed: () => setState(() => _picked.addAll([for (final q in queue) if (q.decision == Decision.waiting) q.id])),
+                  ),
+                  PrimaryButton(
+                    label: 'Move to…',
+                    icon: Icons.drive_file_move_outline,
+                    dense: true,
+                    onPressed: _picked.isEmpty || widget.repository.isSample || widget.repository.busyMessage != null
+                        ? null
+                        : () => _move(_picked.toList()),
+                  ),
+                  if (_picked.isNotEmpty)
+                    SecondaryButton(
+                      label: 'Reject',
+                      icon: Icons.block_rounded,
+                      color: Palette.of(context).red,
+                      dense: true,
+                      onPressed: widget.repository.isSample || widget.repository.busyMessage != null ? null : _rejectPicked,
+                    ),
+                ],
+              ),
             ],
           ),
         ),
@@ -767,15 +785,33 @@ class _AnalysisPanelState extends State<_AnalysisPanel> {
               ),
             )
           else
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                PrimaryButton(label: 'Approve & file', icon: Icons.check_rounded, onPressed: widget.onApprove),
-                SecondaryButton(label: 'Edit details', onPressed: widget.onChange),
-                SecondaryButton(label: 'Reject', color: Palette.of(context).red, onPressed: widget.onReject),
-              ],
-            ),
+            // Always one row: Approve gets the most room, labels shorten on
+            // a phone instead of wrapping Reject onto a line of its own.
+            LayoutBuilder(builder: (context, c) {
+              final short = c.maxWidth < 420;
+              return ButtonRow(
+                flex: const [5, 4, 3],
+                children: [
+                  PrimaryButton(
+                      key: const ValueKey('approve-file'),
+                      label: short ? 'Approve' : 'Approve & file',
+                      icon: Icons.check_rounded,
+                      dense: true,
+                      onPressed: widget.onApprove),
+                  SecondaryButton(
+                      label: short ? 'Edit' : 'Edit details',
+                      icon: Icons.edit_outlined,
+                      dense: true,
+                      onPressed: widget.onChange),
+                  SecondaryButton(
+                      label: 'Reject',
+                      icon: short ? null : Icons.close_rounded,
+                      color: Palette.of(context).red,
+                      dense: true,
+                      onPressed: widget.onReject),
+                ],
+              );
+            }),
         ],
       ),
     );

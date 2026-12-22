@@ -81,6 +81,12 @@ class Palette {
   Color get amber => _tone(0xFF8C4800, 0xFFFFC46B);
   Color get red => _tone(0xFFB1213D, 0xFFFF8299);
 
+  /// Disabled controls: clearly "not now", yet the label stays readable
+  /// (about 5:1 on its fill in both themes).
+  Color get disabledFill => _tone(0xFFE9EBF7, 0xFF161C35);
+  Color get disabledLine => _tone(0xFFC9CDE3, 0xFF2C3560);
+  Color get disabledText => _tone(0xFF5F6587, 0xFF8F98BF);
+
   /// Backdrop behind a document preview: a soft light pool under the page.
   Gradient get stage => RadialGradient(
         center: const Alignment(0, 0.2),

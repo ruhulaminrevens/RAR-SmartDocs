@@ -15,9 +15,19 @@ class ReleaseNote {
   final List<String> highlights;
 }
 
-const currentAppVersion = '0.4.3';
+const currentAppVersion = '0.4.4';
 
 const releaseNotes = <ReleaseNote>[
+  ReleaseNote(
+    version: '0.4.4',
+    date: '2026-12-22',
+    highlights: [
+      'Light mode is easier to read: buttons that are waiting (for example while files are being read) now show a soft tinted look with clear words instead of a dull grey block.',
+      'Review queue: Approve, Edit and Reject sit on one line, also on a phone. The "pick several files" bar is tidier, with Move to… beside the select button.',
+      'Vault: Preview, Move and Download share one compact row; Open in Drive, Reminder, Keep OCR local and Remove live under the … button.',
+      'Sources & storage: storage choices are a neat two-column grid, Sync now and Disconnect share one line, and on a phone the controls use the full width.',
+    ],
+  ),
   ReleaseNote(
     version: '0.4.3',
     date: '2026-12-22',

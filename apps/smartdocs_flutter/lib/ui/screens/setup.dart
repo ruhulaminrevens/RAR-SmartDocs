@@ -651,27 +651,40 @@ class _SetupScreenState extends State<SetupScreen> {
           ),
         );
 
-    Widget line(IconData icon, String title, String body, {Widget? action}) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              IconTile(icon: icon, size: 36, color: Palette.of(context).accent),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-                    const SizedBox(height: 2),
-                    Text(body, style: t.bodySmall),
-                    if (action != null) ...[const SizedBox(height: 10), action],
-                  ],
-                ),
-              ),
+    // On a phone the controls use the full panel width instead of sitting
+    // indented beside the icon, so choices and buttons fit on fewer rows.
+    final narrowLine = MediaQuery.sizeOf(context).width < 600;
+    Widget line(IconData icon, String title, String body, {Widget? action}) {
+      final text = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 2),
+          Text(body, style: t.bodySmall),
+          if (action != null && !narrowLine) ...[const SizedBox(height: 10), action],
+        ],
+      );
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                IconTile(icon: icon, size: 36, color: Palette.of(context).accent),
+                const SizedBox(width: 14),
+                Expanded(child: text),
+              ],
+            ),
+            if (action != null && narrowLine) ...[
+              const SizedBox(height: 12),
+              Align(alignment: Alignment.centerLeft, child: action),
             ],
-          ),
-        );
+          ],
+        ),
+      );
+    }
 
     final live = repo is LiveRepository ? repo : null;
     final lasting = live?.driveCanStayLinked ?? false;
@@ -759,38 +772,24 @@ class _SetupScreenState extends State<SetupScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text('Primary storage', style: t.labelMedium),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      for (final p in CloudProvider.values)
-                        ChoiceChip(
-                          label: Text(p.label),
-                          selected: repo.primaryStorage == p,
-                          onSelected: busy ? null : (_) => repo.setPrimaryStorage(p),
-                        ),
-                    ],
+                  const SizedBox(height: 8),
+                  ChoiceGrid<CloudProvider>(
+                    options: CloudProvider.values,
+                    selected: repo.primaryStorage,
+                    label: (p) => p.label,
+                    onSelected: busy ? null : repo.setPrimaryStorage,
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                   Text('Secondary backup cloud', style: t.labelMedium),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      ChoiceChip(
-                        label: const Text('None'),
-                        selected: repo.secondaryStorage == CloudProvider.local,
-                        onSelected: busy ? null : (_) => repo.setSecondaryStorage(CloudProvider.local),
-                      ),
-                      for (final p in CloudProvider.values.where((c) => c != CloudProvider.local && c != repo.primaryStorage))
-                        ChoiceChip(
-                          label: Text(p.label),
-                          selected: repo.secondaryStorage == p,
-                          onSelected: busy ? null : (_) => repo.setSecondaryStorage(p),
-                        ),
+                  const SizedBox(height: 8),
+                  ChoiceGrid<CloudProvider>(
+                    options: [
+                      CloudProvider.local,
+                      for (final p in CloudProvider.values.where((c) => c != CloudProvider.local && c != repo.primaryStorage)) p,
                     ],
+                    selected: repo.secondaryStorage,
+                    label: (p) => p == CloudProvider.local ? 'None' : p.label,
+                    onSelected: busy ? null : repo.setSecondaryStorage,
                   ),
                   const SizedBox(height: 10),
                   SwitchListTile(
@@ -821,11 +820,20 @@ class _SetupScreenState extends State<SetupScreen> {
             'Google Drive (আপনার নিজের)',
             driveText,
             action: s.configured
-                ? Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      if (repo is LiveRepository && s.connected && lasting && !linked) ...[
+                        PrimaryButton(
+                          label: 'দিনের পর দিন রাখুন',
+                          icon: Icons.all_inclusive_rounded,
+                          onPressed: busy ? null : () => widget.run(repo.keepDriveConnected),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      ButtonRow(children: [
                       PrimaryButton(
+                        dense: true,
                         label: s.connected ? 'Sync now' : 'Connect Google Drive',
                         icon: Icons.cloud_upload_outlined,
                         onPressed: busy || repo.isSample
@@ -838,18 +846,14 @@ class _SetupScreenState extends State<SetupScreen> {
                                 }
                               },
                       ),
-                      if (repo is LiveRepository && s.connected && lasting && !linked)
-                        PrimaryButton(
-                          label: 'দিনের পর দিন রাখুন',
-                          icon: Icons.all_inclusive_rounded,
-                          onPressed: busy ? null : () => widget.run(repo.keepDriveConnected),
-                        ),
                       if (repo is LiveRepository && s.connected)
                         SecondaryButton(
                           label: 'Disconnect',
                           icon: Icons.link_off_rounded,
+                          dense: true,
                           onPressed: busy ? null : () => widget.run(repo.disconnectCloud),
                         ),
+                      ]),
                     ],
                   )
                 : null,
@@ -865,12 +869,11 @@ class _SetupScreenState extends State<SetupScreen> {
                       ? 'যুক্ত। ${s.inOneDrive}টা file OneDrive-এ SHA-256 যাচাই করা, ${s.waitingForOneDrive}টা বাকি (Apps/RAR SmartDocs/${repo.workspace.name})।'
                       : 'App শুধু Apps/RAR SmartDocs ফোল্ডারে category ও year অনুযায়ী নথি সাজিয়ে রাখে। আপনার OneDrive-এর বাকি ফাইলে হাত দেয় না।',
               action: s.oneDriveConfigured
-                  ? Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
+                  ? ButtonRow(
                       children: [
                         PrimaryButton(
-                          label: s.oneDriveConnected ? 'Sync OneDrive' : 'Connect OneDrive',
+                          label: s.oneDriveConnected ? 'Sync now' : 'Connect OneDrive',
+                    dense: true,
                           icon: Icons.cloud_upload_outlined,
                           onPressed: busy
                               ? null
@@ -884,7 +887,8 @@ class _SetupScreenState extends State<SetupScreen> {
                         ),
                         if (s.oneDriveConnected)
                           SecondaryButton(
-                            label: 'Disconnect OneDrive',
+                            label: 'Disconnect',
+                      dense: true,
                             icon: Icons.link_off_rounded,
                             onPressed: busy ? null : () => widget.run(repo.disconnectOneDrive),
                           ),
@@ -899,12 +903,11 @@ class _SetupScreenState extends State<SetupScreen> {
               s.webDavConnected
                   ? 'যুক্ত। ${s.inWebDav}টা file WebDAV-এ SHA-256 যাচাই করা, ${s.waitingForWebDav}টা বাকি (RAR SmartDocs/${repo.workspace.name})।'
                   : 'নিজস্ব অফিস সার্ভার, NAS বা Nextcloud-এ HTTPS দিয়ে category অনুযায়ী নথি সংরক্ষণ ও SHA-256 readback যাচাই করুন। Reload-এর পরও connect থাকে; Disconnect চাপলে এই device থেকে password মুছে যায়।',
-              action: Wrap(
-                spacing: 8,
-                runSpacing: 8,
+              action: ButtonRow(
                 children: [
                   PrimaryButton(
-                    label: s.webDavConnected ? 'Sync WebDAV' : 'Connect WebDAV',
+                    label: s.webDavConnected ? 'Sync now' : 'Connect WebDAV',
+                    dense: true,
                     icon: Icons.cloud_upload_outlined,
                     onPressed: busy
                         ? null
@@ -918,7 +921,8 @@ class _SetupScreenState extends State<SetupScreen> {
                   ),
                   if (s.webDavConnected)
                     SecondaryButton(
-                      label: 'Disconnect WebDAV',
+                      label: 'Disconnect',
+                      dense: true,
                       icon: Icons.link_off_rounded,
                       onPressed: busy ? null : () => widget.run(repo.disconnectWebDav),
                     ),
@@ -932,12 +936,11 @@ class _SetupScreenState extends State<SetupScreen> {
               s.dropboxConnected
                   ? 'যুক্ত (${repo.dropboxAccountLabel})। ${s.inDropbox}টা file Dropbox-এ content_hash যাচাই করা, ${s.waitingForDropbox}টা বাকি (/RAR SmartDocs/${repo.workspace.name})।'
                   : 'Dropbox-এ category ও year অনুযায়ী folder করে নথি sync করুন। প্রতিটি file Dropbox content_hash দিয়ে যাচাই হয়। Reload-এর পরও connect থাকে; Disconnect চাপলে token মুছে যায়।',
-              action: Wrap(
-                spacing: 8,
-                runSpacing: 8,
+              action: ButtonRow(
                 children: [
                   PrimaryButton(
-                    label: s.dropboxConnected ? 'Sync Dropbox' : 'Connect Dropbox',
+                    label: s.dropboxConnected ? 'Sync now' : 'Connect Dropbox',
+                    dense: true,
                     icon: Icons.cloud_upload_outlined,
                     onPressed: busy
                         ? null
@@ -951,7 +954,8 @@ class _SetupScreenState extends State<SetupScreen> {
                   ),
                   if (s.dropboxConnected)
                     SecondaryButton(
-                      label: 'Disconnect Dropbox',
+                      label: 'Disconnect',
+                      dense: true,
                       icon: Icons.link_off_rounded,
                       onPressed: busy ? null : () => widget.run(repo.disconnectDropbox),
                     ),

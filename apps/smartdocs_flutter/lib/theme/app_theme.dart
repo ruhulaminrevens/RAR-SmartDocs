@@ -69,13 +69,25 @@ ThemeData buildAppTheme({bool light = false}) {
       labelStyle: base.copyWith(fontSize: 13, fontWeight: FontWeight.w600, color: palette.muted),
       secondaryLabelStyle: base.copyWith(fontSize: 13, fontWeight: FontWeight.w600, color: palette.text),
       showCheckmark: true,
+      disabledColor: palette.disabledFill,
     ),
     drawerTheme: DrawerThemeData(backgroundColor: palette.panel, surfaceTintColor: Colors.transparent),
     badgeTheme: BadgeThemeData(backgroundColor: palette.accent, textColor: palette.panel),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: palette.accent, linearTrackColor: palette.line),
-    filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(textStyle: base.copyWith(fontSize: 14, fontWeight: FontWeight.w600))),
-    outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(textStyle: base.copyWith(fontSize: 14, fontWeight: FontWeight.w600))),
-    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(textStyle: base.copyWith(fontSize: 14, fontWeight: FontWeight.w600))),
+    filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
+      textStyle: base.copyWith(fontSize: 14, fontWeight: FontWeight.w600),
+      disabledForegroundColor: palette.disabledText,
+      disabledBackgroundColor: palette.disabledFill,
+    )),
+    outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(
+      textStyle: base.copyWith(fontSize: 14, fontWeight: FontWeight.w600),
+      disabledForegroundColor: palette.disabledText,
+    )),
+    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(
+      textStyle: base.copyWith(fontSize: 14, fontWeight: FontWeight.w600),
+      disabledForegroundColor: palette.disabledText,
+    )),
+    iconButtonTheme: IconButtonThemeData(style: IconButton.styleFrom(disabledForegroundColor: palette.disabledText)),
     dividerColor: palette.line,
     dividerTheme: DividerThemeData(color: palette.line, thickness: 1),
     popupMenuTheme: PopupMenuThemeData(
