@@ -15,9 +15,19 @@ class ReleaseNote {
   final List<String> highlights;
 }
 
-const currentAppVersion = '0.4.11';
+const currentAppVersion = '0.4.12';
 
 const releaseNotes = <ReleaseNote>[
+  ReleaseNote(
+    version: '0.4.12',
+    date: '2026-12-22',
+    highlights: [
+      'A paper that names one of your business vaults (for example a sister company) is filed in that vault, even when another business vault is open.',
+      'Move to vault: send one or many filed documents, with their history and Drive copies, to another vault from the Vault\'s More menu or the selection bar.',
+      'Google Drive buttons sit on one line, and "Stay linked" shows only when the server has confirmed there is no lasting link.',
+      'Live intake shows each filed document\'s new name instead of the scanner\'s file name.',
+    ],
+  ),
   ReleaseNote(
     version: '0.4.11',
     date: '2026-12-22',

@@ -439,6 +439,9 @@ class LiveRepository extends DocumentRepository {
   /// The current Drive access came from the server link, so it renews itself.
   bool driveLinked = false;
 
+  /// The server answered that this person has no lasting Drive link yet.
+  bool driveLinkMissing = false;
+
   DriveLink? get driveLink => _driveLink;
   set driveLink(DriveLink? value) {
     final old = _driveLink;
@@ -472,7 +475,11 @@ class LiveRepository extends DocumentRepository {
       final scope = _prefix;
       try {
         final grant = await link.driveToken();
-        if (grant == null) return false;
+        if (grant == null) {
+          driveLinkMissing = true;
+          notifyListeners();
+          return false;
+        }
         // The link belongs to the person, not to one vault: a vault switched
         // meanwhile gets the same fresh access.
         if (scope != _prefix && _disposed) return false;
@@ -492,6 +499,7 @@ class LiveRepository extends DocumentRepository {
   void _useDriveGrant(DriveGrant grant) {
     _token = grant.token;
     driveLinked = true;
+    driveLinkMissing = false;
     if (grant.email.isNotEmpty) driveAccount = grant.email;
     var life = grant.expiresIn - const Duration(minutes: 5);
     if (life < const Duration(minutes: 1)) life = const Duration(minutes: 1);
@@ -796,6 +804,57 @@ class LiveRepository extends DocumentRepository {
       if (cloudNote != null) cloudNote,
     ];
     return '${parts.join(', ')}।';
+  }
+
+  /// This device's other vaults that documents can be moved into.
+  List<VaultSpace> get moveTargets =>
+      isTeamSpace ? const [] : [for (final w in _localSpaces) if (w.id != _space) w];
+
+  /// Moves documents, their files and history, into another vault on this
+  /// device (for example from "My Company" to the company they belong to).
+  /// Their Drive copies follow into that vault's folder.
+  Future<String?> moveToVault(Iterable<String> ids, String spaceId) async {
+    if (_busy != null) return 'An operation is already in progress.';
+    if (!canEditVault) return viewerNote;
+    if (isTeamSpace) return 'Team vault থেকে অন্য vault-এ সরানো যায় না।';
+    final dest = _localSpaces.where((w) => w.id == spaceId && w.id != _space).firstOrNull;
+    if (dest == null) return 'এই vault পাওয়া যায়নি।';
+    final picked = [for (final id in ids) _find(id)].whereType<LocalDoc>().toList();
+    if (picked.isEmpty) return null;
+    final target = LiveRepository._target(bridge, _clock, _actor, dest.id).._token = _token;
+    var moved = 0, there = 0;
+    String? cloudNote;
+    try {
+      final now = _clock();
+      for (final d in picked) {
+        if (target._docs.any((x) => x.id == d.id)) {
+          there++;
+          continue;
+        }
+        final bytes = d.local ? await bridge.loadOriginal(_blob(d.id)) : null;
+        final copy = LocalDoc.fromJson(jsonDecode(jsonEncode(d.toJson())) as Map<String, dynamic>);
+        copy.newName = target._name(copy, target._cat(copy));
+        if (copy.cloudId != null) copy.cloudMovePending = true;
+        copy.log('Moved to vault', '$_wsName → ${dest.name}', now);
+        if (bytes != null) await bridge.saveOriginal(target._blob(copy.id), bytes);
+        target._docs.add(copy);
+        _docs.remove(d);
+        _decidedThisSession.remove(d.id);
+        if (bytes != null) await bridge.deleteOriginal(_blob(d.id));
+        moved++;
+      }
+      target._save();
+      _save();
+      notifyListeners();
+      if (target._token != null) cloudNote = await target._applyCloudMoves();
+    } finally {
+      target.dispose();
+    }
+    return [
+      '$movedটা file "${dest.name}" vault-এ সরানো হয়েছে',
+      if (there > 0) '$thereটা আগে থেকেই সেখানে ছিল',
+      if (cloudNote != null) cloudNote,
+    ].join(', ') + '।';
   }
 
   @override
@@ -1121,7 +1180,7 @@ class LiveRepository extends DocumentRepository {
       for (final d in recent.where((d) => d.decision != Decision.rejected).take(8))
         IntakeItem(
           id: d.id,
-          fileName: d.originalName,
+          fileName: d.decision == Decision.waiting ? d.originalName : d.newName,
           source: d.source,
           sourceLabel: _sourceLabel(d),
           filedAs: d.decision == Decision.waiting && d.confidence < 50
@@ -1467,7 +1526,7 @@ class LiveRepository extends DocumentRepository {
         }
         final destination = _businessRoute(f, text) ?? _companyRoute(f, text);
         if (destination != null) {
-          final target = LiveRepository._target(bridge, _clock, _actor, destination.id);
+          final target = LiveRepository._target(bridge, _clock, _actor, destination.id).._token = _token;
           try {
             if (destination.team) {
               // A sister company's team vault: file it there and share it.

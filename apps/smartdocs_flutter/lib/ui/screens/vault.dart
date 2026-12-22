@@ -120,6 +120,48 @@ class _VaultScreenState extends State<VaultScreen> {
   bool _inFolder(VaultDocument d) => _group?.containsKey(d.folderKey) ??
       (_folder.isEmpty || d.folderKey == _folder || d.folderKey.startsWith('$_folder/'));
 
+  /// Moves documents into another vault on this device, after a pick.
+  Future<void> _moveVault(List<String> ids) async {
+    final repo = widget.repository;
+    if (repo is! LiveRepository) return;
+    final targets = repo.moveTargets;
+    if (targets.isEmpty) {
+      widget.run(() async => 'আর কোনো vault নেই। Settings → Workspace থেকে business যোগ করুন।');
+      return;
+    }
+    final p = Palette.of(context);
+    final picked = await showGlideDialog<VaultSpace>(
+      context: context,
+      builder: (c) => AlertDialog(
+        backgroundColor: p.panelRaised,
+        title: Text(ids.length == 1 ? 'Move to vault' : 'Move ${ids.length} files to vault'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('File, তার history আর Drive copy নতুন vault-এর folder-এ চলে যাবে।', style: Theme.of(c).textTheme.bodySmall),
+              const SizedBox(height: 8),
+              for (final w in targets)
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                  leading: Icon(w.kind == 'personal' ? Icons.person_outline_rounded : Icons.business_rounded, color: p.accent),
+                  title: Text(w.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(w.kind == 'personal' ? 'Personal' : 'Business'),
+                  onTap: () => Navigator.pop(c, w),
+                ),
+            ],
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel'))],
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(_picked.clear);
+    widget.run(() => repo.moveToVault(ids, picked.id));
+  }
+
   Future<void> _removePicked() async {
     final ids = _picked.toList();
     final ok = await showGlideDialog<bool>(
@@ -275,6 +317,7 @@ class _VaultScreenState extends State<VaultScreen> {
           onClear: () => setState(_picked.clear),
           onMove: busy || repo.isSample ? null : () => _move(_picked.toList()),
           onRemove: busy || repo.isSample ? null : _removePicked,
+          onVault: busy || repo is! LiveRepository || repo.moveTargets.isEmpty ? null : () => _moveVault(_picked.toList()),
         ),
       LayoutBuilder(builder: (context, c) {
         final tree = _FolderTree(
@@ -341,6 +384,7 @@ class _VaultScreenState extends State<VaultScreen> {
           onOpenOneDrive: repo is LiveRepository ? () => widget.run(() => repo.openInOneDrive(doc.id)) : null,
           onRemove: () => _remove(doc),
           onReminder: () => widget.run(() => repo.exportReminders(id: doc.id)),
+          onMoveVault: repo is LiveRepository && repo.moveTargets.isNotEmpty ? () => _moveVault([doc.id]) : null,
           onToggleOcrPrivate: repo is LiveRepository && repo.canEditVault
               ? (value) => widget.run(() => repo.setDocumentOcrPrivate(doc.id, value))
               : null,
@@ -785,6 +829,7 @@ class _DetailPanel extends StatelessWidget {
     required this.onOpen,
     this.onOpenOneDrive,
     required this.onRemove,
+    this.onMoveVault,
     required this.onReminder,
     this.onToggleOcrPrivate,
   });
@@ -801,6 +846,7 @@ class _DetailPanel extends StatelessWidget {
   final VoidCallback onOpen;
   final VoidCallback? onOpenOneDrive;
   final VoidCallback onRemove;
+  final VoidCallback? onMoveVault;
   final ValueChanged<bool>? onToggleOcrPrivate;
 
   @override
@@ -875,6 +921,8 @@ class _DetailPanel extends StatelessWidget {
             final more = <PopupMenuEntry<String>>[
               if (rowAction && onMove != null)
                 _menuItem(context, 'move', Icons.drive_file_move_outline, 'Move'),
+              if (onMoveVault != null)
+                _menuItem(context, 'vault', Icons.swap_horiz_rounded, 'Move to vault'),
               if (doc.googleDriveVerified && doc.driveLink != null)
                 _menuItem(context, 'drive', Icons.open_in_new_rounded, 'Open in Drive'),
               if (doc.oneDriveVerified && doc.oneDriveLink != null && onOpenOneDrive != null)
@@ -897,6 +945,8 @@ class _DetailPanel extends StatelessWidget {
               switch (v) {
                 case 'move':
                   onMove?.call();
+                case 'vault':
+                  onMoveVault?.call();
                 case 'drive':
                   onOpen();
                 case 'onedrive':
@@ -1200,8 +1250,9 @@ class _GlassIcon extends StatelessWidget {
 
 /// Shown while files are ticked: how many, and what can be done with them.
 class _SelectionBar extends StatelessWidget {
-  const _SelectionBar({required this.count, required this.onAll, required this.onClear, required this.onMove, this.onRemove});
+  const _SelectionBar({required this.count, required this.onAll, required this.onClear, required this.onMove, this.onRemove, this.onVault});
 
+  final VoidCallback? onVault;
   final int count;
   final VoidCallback onAll;
   final VoidCallback onClear;
@@ -1231,9 +1282,11 @@ class _SelectionBar extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(right: 4),
             child: ButtonRow(
-              flex: const [1, 1],
+              flex: [1, if (onVault != null) 1, 1],
               children: [
                 PrimaryButton(label: 'Move', icon: Icons.drive_file_move_outline, dense: true, onPressed: onMove),
+                if (onVault != null)
+                  SecondaryButton(label: 'Vault', icon: Icons.swap_horiz_rounded, dense: true, onPressed: onVault),
                 SecondaryButton(label: 'Trash', icon: Icons.delete_outline_rounded, color: p.red, dense: true, onPressed: onRemove),
               ],
             ),

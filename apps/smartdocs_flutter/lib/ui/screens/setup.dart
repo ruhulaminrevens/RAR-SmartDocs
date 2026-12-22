@@ -695,7 +695,7 @@ class _SetupScreenState extends State<SetupScreen> {
         ? 'Google-এর Client ID যুক্ত হলে এখানে "Connect" চালু হবে। ততক্ষণ file এই browser-এ থাকে, আর Export ZIP দিয়ে যেকোনো সময় নামাতে পারেন।'
         : s.connected
             ? 'যুক্ত${account == null ? '' : ' ($account)'}। ${s.inCloud}টা file Drive-এ যাচাই করা, ${s.waitingForCloud}টা বাকি।'
-                '${linked ? ' দিনের পর দিন connect থাকবে, নিজে নিজে নতুন অনুমতি নেয়।' : lasting ? ' এখন প্রায় ১ ঘণ্টার connect। দিনের পর দিন রাখতে "Stay linked" একবার চাপুন।' : ' Sign in করলে Drive দিনের পর দিন connect থাকবে; না হলে প্রায় ১ ঘণ্টা।'}'
+                '${linked ? ' দিনের পর দিন connect থাকবে, নিজে নিজে নতুন অনুমতি নেয়।' : lasting && (live?.driveLinkMissing ?? false) ? ' এখন প্রায় ১ ঘণ্টার connect। দিনের পর দিন রাখতে "Stay linked" একবার চাপুন।' : lasting ? ' দিনের পর দিনের link মিলিয়ে দেখছি…' : ' Sign in করলে Drive দিনের পর দিন connect থাকবে; না হলে প্রায় ১ ঘণ্টা।'}'
             : 'App শুধু নিজের বানানো "RAR SmartDocs" folder আর তার ভেতরের file দেখতে পায়। আপনার Drive-এর বাকি কিছুতে হাত দেয় না।'
                 '${lasting ? ' একবার connect করলেই দিনের পর দিন connect থাকবে।' : ''}';
 
@@ -823,42 +823,38 @@ class _SetupScreenState extends State<SetupScreen> {
             'Google Drive (আপনার নিজের)',
             driveText,
             action: s.configured
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (repo is LiveRepository && s.connected && lasting && !linked) ...[
-                        PrimaryButton(
-                          label: 'Stay linked',
-                          icon: Icons.all_inclusive_rounded,
-                          onPressed: busy ? null : () => widget.run(repo.keepDriveConnected),
-                        ),
-                        const SizedBox(height: 8),
-                      ],
-                      ButtonRow(children: [
-                      PrimaryButton(
+                ? ButtonRow(children: [
+                    PrimaryButton(
+                      dense: true,
+                      label: s.connected ? 'Sync now' : 'Connect Drive',
+                      icon: Icons.cloud_upload_outlined,
+                      onPressed: busy || repo.isSample
+                          ? null
+                          : () {
+                              if (s.connected) {
+                                widget.run(repo.syncToCloud);
+                              } else {
+                                _confirmDrive(repo);
+                              }
+                            },
+                    ),
+                    // Only when the server has answered that no lasting link
+                    // exists: never as a guess while the app is still asking.
+                    if (repo is LiveRepository && s.connected && lasting && !linked && repo.driveLinkMissing)
+                      SecondaryButton(
+                        label: 'Stay linked',
+                        icon: Icons.all_inclusive_rounded,
                         dense: true,
-                        label: s.connected ? 'Sync now' : 'Connect Google Drive',
-                        icon: Icons.cloud_upload_outlined,
-                        onPressed: busy || repo.isSample
-                            ? null
-                            : () {
-                                if (s.connected) {
-                                  widget.run(repo.syncToCloud);
-                                } else {
-                                  _confirmDrive(repo);
-                                }
-                              },
+                        onPressed: busy ? null : () => widget.run(repo.keepDriveConnected),
                       ),
-                      if (repo is LiveRepository && s.connected)
-                        SecondaryButton(
-                          label: 'Disconnect',
-                          icon: Icons.link_off_rounded,
-                          dense: true,
-                          onPressed: busy ? null : () => widget.run(repo.disconnectCloud),
-                        ),
-                      ]),
-                    ],
-                  )
+                    if (repo is LiveRepository && s.connected)
+                      SecondaryButton(
+                        label: 'Disconnect',
+                        icon: Icons.link_off_rounded,
+                        dense: true,
+                        onPressed: busy ? null : () => widget.run(repo.disconnectCloud),
+                      ),
+                  ])
                 : null,
           ),
           if (repo is LiveRepository) ...[

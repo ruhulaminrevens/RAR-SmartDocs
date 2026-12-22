@@ -147,8 +147,14 @@ extension TeamVault on LiveRepository {
   /// wins, and two different companies named means it stays here.
   VaultSpace? _companyRoute(PickedFile file, String text) {
     if (_wsKind != 'company') return null;
-    final teams = _team?.teamSpaces ?? const <TeamSpace>[];
-    if (teams.isEmpty) return null;
+    // Sister companies: shared team vaults and this device's own business vaults.
+    final candidates = <VaultSpace>[
+      for (final t in _team?.teamSpaces ?? const <TeamSpace>[])
+        if (t.kind == 'company' && t.canEdit) VaultSpace('$teamPrefix${t.id}', t.name, t.kind, role: t.role),
+      for (final w in _localSpaces)
+        if (w.kind == 'company' && w.id != _space) w,
+    ];
+    if (candidates.isEmpty) return null;
     String words(String s) =>
         normalizeText(s).replaceAll(RegExp(r'[^\p{L}\p{N}\p{M}]+', unicode: true), ' ').trim();
     final head = text.length > 20000 ? text.substring(0, 20000) : text;
@@ -158,10 +164,8 @@ extension TeamVault on LiveRepository {
       return n.length >= 5 && hay.contains(' $n ');
     }
 
-    final hits = [
-      for (final t in teams)
-        if (t.kind == 'company' && t.canEdit && named(t.name)) t,
-    ]..sort((a, b) => words(b.name).length.compareTo(words(a.name).length));
+    final hits = [for (final t in candidates) if (named(t.name)) t]
+      ..sort((a, b) => words(b.name).length.compareTo(words(a.name).length));
     if (hits.isEmpty) return null;
     final best = hits.first;
     final bestWords = words(best.name);
@@ -169,9 +173,8 @@ extension TeamVault on LiveRepository {
     if (hits.skip(1).any((t) => !' $bestWords '.contains(' ${words(t.name)} '))) return null;
     // This vault's own company is named at least as fully: keep it here.
     if (named(_wsName) && words(_wsName).length >= bestWords.length) return null;
-    final id = '$teamPrefix${best.id}';
-    if (id == _space) return null;
-    return VaultSpace(id, best.name, best.kind, role: best.role);
+    if (best.id == _space) return null;
+    return best;
   }
 
   /// Vault-level policy controlling whether OCR text is synced to Supabase.

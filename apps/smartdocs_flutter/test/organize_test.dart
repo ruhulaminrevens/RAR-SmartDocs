@@ -325,6 +325,32 @@ void main() {
     expect(morning.storage().connected, isTrue);
   });
 
+  test('a paper naming a sister company goes to that company vault, and filed ones can be moved', () async {
+    final sister = repo.ensureSpace('SAMPLE TRADING LTD.', 'company');
+    final holding = repo.ensureSpace('My Company', 'company');
+    repo.switchSpace(holding.id);
+    bridge.texts['scan 01.pdf'] = 'Income Tax Certificate. Name of assessee: SAMPLE TRADING LTD. Year 2025-2026';
+    await repo.addPicked([file('scan 01.pdf', 'a')]);
+    // The app opens the company the paper belongs to.
+    expect(repo.workspace.name, 'SAMPLE TRADING LTD.');
+    expect(repo.documents().length + repo.reviewQueue().length, 1);
+    repo.switchSpace(holding.id);
+    expect(repo.documents().length + repo.reviewQueue().length, 0);
+
+    // One that stayed behind is moved by hand, with its history.
+    await repo.addPicked([file('PLOT 3 DEED.pdf', 'b')]);
+    final id = (repo.documents().isNotEmpty ? repo.documents().first.id : repo.reviewQueue().first.id);
+    if (repo.documents().isEmpty) await repo.approve(id, categoryCode: 'deed');
+    final note = await repo.moveToVault([id], sister.id);
+    expect(note, contains('SAMPLE TRADING LTD.'));
+    expect(repo.documents(), isEmpty);
+    final after = LiveRepository(bridge, clock: () => now)..switchSpace(sister.id);
+    final moved = after.documents().where((d) => d.id == id).single;
+    expect(moved.history.any((h) => h.title == 'Moved to vault'), isTrue);
+    expect(moved.hasOriginal, isTrue);
+    expect(await after.preview(id), isNotNull);
+  });
+
   test('cloud errors read as plain sentences', () {
     expect(cloudProblemText('Drive 401: x'), contains('অনুমতির সময়'));
     expect(cloudProblemText('Drive 403: storageQuotaExceeded'), contains('জায়গা নেই'));

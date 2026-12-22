@@ -74,7 +74,8 @@ void main() {
     expect(docs.length, 2);
     expect(docs.every((d) => d.folderKey == 'trade-license/2026'), isTrue);
     expect(repo.reviewQueue().single.fileName, 'photo.jpg');
-    expect(repo.intake().firstWhere((i) => i.fileName == 'scan_0098.jpg').source, IntakeSource.whatsapp);
+    // Filed items show their new, readable name; the WhatsApp one keeps its source.
+    expect(repo.intake().where((i) => i.source == IntakeSource.whatsapp).single.fileName, startsWith('Trade License'));
     expect(repo.kpis().last.value, '1'); // duplicates prevented
     expect(bridge.originals.length, 3);
   });
