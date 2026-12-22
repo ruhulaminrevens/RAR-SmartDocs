@@ -15,9 +15,18 @@ class ReleaseNote {
   final List<String> highlights;
 }
 
-const currentAppVersion = '0.4.6';
+const currentAppVersion = '0.4.7';
 
 const releaseNotes = <ReleaseNote>[
+  ReleaseNote(
+    version: '0.4.7',
+    date: '2026-12-22',
+    highlights: [
+      'Fix page in Edit: drag four corners onto a tilted photo of a paper (found for you when the paper stands out), turn it, clean it, and save it upright on an A4 PDF page or as a JPG, from the photo\'s full resolution. The photo as it came stays in Trash for 30 days.',
+      'Rename in Edit: type a name of your own (blank goes back to the automatic name); the Drive copy is renamed too. Works for waiting and already approved files.',
+      'Text in Edit and Preview: the words of a photo or PDF lie over it, so you can select them with a finger or the mouse and Copy.',
+    ],
+  ),
   ReleaseNote(
     version: '0.4.6',
     date: '2026-12-22',

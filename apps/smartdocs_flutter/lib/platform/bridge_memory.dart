@@ -162,9 +162,20 @@ class MemoryBridge implements PlatformBridge {
     required String mime,
     required Uint8List bytes,
     String text = '',
+    bool textMode = false,
   }) async {
-    previews.add(name);
+    previews.add(textMode ? '$name [text]' : name);
     return true;
+  }
+
+  /// What the page fixer returns in tests (null = the person cancelled).
+  FixedPage? nextFixedPage;
+  final fixedPages = <String>[];
+
+  @override
+  Future<FixedPage?> fixPage({required String name, required String mime, required Uint8List bytes}) async {
+    fixedPages.add(name);
+    return nextFixedPage;
   }
 
   @override

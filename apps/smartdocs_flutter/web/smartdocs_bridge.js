@@ -968,6 +968,353 @@
   };
 
 
+  // ---- Fix page: straighten a photographed page, keep its full resolution --
+  // The person drags four corners onto the paper's corners (found for them
+  // when the paper stands out from the background). The page is then
+  // un-tilted with a perspective warp from the original pixels, never from
+  // a smaller copy, so the result is as sharp as the photo allows.
+  const FIX_MAX_PIXELS = 16e6;   // what phone browsers can hold in one canvas
+  const FIX_LOOKS = {
+    none: '',
+    color: 'contrast(1.18) brightness(1.05) saturate(1.1)',
+    bw: 'grayscale(1) contrast(1.45) brightness(1.08)',
+  };
+
+  // Finds the paper in a small copy: the biggest bright region, if it is
+  // clearly a sheet and not the whole photo. Corners as fractions, or null.
+  function findPaper(small) {
+    const w = small.width, h = small.height;
+    const px = small.getContext('2d').getImageData(0, 0, w, h).data;
+    const lum = new Uint8Array(w * h);
+    const hist = new Array(256).fill(0);
+    for (let i = 0; i < w * h; i++) {
+      const v = (px[i * 4] * 299 + px[i * 4 + 1] * 587 + px[i * 4 + 2] * 114) / 1000 | 0;
+      lum[i] = v; hist[v]++;
+    }
+    // Otsu threshold
+    let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
+    let sumB = 0, wB = 0, best = 0, t = 128;
+    for (let i = 0; i < 256; i++) {
+      wB += hist[i]; if (!wB) continue;
+      const wF = w * h - wB; if (!wF) break;
+      sumB += i * hist[i];
+      const mB = sumB / wB, mF = (sum - sumB) / wF;
+      const between = wB * wF * (mB - mF) * (mB - mF);
+      if (between > best) { best = between; t = i; }
+    }
+    const seen = new Uint8Array(w * h);
+    let bestArea = 0, bestCorners = null;
+    const stack = new Int32Array(w * h);
+    for (let start = 0; start < w * h; start++) {
+      if (seen[start] || lum[start] <= t) continue;
+      let top = 0, area = 0;
+      stack[top++] = start; seen[start] = 1;
+      let tl = start, br = start, tr = start, bl = start;
+      let tlv = Infinity, brv = -Infinity, trv = -Infinity, blv = Infinity;
+      while (top) {
+        const p = stack[--top]; area++;
+        const x = p % w, y = (p / w) | 0;
+        if (x + y < tlv) { tlv = x + y; tl = p; }
+        if (x + y > brv) { brv = x + y; br = p; }
+        if (x - y > trv) { trv = x - y; tr = p; }
+        if (x - y < blv) { blv = x - y; bl = p; }
+        const n = [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1];
+        for (const q of n) if (q >= 0 && !seen[q] && lum[q] > t) { seen[q] = 1; stack[top++] = q; }
+      }
+      if (area > bestArea) {
+        bestArea = area;
+        bestCorners = [tl, tr, br, bl].map((p) => ({ x: (p % w + 0.5) / w, y: (((p / w) | 0) + 0.5) / h }));
+      }
+    }
+    if (!bestCorners) return null;
+    const share = bestArea / (w * h);
+    if (share < 0.18 || share > 0.97) return null;
+    return bestCorners;
+  }
+
+  // Solves the 8 unknowns of the perspective map from 4 point pairs.
+  function homography(from, to) {
+    const A = [], b = [];
+    for (let i = 0; i < 4; i++) {
+      const { x, y } = from[i], { x: u, y: v } = to[i];
+      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+      A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+    }
+    for (let c = 0; c < 8; c++) {
+      let piv = c;
+      for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+      [A[c], A[piv]] = [A[piv], A[c]]; [b[c], b[piv]] = [b[piv], b[c]];
+      if (Math.abs(A[c][c]) < 1e-12) return null;
+      for (let r = 0; r < 8; r++) {
+        if (r === c) continue;
+        const f = A[r][c] / A[c][c];
+        if (!f) continue;
+        for (let k = c; k < 8; k++) A[r][k] -= f * A[c][k];
+        b[r] -= f * b[c];
+      }
+    }
+    return b.map((v, i) => v / A[i][i]);
+  }
+
+  // Warps the quad (in source pixels, TL TR BR BL) to an upright W×H image.
+  async function warp(srcData, sw, sh, quad, W, H, onProgress) {
+    const m = homography([{ x: 0, y: 0 }, { x: W, y: 0 }, { x: W, y: H }, { x: 0, y: H }], quad);
+    if (!m) throw new Error('corners are in a line');
+    const src = srcData.data;
+    const out = new ImageData(W, H);
+    const d = out.data;
+    for (let v = 0; v < H; v++) {
+      if (v % 64 === 0) { if (onProgress) onProgress(v / H); await window.smartdocsYield(); }
+      const vy = v + 0.5;
+      for (let u = 0; u < W; u++) {
+        const ux = u + 0.5;
+        const den = m[6] * ux + m[7] * vy + 1;
+        let x = (m[0] * ux + m[1] * vy + m[2]) / den - 0.5;
+        let y = (m[3] * ux + m[4] * vy + m[5]) / den - 0.5;
+        if (x < 0) x = 0; else if (x > sw - 1) x = sw - 1;
+        if (y < 0) y = 0; else if (y > sh - 1) y = sh - 1;
+        const x0 = x | 0, y0 = y | 0, x1 = x0 < sw - 1 ? x0 + 1 : x0, y1 = y0 < sh - 1 ? y0 + 1 : y0;
+        const fx = x - x0, fy = y - y0;
+        const i00 = (y0 * sw + x0) * 4, i10 = (y0 * sw + x1) * 4, i01 = (y1 * sw + x0) * 4, i11 = (y1 * sw + x1) * 4;
+        const o = (v * W + u) * 4;
+        for (let k = 0; k < 3; k++) {
+          const top = src[i00 + k] + (src[i10 + k] - src[i00 + k]) * fx;
+          const bot = src[i01 + k] + (src[i11 + k] - src[i01 + k]) * fx;
+          d[o + k] = top + (bot - top) * fy;
+        }
+        d[o + 3] = 255;
+      }
+    }
+    return out;
+  }
+
+  window.smartdocsFixPage = function (name, type, bytes) {
+    return new Promise(async (resolve) => {
+      let bitmap;
+      try {
+        bitmap = await createImageBitmap(new Blob([bytes], { type }), { imageOrientation: 'from-image' });
+      } catch (_) { resolve(null); return; }
+      // Very large photos are brought down to what one canvas can hold.
+      const fit = Math.min(1, Math.sqrt(FIX_MAX_PIXELS / (bitmap.width * bitmap.height)));
+      const sw = Math.max(1, Math.round(bitmap.width * fit)), sh = Math.max(1, Math.round(bitmap.height * fit));
+      // Small copy for the screen and for finding the paper.
+      const view = document.createElement('canvas');
+      const vs = Math.min(1, 1100 / Math.max(sw, sh));
+      view.width = Math.round(sw * vs); view.height = Math.round(sh * vs);
+      view.getContext('2d').drawImage(bitmap, 0, 0, view.width, view.height);
+      const tiny = document.createElement('canvas');
+      const ts = Math.min(1, 360 / Math.max(sw, sh));
+      tiny.width = Math.max(1, Math.round(sw * ts)); tiny.height = Math.max(1, Math.round(sh * ts));
+      tiny.getContext('2d').drawImage(bitmap, 0, 0, tiny.width, tiny.height);
+      const full = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }];
+      const found = findPaper(tiny);
+      let corners = (found || full).map((c) => ({ ...c }));
+      let turn = 0, look = 'color', format = 'pdf';
+
+      const dialog = document.createElement('dialog');
+      dialog.className = 'sd-import sd-fix';
+      themeClass(dialog);
+      dialog.setAttribute('aria-labelledby', 'fix-title');
+      dialog.innerHTML = `
+        <h2 id="fix-title">Fix page</h2>
+        <p>নীল কোণাগুলো টেনে কাগজের চার কোণায় বসান। নিচে দেখুন A4-এ কেমন হবে।</p>
+        <div class="sd-fix-stage">
+          <div class="sd-fix-edit"><canvas data-edit aria-label="Drag the four corners"></canvas></div>
+          <figure class="sd-fix-result"><canvas data-result aria-label="Result on A4"></canvas><figcaption data-size></figcaption></figure>
+        </div>
+        <div class="sd-fix-row">
+          <button data-auto>Auto</button><button data-reset>Full photo</button>
+          <button data-left aria-label="Turn left">↺</button><button data-right aria-label="Turn right">↻</button>
+          <label class="sd-check">Look <select data-look>
+            <option value="color" selected>Clean</option><option value="bw">B&amp;W</option><option value="none">Original</option>
+          </select></label>
+          <label class="sd-check">Save as <select data-format>
+            <option value="pdf" selected>A4 PDF</option><option value="jpg">JPG</option>
+          </select></label>
+        </div>
+        <p class="sd-summary" data-status role="status"></p>
+        <div class="sd-tools"><button data-back>Cancel</button><button data-import>Save</button></div>`;
+      const find = (q) => dialog.querySelector(q);
+      const edit = find('[data-edit]'), result = find('[data-result]'), status = find('[data-status]');
+      if (!found) status.textContent = 'কাগজের কোণা নিজে খুঁজে পাওয়া যায়নি, হাতে বসিয়ে দিন।';
+      const ectx = edit.getContext('2d');
+      let drag = -1, scale = 1;
+
+      const quadPx = () => corners.map((c) => ({ x: c.x * sw, y: c.y * sh }));
+      const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+      function outSize() {
+        const q = quadPx();
+        let W = Math.max(dist(q[0], q[1]), dist(q[3], q[2]));
+        let H = Math.max(dist(q[0], q[3]), dist(q[1], q[2]));
+        const k = Math.min(1, Math.sqrt(FIX_MAX_PIXELS / Math.max(1, W * H)));
+        return { W: Math.max(16, Math.round(W * k)), H: Math.max(16, Math.round(H * k)) };
+      }
+      // The quad with its corners turned, so the warp also turns the page.
+      const turnedQuad = (q) => { const r = (4 - turn / 90) % 4; return q.slice(r).concat(q.slice(0, r)); };
+
+      function drawEdit() {
+        const box = find('.sd-fix-edit');
+        const maxW = Math.max(200, box.clientWidth), maxH = Math.max(220, Math.min(window.innerHeight * 0.55, 620));
+        scale = Math.min(maxW / view.width, maxH / view.height);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        edit.style.width = Math.round(view.width * scale) + 'px';
+        edit.style.height = Math.round(view.height * scale) + 'px';
+        edit.width = Math.round(view.width * scale * dpr);
+        edit.height = Math.round(view.height * scale * dpr);
+        const k = edit.width / view.width;
+        ectx.setTransform(1, 0, 0, 1, 0, 0);
+        ectx.drawImage(view, 0, 0, edit.width, edit.height);
+        const pts = corners.map((c) => ({ x: c.x * edit.width, y: c.y * edit.height }));
+        ectx.save();
+        ectx.fillStyle = '#05070F80';
+        ectx.beginPath();
+        ectx.rect(0, 0, edit.width, edit.height);
+        ectx.moveTo(pts[0].x, pts[0].y); for (const p of [pts[3], pts[2], pts[1]]) ectx.lineTo(p.x, p.y); ectx.closePath();
+        ectx.fill('evenodd');
+        ectx.strokeStyle = '#2FC4F0'; ectx.lineWidth = 2 * dpr;
+        ectx.beginPath(); ectx.moveTo(pts[0].x, pts[0].y); for (const p of pts.slice(1)) ectx.lineTo(p.x, p.y); ectx.closePath(); ectx.stroke();
+        pts.forEach((p, i) => {
+          ectx.beginPath(); ectx.arc(p.x, p.y, (drag === i ? 15 : 12) * dpr, 0, Math.PI * 2);
+          ectx.fillStyle = drag === i ? '#2FC4F0' : '#3D6BFFCC'; ectx.fill();
+          ectx.lineWidth = 3 * dpr; ectx.strokeStyle = '#fff'; ectx.stroke();
+        });
+        // Loupe: while a corner moves, a magnified view of it in the far corner.
+        if (drag >= 0) {
+          const p = pts[drag], r = 54 * dpr, z = 3;
+          const lx = p.x < edit.width / 2 ? edit.width - r - 8 * dpr : r + 8 * dpr, ly = r + 8 * dpr;
+          ectx.save();
+          ectx.beginPath(); ectx.arc(lx, ly, r, 0, Math.PI * 2); ectx.clip();
+          const sx = corners[drag].x * view.width, sy = corners[drag].y * view.height, half = r / (z * k);
+          ectx.drawImage(view, sx - half, sy - half, half * 2, half * 2, lx - r, ly - r, r * 2, r * 2);
+          ectx.strokeStyle = '#2FC4F0'; ectx.lineWidth = 1.5 * dpr;
+          ectx.beginPath(); ectx.moveTo(lx - 10 * dpr, ly); ectx.lineTo(lx + 10 * dpr, ly); ectx.moveTo(lx, ly - 10 * dpr); ectx.lineTo(lx, ly + 10 * dpr); ectx.stroke();
+          ectx.restore();
+          ectx.beginPath(); ectx.arc(lx, ly, r, 0, Math.PI * 2); ectx.lineWidth = 3 * dpr; ectx.strokeStyle = '#fff'; ectx.stroke();
+        }
+        ectx.restore();
+      }
+
+      let resultTimer = 0;
+      function drawResultSoon() { clearTimeout(resultTimer); resultTimer = setTimeout(drawResult, drag >= 0 ? 120 : 30); }
+      async function drawResult() {
+        // A small warp from the screen copy, placed on an A4 sheet.
+        const { W, H } = outSize();
+        const k = Math.min(1, 260 / Math.max(W, H));
+        const w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k));
+        const q = turnedQuad(corners.map((c) => ({ x: c.x * view.width, y: c.y * view.height })));
+        const vd = view.getContext('2d').getImageData(0, 0, view.width, view.height);
+        const ow = turn % 180 ? h : w, oh = turn % 180 ? w : h;
+        let img;
+        try { img = await warp(vd, view.width, view.height, q, ow, oh); } catch (_) { return; }
+        const tmp = document.createElement('canvas'); tmp.width = ow; tmp.height = oh;
+        tmp.getContext('2d').putImageData(img, 0, 0);
+        const landscape = ow > oh;
+        const pw = landscape ? 297 : 210, ph = landscape ? 210 : 297;
+        const R = 230 / Math.max(pw, ph);
+        result.width = Math.round(pw * R); result.height = Math.round(ph * R);
+        const rc = result.getContext('2d');
+        rc.fillStyle = '#fff'; rc.fillRect(0, 0, result.width, result.height);
+        const m = format === 'pdf' ? 5 * R : 0;
+        const fitK = format === 'pdf' ? Math.min((result.width - 2 * m) / ow, (result.height - 2 * m) / oh) : Math.min(result.width / ow, result.height / oh);
+        const dw = ow * fitK, dh = oh * fitK;
+        rc.filter = FIX_LOOKS[look] || 'none';
+        rc.drawImage(tmp, (result.width - dw) / 2, (result.height - dh) / 2, dw, dh);
+        rc.filter = 'none';
+        const full = outSize();
+        const fw = turn % 180 ? full.H : full.W, fh = turn % 180 ? full.W : full.H;
+        find('[data-size]').textContent = (format === 'pdf' ? 'A4 ' + (landscape ? 'landscape' : 'portrait') + ' · ' : '') + fw + ' × ' + fh + ' px';
+      }
+
+      function pointAt(e) {
+        const r = edit.getBoundingClientRect();
+        return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, rw: r.width, rh: r.height };
+      }
+      edit.addEventListener('pointerdown', (e) => {
+        const p = pointAt(e);
+        let best = -1, bestD = 34;
+        corners.forEach((c, i) => { const d = Math.hypot((c.x - p.x) * p.rw, (c.y - p.y) * p.rh); if (d < bestD) { bestD = d; best = i; } });
+        if (best < 0) return;
+        drag = best; edit.setPointerCapture(e.pointerId); e.preventDefault(); drawEdit();
+      });
+      edit.addEventListener('pointermove', (e) => {
+        if (drag < 0) return;
+        const p = pointAt(e);
+        corners[drag] = { x: Math.min(1, Math.max(0, p.x)), y: Math.min(1, Math.max(0, p.y)) };
+        drawEdit(); drawResultSoon(); e.preventDefault();
+      });
+      const endDrag = () => { if (drag >= 0) { drag = -1; drawEdit(); drawResultSoon(); } };
+      edit.addEventListener('pointerup', endDrag);
+      edit.addEventListener('pointercancel', endDrag);
+      edit.style.touchAction = 'none';
+
+      find('[data-auto]').onclick = () => {
+        if (!found) { status.textContent = 'কাগজের কোণা নিজে খুঁজে পাওয়া যায়নি, হাতে বসিয়ে দিন।'; return; }
+        corners = found.map((c) => ({ ...c })); status.textContent = ''; drawEdit(); drawResultSoon();
+      };
+      find('[data-reset]').onclick = () => { corners = full.map((c) => ({ ...c })); drawEdit(); drawResultSoon(); };
+      find('[data-left]').onclick = () => { turn = (turn + 270) % 360; drawResultSoon(); };
+      find('[data-right]').onclick = () => { turn = (turn + 90) % 360; drawResultSoon(); };
+      find('[data-look]').onchange = (e) => { look = e.target.value; drawResultSoon(); };
+      find('[data-format]').onchange = (e) => { format = e.target.value; drawResultSoon(); };
+
+      const done = (value) => {
+        window.removeEventListener('resize', onResize);
+        dialog.close(); dialog.remove();
+        try { bitmap.close && bitmap.close(); } catch (_) {}
+        resolve(value);
+      };
+      const onResize = () => { drawEdit(); };
+      window.addEventListener('resize', onResize);
+      find('[data-back]').onclick = () => done(null);
+      dialog.addEventListener('cancel', (e) => { e.preventDefault(); done(null); });
+      const save = find('[data-import]');
+      save.onclick = async () => {
+        save.disabled = true;
+        for (const b of dialog.querySelectorAll('button,select')) b.disabled = true;
+        try {
+          status.textContent = 'Page সোজা করা হচ্ছে…';
+          const src = document.createElement('canvas');
+          src.width = sw; src.height = sh;
+          const sctx = src.getContext('2d');
+          sctx.drawImage(bitmap, 0, 0, sw, sh);
+          const srcData = sctx.getImageData(0, 0, sw, sh);
+          src.width = src.height = 0;
+          const { W, H } = outSize();
+          const ow = turn % 180 ? H : W, oh = turn % 180 ? W : H;
+          const img = await warp(srcData, sw, sh, turnedQuad(quadPx()), ow, oh,
+            (f) => { status.textContent = 'Page সোজা করা হচ্ছে… ' + Math.round(f * 100) + '%'; });
+          const out = document.createElement('canvas');
+          out.width = ow; out.height = oh;
+          out.getContext('2d').putImageData(img, 0, 0);
+          let final = out;
+          if (FIX_LOOKS[look]) {
+            final = document.createElement('canvas');
+            final.width = ow; final.height = oh;
+            const fctx = final.getContext('2d');
+            fctx.filter = FIX_LOOKS[look];
+            fctx.drawImage(out, 0, 0);
+            out.width = out.height = 0;
+          }
+          status.textContent = 'Saving…';
+          const blob = await canvasBlob(final, 'image/jpeg', 0.92);
+          final.width = final.height = 0;
+          if (!blob) throw new Error('no image');
+          done({ bytes: new Uint8Array(await blob.arrayBuffer()), width: ow, height: oh, format });
+        } catch (err) {
+          console.warn('SmartDocs: fix page failed', err);
+          status.textContent = 'Page ঠিক করা গেল না: ' + String((err && err.message) || err).slice(0, 120);
+          for (const b of dialog.querySelectorAll('button,select')) b.disabled = false;
+        }
+      };
+      document.body.appendChild(dialog);
+      dialog.showModal();
+      drawEdit();
+      drawResult();
+      window.smartdocsFixPageState = () => ({ corners: corners.map((c) => ({ ...c })), found: !!found, sw, sh, turn });
+      window.smartdocsFixPageSetCorners = (c) => { corners = c.map((p) => ({ ...p })); drawEdit(); drawResultSoon(); };
+    });
+  };
+
   // ---- Text: PDF text layer, OCR for images --------------------------------
   let pdfjs = null;
   async function loadPdfJs() {
@@ -978,8 +1325,26 @@
     return pdfjs;
   }
 
+  // Text lines of a PDF page: its own text when it has some, OCR otherwise.
+  async function pdfLines(lib, page, canvas) {
+    const vp = page.getViewport({ scale: 1 });
+    const lines = [];
+    try {
+      const content = await page.getTextContent();
+      for (const item of content.items || []) {
+        const text = String(item.str || '').trim();
+        if (!text) continue;
+        const t = lib.Util.transform(vp.transform, item.transform);
+        const h = Math.hypot(t[2], t[3]);
+        lines.push({ text, x: t[4] / vp.width, y: (t[5] - h) / vp.height, w: (item.width || h * text.length * 0.5) / vp.width, h: h / vp.height });
+      }
+    } catch (_) { /* fall back to OCR */ }
+    if (lines.length) return lines;
+    return ocrLines(canvas, canvas.width, canvas.height);
+  }
+
   // ---- In-app preview: PDF pages, photos and Word text, no download -------
-  window.smartdocsPreview = function (name, type, bytes, text) {
+  window.smartdocsPreview = function (name, type, bytes, text, textMode) {
     return new Promise((resolve) => {
       const dialog = document.createElement('dialog');
       dialog.className = 'sd-import sd-viewer';
@@ -994,6 +1359,8 @@
             <button type="button" data-zoom-out aria-label="Zoom out">−</button>
             <button type="button" data-fit aria-label="Fit width">Fit</button>
             <button type="button" data-zoom-in aria-label="Zoom in">+</button>
+            <button type="button" data-text aria-pressed="false" title="Select and copy the text">Text</button>
+            <button type="button" data-copy hidden>Copy</button>
             <button type="button" data-save aria-label="Download">Download</button>
             <button type="button" data-close aria-label="Close preview">✕</button>
           </span>
@@ -1003,6 +1370,28 @@
       const body = dialog.querySelector('.sd-viewer-body');
       const info = dialog.querySelector('.sd-viewer-info');
       let zoom = 1, task = null, url = null, rerender = () => {};
+      let textOn = false, turnText = async () => {};
+      const pageText = new Map();
+      const textBtn = dialog.querySelector('[data-text]');
+      const copyBtn = dialog.querySelector('[data-copy]');
+      const allText = () => [...pageText.keys()].sort((a, b) => a - b)
+        .map((k) => pageText.get(k).map((l) => l.text).join('\n')).join('\n\n');
+      textBtn.onclick = async () => {
+        textOn = !textOn;
+        textBtn.setAttribute('aria-pressed', String(textOn));
+        copyBtn.hidden = !textOn;
+        dialog.classList.toggle('sd-text-on', textOn);
+        try { await turnText(textOn); } catch (err) { console.warn('SmartDocs: text layer failed', err); }
+      };
+      copyBtn.onclick = async () => {
+        const sel = String(window.getSelection ? window.getSelection() : '').trim();
+        const value = sel || allText();
+        try {
+          await navigator.clipboard.writeText(value);
+          copyBtn.textContent = 'Copied';
+        } catch (_) { copyBtn.textContent = 'Not copied'; }
+        setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1600);
+      };
       const isPdf = type === 'application/pdf' || /\.pdf$/i.test(name);
       const isImg = /^image\//.test(type) && !/hei[cf]/i.test(type);
       const close = () => dialog.close();
@@ -1024,14 +1413,28 @@
 
       if (isImg) {
         url = URL.createObjectURL(new Blob([bytes], { type }));
+        const wrap = document.createElement('div');
+        wrap.className = 'sd-text-wrap';
         const img = document.createElement('img');
         img.alt = name;
         img.src = url;
         img.className = 'sd-viewer-img';
-        body.append(img);
-        rerender = () => { img.style.width = (zoom * 100) + '%'; };
+        wrap.append(img);
+        body.append(wrap);
+        rerender = () => { wrap.style.width = (zoom * 100) + '%'; fitTextLayer(wrap); };
         rerender();
         info.textContent = 'Photo';
+        turnText = async (on) => {
+          const old = wrap.querySelector('.sd-text-layer');
+          if (!on) { if (old) old.remove(); info.textContent = 'Photo'; return; }
+          if (old) return;
+          info.textContent = 'লেখা পড়ছি…';
+          if (!img.complete || !img.naturalWidth) await img.decode().catch(() => {});
+          if (!pageText.has(1)) pageText.set(1, await ocrLines(new Blob([bytes], { type }), img.naturalWidth, img.naturalHeight));
+          if (!textOn || wrap.querySelector('.sd-text-layer')) return;
+          textLayer(wrap, pageText.get(1));
+          info.textContent = pageText.get(1).length ? 'Text: select & copy' : 'কোনো লেখা পাওয়া যায়নি';
+        };
       } else if (isPdf) {
         info.textContent = 'Opening…';
         (async () => {
@@ -1071,6 +1474,10 @@
               if (drawn.get(holder) !== key) return;
               holder.replaceChildren(canvas);
               holder.style.minHeight = '';
+              if (textOn) {
+                if (!pageText.has(n)) pageText.set(n, await pdfLines(lib, page, canvas));
+                if (textOn && drawn.get(holder) === key && !holder.querySelector('.sd-text-layer')) textLayer(holder, pageText.get(n));
+              }
               page.cleanup();
             }
             const size = () => {
@@ -1092,6 +1499,18 @@
                 if (r.bottom > b.top - 600 && r.top < b.bottom + 600) draw(h).catch(() => {});
               }
             };
+            turnText = async (on) => {
+              if (!on) {
+                for (const h of holders) { const l = h.querySelector('.sd-text-layer'); if (l) l.remove(); }
+                info.textContent = doc.numPages + (doc.numPages === 1 ? ' page' : ' pages');
+                return;
+              }
+              info.textContent = 'লেখা পড়ছি…';
+              drawn.clear();
+              rerender();
+              setTimeout(() => { if (textOn) info.textContent = 'Text: select & copy'; }, 400);
+            };
+            if (textMode) textBtn.click();
           } catch (err) {
             info.textContent = '';
             const p = document.createElement('p');
@@ -1105,9 +1524,11 @@
         pre.textContent = text || 'এই ধরনের file-এর ভেতরের লেখা দেখানো যাচ্ছে না। Download করে খুলে দেখুন।';
         body.append(pre);
         info.textContent = /\.docx$/i.test(name) ? 'Word · text only' : '';
+        textBtn.hidden = true;
         rerender = () => { pre.style.fontSize = (14 * zoom) + 'px'; };
       }
       body.focus();
+      if (textMode && isImg) textBtn.click();
     });
   };
 
@@ -1235,6 +1656,83 @@
     }
   }
 
+  async function getOcrWorker() {
+    if (!ocrWorker) {
+      if (!window.Tesseract) await loadScript(base('vendor/tesseract/tesseract.min.js'));
+      ocrWorker = await window.Tesseract.createWorker(['ben', 'eng'], 1, {
+        workerPath: base('vendor/tesseract/worker.min.js'),
+        corePath: base('vendor/tesseract/core'),
+        langPath: base('vendor/tesseract/lang'),
+        gzip: true,
+      });
+    }
+    return ocrWorker;
+  }
+
+  // Lines of text with their place on the page, as fractions of the page's
+  // width and height, for a selectable text layer over a picture or a page.
+  async function ocrLines(source, width, height) {
+    let img = source;
+    const scale = Math.min(1, 2000 / Math.max(width, height));
+    if (scale < 1 || !(source instanceof Blob)) {
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(width * scale));
+      c.height = Math.max(1, Math.round(height * scale));
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(source instanceof Blob ? await createImageBitmap(source, { imageOrientation: 'from-image' }) : source, 0, 0, c.width, c.height);
+      img = (await canvasBlob(c, 'image/png')) || c;
+      c.width = c.height = 0;
+      width = Math.round(width * scale); height = Math.round(height * scale);
+    }
+    const result = await (await getOcrWorker()).recognize(img, {}, { text: true, blocks: true });
+    const lines = [];
+    for (const block of (result.data && result.data.blocks) || []) {
+      for (const para of block.paragraphs || []) {
+        for (const line of para.lines || []) {
+          const text = String(line.text || '').replace(/\s+/g, ' ').trim();
+          const b = line.bbox;
+          if (!text || !b) continue;
+          lines.push({ text, x: b.x0 / width, y: b.y0 / height, w: (b.x1 - b.x0) / width, h: (b.y1 - b.y0) / height });
+        }
+      }
+    }
+    return lines;
+  }
+
+  // Transparent text placed over a page: it looks like the picture, but a
+  // finger or mouse can select and copy it.
+  function textLayer(holder, lines) {
+    const layer = document.createElement('div');
+    layer.className = 'sd-text-layer';
+    for (const l of lines) {
+      const span = document.createElement('span');
+      span.textContent = l.text;
+      span.style.left = (l.x * 100) + '%';
+      span.style.top = (l.y * 100) + '%';
+      span.dataset.w = String(l.w);
+      span.dataset.h = String(l.h);
+      layer.append(span, document.createElement('br'));
+    }
+    holder.append(layer);
+    fitTextLayer(holder);
+    return layer;
+  }
+  function fitTextLayer(holder) {
+    const layer = holder.querySelector('.sd-text-layer');
+    if (!layer) return;
+    const W = holder.clientWidth, H = holder.clientHeight;
+    if (!W || !H) return;
+    for (const span of layer.querySelectorAll('span')) {
+      const w = Number(span.dataset.w) * W, h = Number(span.dataset.h) * H;
+      span.style.fontSize = Math.max(4, h * 0.86) + 'px';
+      span.style.transform = 'none';
+      const natural = span.getBoundingClientRect().width;
+      if (natural > 0) span.style.transform = 'scaleX(' + (w / natural).toFixed(4) + ')';
+    }
+  }
+
   window.smartdocsOcr = async function (bytes, type) {
     try {
       const rawBlob = new Blob([bytes], { type: type || 'image/jpeg' });
@@ -1243,16 +1741,7 @@
         window.smartdocsLastTextError = '';
         return '';
       }
-      if (!ocrWorker) {
-        if (!window.Tesseract) await loadScript(base('vendor/tesseract/tesseract.min.js'));
-        ocrWorker = await window.Tesseract.createWorker(['ben', 'eng'], 1, {
-          workerPath: base('vendor/tesseract/worker.min.js'),
-          corePath: base('vendor/tesseract/core'),
-          langPath: base('vendor/tesseract/lang'),
-          gzip: true,
-        });
-      }
-      const result = await ocrWorker.recognize(prepared);
+      const result = await (await getOcrWorker()).recognize(prepared);
       window.smartdocsLastTextError = '';
       return (result && result.data && result.data.text) || '';
     } catch (err) {

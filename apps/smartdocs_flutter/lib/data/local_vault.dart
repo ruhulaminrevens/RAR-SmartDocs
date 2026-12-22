@@ -64,6 +64,7 @@ class LocalDoc {
     this.ocrPrivate = false,
     this.syncHash,
     this.cloudMovePending = false,
+    this.customName,
     List<Map<String, String>>? history,
   }) : history = history ?? [];
 
@@ -112,6 +113,10 @@ class LocalDoc {
   /// The Drive copy still sits under its old name or folder; the next time
   /// Drive is reachable it is moved, not uploaded again.
   bool cloudMovePending;
+
+  /// A name the person typed (without extension), used instead of the
+  /// automatic one; null means automatic.
+  String? customName;
   final List<Map<String, String>> history;
 
   void log(String title, String detail, DateTime when) =>
@@ -152,6 +157,7 @@ class LocalDoc {
         if (ocrPrivate) 'ocrPrivate': true,
         if (syncHash != null) 'syncHash': syncHash,
         if (cloudMovePending) 'cloudMove': true,
+        if (customName != null) 'customName': customName,
         'history': history,
       };
 
@@ -190,6 +196,7 @@ class LocalDoc {
         ocrPrivate: (j['ocrPrivate'] as bool?) ?? false,
         syncHash: j['syncHash'] as String?,
         cloudMovePending: (j['cloudMove'] as bool?) ?? false,
+        customName: j['customName'] as String?,
         history: [
           for (final h in (j['history'] as List? ?? const []))
             {for (final e in (h as Map).entries) '${e.key}': '${e.value}'},
@@ -680,7 +687,7 @@ class LiveRepository extends DocumentRepository {
   }
 
   @override
-  Future<String?> openPreview(String id) async {
+  Future<String?> openPreview(String id, {bool textMode = false}) async {
     final d = _find(id);
     if (d == null) return null;
     final bytes = await bridge.loadOriginal(_blob(d.id));
@@ -689,7 +696,7 @@ class LiveRepository extends DocumentRepository {
           ? 'এই file টা এই device-এ নেই। Drive-এ খুলুন দিয়ে দেখুন।'
           : 'এই file টা এই device-এ নেই।';
     }
-    final shown = await bridge.showPreview(name: d.newName, mime: d.mime, bytes: bytes, text: d.text);
+    final shown = await bridge.showPreview(name: d.newName, mime: d.mime, bytes: bytes, text: d.text, textMode: textMode);
     return shown ? null : 'এখানে preview হয় না। Download করে খুলুন।';
   }
 
@@ -785,6 +792,101 @@ class LiveRepository extends DocumentRepository {
     ].join(', ') + '।';
   }
 
+  /// Keeps only characters every cloud accepts, without an extension.
+  static String cleanOwnName(String raw) {
+    var s = raw.trim().replaceAll(RegExp(r'\.(pdf|jpe?g|png|webp|docx?|tiff?)$', caseSensitive: false), '');
+    s = s.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1F]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    s = s.replaceAll(RegExp(r'^[.\s]+|[.\s]+$'), '');
+    return s.length > 120 ? s.substring(0, 120).trim() : s;
+  }
+
+  @override
+  Future<String?> renameDocument(String id, String name) async {
+    if (_busy != null) return 'An operation is already in progress.';
+    if (!canEditVault) return viewerNote;
+    final d = _find(id);
+    if (d == null || d.decision == Decision.rejected) return null;
+    final own = cleanOwnName(name);
+    final next = own.isEmpty ? null : own;
+    if (next == d.customName) return null;
+    final oldPlace = '${_folders(d).join('/')}/${d.newName}';
+    final before = d.newName;
+    d.customName = next;
+    d.newName = _name(d, _cat(d));
+    d.log('Renamed', '$before → ${d.newName}', _clock());
+    if (d.cloudId != null && '${_folders(d).join('/')}/${d.newName}' != oldPlace) d.cloudMovePending = true;
+    _save();
+    notifyListeners();
+    final cloudNote = d.decision == Decision.filed ? await _applyCloudMoves() : null;
+    return ['নাম বদলানো হয়েছে: ${d.newName}', if (cloudNote != null) cloudNote].join(', ') + '।';
+  }
+
+  @override
+  Future<String?> fixPage(String id) async {
+    if (_busy != null) return 'An operation is already in progress.';
+    if (!canEditVault) return viewerNote;
+    final d = _find(id);
+    if (d == null || d.decision == Decision.rejected) return null;
+    if (!DocumentRepository.canFixPage(d.mime)) return 'Fix page শুধু ছবি (JPG, PNG) file-এ কাজ করে।';
+    final bytes = d.local ? await bridge.loadOriginal(_blob(d.id)) : null;
+    if (bytes == null) return 'এই file টা এই device-এ নেই।';
+    final fixed = await bridge.fixPage(name: d.newName, mime: d.mime, bytes: bytes);
+    if (fixed == null) return null;
+    final scope = _prefix;
+    if (_find(id) == null || scope != _prefix) return 'File-টা এর মধ্যে বদলে গেছে, আবার চেষ্টা করুন।';
+    final page = ScanPage(jpeg: fixed.jpeg, width: fixed.width, height: fixed.height);
+    final out = fixed.asPdf ? buildA4Pdf(page) : fixed.jpeg;
+    final newId = sha256.convert(out).toString();
+    if (_docs.any((x) => x.id == newId)) return 'এই রকম ঠিক করা copy আগেই আছে।';
+    final stem = d.originalName.replaceAll(RegExp(r'\.[A-Za-z0-9]{2,5}$'), '');
+    final now = _clock();
+    await bridge.saveOriginal(_blob(newId), out);
+    final doc = LocalDoc(
+      id: newId,
+      originalName: '$stem.${fixed.asPdf ? 'pdf' : 'jpg'}',
+      path: d.path,
+      mime: fixed.asPdf ? 'application/pdf' : 'image/jpeg',
+      size: out.length,
+      addedAt: d.addedAt,
+      source: d.source,
+      categoryCode: d.categoryCode,
+      confidence: d.confidence,
+      decision: d.decision,
+      newName: d.newName,
+      year: d.year,
+      expiry: d.expiry,
+      text: d.text,
+      autoFiled: d.autoFiled,
+      ocrPrivate: d.ocrPrivate,
+      customName: d.customName,
+      history: [for (final h in d.history) Map.of(h)],
+    );
+    doc.newName = _name(doc, _cat(doc));
+    doc.log(
+      'Page fixed',
+      '${fixed.asPdf ? 'A4 PDF' : 'JPG'} · ${fixed.width}×${fixed.height} px · the photo as it came is in Trash for $trashDays days',
+      now,
+    );
+    if (_decidedThisSession.contains(d.id)) _decidedThisSession.add(newId);
+    // The photo as it came goes to Trash (kept, restorable), not away.
+    _docs.remove(d);
+    _trash.removeWhere((t) => t.id == d.id);
+    d.trashedAt = now;
+    d.log('Moved to Trash', 'Replaced by the fixed page ${doc.newName}', now);
+    _trash.insert(0, d);
+    _docs.add(doc);
+    _save();
+    _saveTrash();
+    notifyListeners();
+    String? cloud;
+    if (doc.decision == Decision.filed && autoSync) cloud = await _uploadToConnectedClouds(doc);
+    return [
+      'Page ঠিক করে রাখা হয়েছে: ${doc.newName}',
+      'আগের ছবিটা Trash-এ আছে',
+      if (cloud != null) cloud,
+    ].join(', ') + '।';
+  }
+
   /// Moves Drive copies whose category or name changed. Returns a note when
   /// some still wait for Drive.
   Future<String?> _applyCloudMoves() async {
@@ -841,7 +943,11 @@ class LiveRepository extends DocumentRepository {
 
   /// Readable vault name, made unique within the document's folder.
   String _name(LocalDoc d, DocCategory c) {
-    final base = suggestedName(category: c, originalName: d.originalName, year: d.year);
+    final own = d.customName;
+    final ext = RegExp(r'\.([A-Za-z0-9]{2,5})$').firstMatch(d.originalName)?.group(0)?.toLowerCase() ?? '';
+    final base = own != null && own.isNotEmpty
+        ? '$own$ext'
+        : suggestedName(category: c, originalName: d.originalName, year: d.year);
     final key = c.perYear && d.year != null ? '${c.code}/${d.year}' : c.code;
     final taken = {
       for (final o in _docs)

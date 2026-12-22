@@ -59,17 +59,33 @@ class _VaultScreenState extends State<VaultScreen> {
 
   Future<void> _edit(VaultDocument doc) async {
     final repo = widget.repository;
-    final result = await showGlideDialog<(String, String, DateTime?)>(
+    final result = await showGlideDialog<FilingEdit>(
       context: context,
       builder: (_) => FilingDetailsDialog(
         repository: repo,
         categoryCode: doc.categoryCode,
         year: doc.year ?? '',
         expiry: doc.expiryDate,
+        fileName: doc.fileName,
+        canFixPage: doc.hasOriginal && DocumentRepository.canFixPage(doc.mime),
+        onText: () => widget.run(() => repo.openPreview(doc.id, textMode: true)),
       ),
     );
     if (result == null) return;
-    widget.run(() => repo.editFiled(doc.id, categoryCode: result.$1, year: result.$2, expiry: result.$3));
+    if (result.fixPage) {
+      widget.run(() async {
+        final note = await repo.fixPage(doc.id);
+        if (mounted) setState(() => _selectedId = null);
+        return note;
+      });
+      return;
+    }
+    widget.run(() async {
+      final renamed = result.name == null ? null : await repo.renameDocument(doc.id, result.name!);
+      final edited = await repo.editFiled(doc.id, categoryCode: result.categoryCode, year: result.year, expiry: result.expiry);
+      if (renamed != null && (edited == null || edited.startsWith('কিছু বদলায়নি'))) return renamed;
+      return edited;
+    });
   }
 
   Future<void> _move(List<String> ids, {String? current}) async {

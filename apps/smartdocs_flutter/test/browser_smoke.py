@@ -80,6 +80,55 @@ def check(width):
         script("document.querySelector('dialog.sd-viewer [data-zoom-in]').click(); document.querySelector('dialog.sd-viewer [data-close]').click()")
         wait_for(lambda: script("return window.previewDone && !document.querySelector('dialog.sd-viewer')"), 5)
         print("PASS in-app PDF preview, zoom and close", width, flush=True)
+        # Text mode: the words of a page lie over it as selectable text.
+        script("""
+          const body = 'BT /F1 24 Tf 20 200 Td (Example TIN 1234) Tj ET';
+          const pdf = '%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\\n' +
+            '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 280]/Resources<</Font<</F1 5 0 R>>>>/Contents 4 0 R>>endobj\\n' +
+            '4 0 obj<</Length ' + body.length + '>>stream\\n' + body + '\\nendstream endobj\\n' +
+            '5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\\ntrailer<</Root 1 0 R>>\\n%%EOF';
+          window.textDone = false;
+          window.smartdocsPreview('Text.pdf', 'application/pdf', new TextEncoder().encode(pdf), '', true)
+            .then(() => window.textDone = true);
+        """)
+        wait_for(lambda: script("return !!document.querySelector('dialog.sd-viewer .sd-text-layer span')"), 25)
+        layer_text = script("return document.querySelector('dialog.sd-viewer .sd-text-layer').textContent")
+        assert "Example TIN 1234" in layer_text, layer_text
+        assert script("return document.querySelector('dialog.sd-viewer [data-text]').getAttribute('aria-pressed')") == "true"
+        assert script("return !document.querySelector('dialog.sd-viewer [data-copy]').hidden")
+        script("document.querySelector('dialog.sd-viewer [data-close]').click()")
+        wait_for(lambda: script("return window.textDone && !document.querySelector('dialog.sd-viewer')"), 5)
+        print("PASS viewer Text mode: selectable text layer and Copy", width, flush=True)
+
+        # Fix page: finds a tilted white sheet, warps it upright at full size.
+        script("""
+          window.fixResult = undefined;
+          (async () => {
+            const c = document.createElement('canvas'); c.width = 1600; c.height = 1200;
+            const g = c.getContext('2d'); g.fillStyle = '#3a3226'; g.fillRect(0, 0, 1600, 1200);
+            g.fillStyle = '#ffffff'; g.beginPath();
+            g.moveTo(420, 120); g.lineTo(1250, 200); g.lineTo(1180, 1100); g.lineTo(330, 1020); g.closePath(); g.fill();
+            g.fillStyle = '#000'; g.font = '48px sans-serif'; g.fillText('TIN', 600, 500);
+            const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.95));
+            const bytes = new Uint8Array(await blob.arrayBuffer());
+            const p = window.smartdocsFixPage('IMG-1.jpg', 'image/jpeg', bytes);
+            await new Promise((r) => setTimeout(r, 300));
+            window.fixState = window.smartdocsFixPageState();
+            document.querySelector('dialog.sd-fix [data-import]').click();
+            const out = await p;
+            window.fixResult = out ? { w: out.width, h: out.height, format: out.format, jpeg: out.bytes[0] === 0xFF && out.bytes[1] === 0xD8 } : null;
+          })().catch((e) => window.fixResult = { error: String(e) });
+        """)
+        wait_for(lambda: script("return window.fixResult !== undefined"), 40)
+        state = script("return window.fixState")
+        result = script("return window.fixResult")
+        assert state["found"], state
+        tl, tr, br, bl = state["corners"]
+        assert abs(tl["x"] * 1600 - 420) < 30 and abs(tl["y"] * 1200 - 120) < 30, state
+        assert abs(br["x"] * 1600 - 1180) < 30 and abs(br["y"] * 1200 - 1100) < 30, state
+        assert result and result.get("jpeg") and result["format"] == "pdf", result
+        assert 800 < result["w"] < 900 and 880 < result["h"] < 960, result
+        print("PASS Fix page: paper found, warped upright at full size", result, width, flush=True)
         script("""
           window.testPick = function(count) {
             window.pickedNames = null;

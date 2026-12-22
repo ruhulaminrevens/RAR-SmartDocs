@@ -88,8 +88,21 @@ abstract class DocumentRepository extends ChangeNotifier {
   /// The first pages of a stored PDF as images (empty when it has none here).
   Future<List<Uint8List>> pdfPages(String id, {int maxPages = 3, int width = 900}) async => const [];
 
-  /// Opens the file in the app's own viewer, without downloading it.
-  Future<String?> openPreview(String id) async => _demoNote;
+  /// Opens the file in the app's own viewer, without downloading it. With
+  /// [textMode] its words can be selected and copied at once.
+  Future<String?> openPreview(String id, {bool textMode = false}) async => _demoNote;
+
+  /// Straightens a photographed page and sets it on A4 (or keeps it as a
+  /// JPG). The photo as it came goes to Trash, so it can be restored.
+  Future<String?> fixPage(String id) async => _demoNote;
+
+  /// Gives a document a name of the person's own; blank goes back to the
+  /// automatic "Category - Subject - Date" name.
+  Future<String?> renameDocument(String id, String name) async => _demoNote;
+
+  /// The page fixer works on photos.
+  static bool canFixPage(String mime) =>
+      mime.startsWith('image/') && !RegExp('svg|gif|hei[cf]', caseSensitive: false).hasMatch(mime);
 
   /// Files the given documents under [categoryCode], from the review queue or
   /// the vault; their names and cloud copies follow.

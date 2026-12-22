@@ -5,8 +5,32 @@ import '../../data/repository.dart';
 import '../../theme/tokens.dart';
 import 'common.dart';
 
+/// What the Edit dialog asks for.
+class FilingEdit {
+  const FilingEdit({required this.categoryCode, required this.year, this.expiry, this.name, this.fixPage = false});
+
+  /// The person chose "Fix page" instead: straighten the photo first.
+  const FilingEdit.fixPage()
+      : categoryCode = '',
+        year = '',
+        expiry = null,
+        name = null,
+        fixPage = true;
+
+  final String categoryCode;
+  final String year;
+  final DateTime? expiry;
+
+  /// The name typed in the Name box (without extension), or null when the
+  /// dialog had no Name box.
+  final String? name;
+  final bool fixPage;
+}
+
 /// Category, year and expiry editor: used before filing (Review queue) and
-/// to correct a document after it was filed (Vault).
+/// to correct a document after it was filed (Vault). With [fileName] it also
+/// renames, with [canFixPage] it offers the page fixer for photos, and with
+/// [onText] it opens the file's text to select and copy.
 class FilingDetailsDialog extends StatefulWidget {
   const FilingDetailsDialog({
     super.key,
@@ -15,6 +39,9 @@ class FilingDetailsDialog extends StatefulWidget {
     required this.year,
     required this.expiry,
     this.saveLabel = 'Save',
+    this.fileName,
+    this.canFixPage = false,
+    this.onText,
   });
 
   final DocumentRepository repository;
@@ -22,6 +49,9 @@ class FilingDetailsDialog extends StatefulWidget {
   final String year;
   final DateTime? expiry;
   final String saveLabel;
+  final String? fileName;
+  final bool canFixPage;
+  final VoidCallback? onText;
 
   @override
   State<FilingDetailsDialog> createState() => _FilingDetailsDialogState();
@@ -32,10 +62,13 @@ class _FilingDetailsDialogState extends State<FilingDetailsDialog> {
   late DateTime? _expiry = widget.expiry;
   String? _error;
   late final _year = TextEditingController(text: widget.year);
+  late final _name = TextEditingController(
+      text: (widget.fileName ?? '').replaceAll(RegExp(r'\.[A-Za-z0-9]{2,5}$'), ''));
 
   @override
   void dispose() {
     _year.dispose();
+    _name.dispose();
     super.dispose();
   }
 
@@ -44,7 +77,7 @@ class _FilingDetailsDialogState extends State<FilingDetailsDialog> {
     final cats = widget.repository.categories;
     return AlertDialog(
       backgroundColor: Palette.of(context).panelRaised,
-      title: const Text('Edit filing details'),
+      title: const Text('Edit'),
       scrollable: true,
       content: SizedBox(
         width: 380,
@@ -52,6 +85,41 @@ class _FilingDetailsDialogState extends State<FilingDetailsDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (widget.canFixPage || widget.onText != null) ...[
+              Row(children: [
+                if (widget.canFixPage)
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.crop_rotate_rounded, size: 18),
+                      label: const Text('Fix page'),
+                      onPressed: () => Navigator.pop(context, const FilingEdit.fixPage()),
+                    ),
+                  ),
+                if (widget.canFixPage && widget.onText != null) const SizedBox(width: 8),
+                if (widget.onText != null)
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.text_fields_rounded, size: 18),
+                      label: const Text('Text'),
+                      onPressed: widget.onText,
+                    ),
+                  ),
+              ]),
+              if (widget.canFixPage)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text('Fix page: বাঁকা ছবি সোজা করে A4-এ বসান। Text: লেখা select করে copy করুন।',
+                      style: TextStyle(fontSize: 12, color: Palette.of(context).muted)),
+                ),
+              const SizedBox(height: 14),
+            ],
+            if (widget.fileName != null) ...[
+              TextField(
+                controller: _name,
+                decoration: const InputDecoration(labelText: 'Name', helperText: 'খালি রাখলে নিজে থেকে নাম হবে'),
+              ),
+              const SizedBox(height: 14),
+            ],
             DropdownButtonFormField<String>(
               initialValue: cats.any((c) => c.code == _code) ? _code : cats.last.code,
               isExpanded: true,
@@ -98,7 +166,15 @@ class _FilingDetailsDialogState extends State<FilingDetailsDialog> {
               setState(() => _error = 'Use four digits or leave blank');
               return;
             }
-            Navigator.pop(context, (_code, value, _expiry));
+            Navigator.pop(
+              context,
+              FilingEdit(
+                categoryCode: _code,
+                year: value,
+                expiry: _expiry,
+                name: widget.fileName == null ? null : _name.text,
+              ),
+            );
           },
         ),
       ],

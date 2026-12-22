@@ -343,8 +343,12 @@ class NativeVault implements PlatformBridge {
     required String mime,
     required Uint8List bytes,
     String text = '',
+    bool textMode = false,
   }) async =>
       false;
+
+  @override
+  Future<FixedPage?> fixPage({required String name, required String mime, required Uint8List bytes}) async => null;
 
   @override
   Future<List<CloudBackupEntry>> driveListBackups({

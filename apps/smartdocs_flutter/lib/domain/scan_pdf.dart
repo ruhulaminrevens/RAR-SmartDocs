@@ -55,6 +55,46 @@ Uint8List buildImagePdf(List<ScanPage> pages) {
   return out.takeBytes();
 }
 
+/// One A4 page (portrait, or landscape for a wide picture) with [page]
+/// centred inside a small margin. The JPEG goes in untouched, so the PDF
+/// keeps every pixel of the picture; only the page around it is A4.
+Uint8List buildA4Pdf(ScanPage page, {double margin = 14}) {
+  if (page.width <= 0 || page.height <= 0) throw ArgumentError('The picture has no size.');
+  final landscape = page.width > page.height;
+  final pw = landscape ? 841.89 : 595.28, ph = landscape ? 595.28 : 841.89;
+  final k = [(pw - 2 * margin) / page.width, (ph - 2 * margin) / page.height].reduce((a, b) => a < b ? a : b);
+  final w = page.width * k, h = page.height * k;
+  final x = (pw - w) / 2, y = (ph - h) / 2;
+  final out = BytesBuilder(copy: false);
+  final offsets = <int>[];
+  void raw(String s) => out.add(latin1.encode(s));
+  void obj(String body) {
+    offsets.add(out.length);
+    raw('${offsets.length} 0 obj\n$body\nendobj\n');
+  }
+
+  String n(double v) => v.toStringAsFixed(2);
+  raw('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  obj('<< /Type /Catalog /Pages 2 0 R >>');
+  obj('<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  final draw = 'q ${n(w)} 0 0 ${n(h)} ${n(x)} ${n(y)} cm /Im0 Do Q';
+  obj('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(pw)} ${n(ph)}] '
+      '/Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>');
+  obj('<< /Length ${draw.length} >>\nstream\n$draw\nendstream');
+  offsets.add(out.length);
+  raw('5 0 obj\n<< /Type /XObject /Subtype /Image /Width ${page.width} /Height ${page.height} '
+      '/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${page.jpeg.length} >>\nstream\n');
+  out.add(page.jpeg);
+  raw('\nendstream\nendobj\n');
+  final xref = out.length;
+  raw('xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n');
+  for (final o in offsets) {
+    raw('${o.toString().padLeft(10, '0')} 00000 n \n');
+  }
+  raw('trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n');
+  return out.takeBytes();
+}
+
 /// "Scan 21 Dec 2026, 10-15.pdf"
 String scanFileName(DateTime t) {
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

@@ -86,7 +86,17 @@ external JSPromise<JSAny?> _driveTrash(JSString token, JSString fileId);
 external JSPromise<JSAny?> _driveMove(JSString token, JSString fileId, JSString folders, JSString name);
 
 @JS('smartdocsPreview')
-external JSPromise<JSAny?> _preview(JSString name, JSString type, JSUint8Array bytes, JSString text);
+external JSPromise<JSAny?> _preview(JSString name, JSString type, JSUint8Array bytes, JSString text, JSBoolean textMode);
+
+@JS('smartdocsFixPage')
+external JSPromise<_FixRecord?> _fixPage(JSString name, JSString type, JSUint8Array bytes);
+
+extension type _FixRecord(JSObject _) implements JSObject {
+  external JSUint8Array get bytes;
+  external JSNumber get width;
+  external JSNumber get height;
+  external JSString get format;
+}
 
 @JS('smartdocsDriveListBackups')
 external JSPromise<JSString> _driveListBackups(JSString token, JSString folders);
@@ -318,9 +328,22 @@ class WebBridge implements PlatformBridge {
     required String mime,
     required Uint8List bytes,
     String text = '',
+    bool textMode = false,
   }) async {
-    unawaited(_preview(name.toJS, mime.toJS, bytes.toJS, text.toJS).toDart);
+    unawaited(_preview(name.toJS, mime.toJS, bytes.toJS, text.toJS, textMode.toJS).toDart);
     return true;
+  }
+
+  @override
+  Future<FixedPage?> fixPage({required String name, required String mime, required Uint8List bytes}) async {
+    final r = await _fixPage(name.toJS, mime.toJS, bytes.toJS).toDart;
+    if (r == null) return null;
+    return FixedPage(
+      jpeg: r.bytes.toDart,
+      width: r.width.toDartInt,
+      height: r.height.toDartInt,
+      asPdf: r.format.toDart != 'jpg',
+    );
   }
 
   @override

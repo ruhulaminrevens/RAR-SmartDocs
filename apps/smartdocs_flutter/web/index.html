@@ -130,6 +130,26 @@
     .sd-viewer-text { width:min(820px,100%); white-space:pre-wrap; background:#fff; color:#101828; border-radius:6px; padding:28px 32px;
       font:14px/1.7 "Hind Siliguri",system-ui,sans-serif; box-sizing:border-box; }
     .sd-import.light .sd-viewer-body { background:#E9EDF6; }
+    .sd-fix { width:min(980px,96vw); }
+    .sd-fix-stage { display:flex; gap:14px; align-items:flex-start; flex-wrap:wrap; }
+    .sd-fix-edit { flex:1 1 340px; min-width:0; display:flex; justify-content:center; background:#05070F; border-radius:12px; padding:8px; }
+    .sd-fix-edit canvas { display:block; touch-action:none; cursor:crosshair; border-radius:6px; }
+    .sd-fix-result { flex:0 0 auto; margin:0 auto; display:flex; flex-direction:column; align-items:center; gap:6px; }
+    .sd-fix-result canvas { display:block; box-shadow:0 6px 24px #0008; border-radius:2px; background:#fff; max-width:42vw; height:auto; }
+    .sd-fix-result figcaption { font-size:12px; color:#94A8CE; }
+    .sd-fix-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:12px; }
+    .sd-fix-row .sd-check { display:flex; align-items:center; gap:6px; font-size:13px; }
+    .sd-fix-row select { width:auto; height:36px; }
+    .sd-import.light .sd-fix-edit { background:#E9EDF6; }
+    @media (max-width:560px) { .sd-fix-result canvas { max-width:60vw; } }
+    .sd-text-wrap { position:relative; flex:none; max-width:none; }
+    .sd-text-wrap .sd-viewer-img { width:100%; display:block; }
+    .sd-viewer-page { position:relative; }
+    .sd-text-layer { position:absolute; inset:0; overflow:hidden; line-height:1; user-select:text; -webkit-user-select:text; }
+    .sd-text-layer span { position:absolute; white-space:pre; color:transparent; transform-origin:0 0; cursor:text;
+      background:#6E8CFF1C; border-radius:2px; font-family:"Hind Siliguri",system-ui,sans-serif; }
+    .sd-text-layer ::selection { background:#2FC4F073; color:transparent; }
+    .sd-viewer-tools [data-text][aria-pressed="true"] { background:#2FC4F0 !important; color:#05070F !important; }
     .sd-filters button { min-height:0; }
     @media (max-width:560px) { .sd-filters .sd-tools { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; } .sd-filters .sd-tools-group { flex-wrap:nowrap; } .sd-filters .sd-tools-group > * { flex:none; } }
     html.light, html.light body { background:#F4F5FD; }

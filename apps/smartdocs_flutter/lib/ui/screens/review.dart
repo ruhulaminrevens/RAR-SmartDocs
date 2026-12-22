@@ -70,18 +70,30 @@ class _ReviewScreenState extends State<ReviewScreen> {
   }
 
   Future<void> _change(ReviewItem item) async {
-    final result = await showGlideDialog<(String, String, DateTime?)>(
+    final repo = widget.repository;
+    final live = !repo.isSample;
+    final result = await showGlideDialog<FilingEdit>(
       context: context,
       builder: (_) => FilingDetailsDialog(
-        repository: widget.repository,
+        repository: repo,
         categoryCode: item.categoryCode,
         year: item.fields.where((f) => f.label == 'Year').map((f) => f.value).firstOrNull ?? '',
         expiry: item.expiry,
         saveLabel: 'Save & file',
+        fileName: live ? item.newName : null,
+        canFixPage: live && DocumentRepository.canFixPage(item.mime),
+        onText: live ? () => widget.run(() => repo.openPreview(item.id, textMode: true)) : null,
       ),
     );
     if (result == null) return;
-    widget.run(() => widget.repository.approve(item.id, categoryCode: result.$1, year: result.$2, expiry: result.$3, editExpiry: true));
+    if (result.fixPage) {
+      widget.run(() => repo.fixPage(item.id));
+      return;
+    }
+    widget.run(() async {
+      if (result.name != null) await repo.renameDocument(item.id, result.name!);
+      return repo.approve(item.id, categoryCode: result.categoryCode, year: result.year, expiry: result.expiry, editExpiry: true);
+    });
   }
 
   @override

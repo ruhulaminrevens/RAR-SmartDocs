@@ -108,6 +108,18 @@ class StorageQuota {
   final int quotaBytes;
 }
 
+/// A straightened page from the page fixer, at the photo's own resolution.
+class FixedPage {
+  const FixedPage({required this.jpeg, required this.width, required this.height, this.asPdf = true});
+
+  final Uint8List jpeg;
+  final int width;
+  final int height;
+
+  /// Saved as an A4 PDF page (true) or as a JPG photo (false).
+  final bool asPdf;
+}
+
 abstract class PlatformBridge {
   /// Images and PDFs the user chose. [folder] opens a folder picker and
   /// returns every image and PDF inside it, sub-folders included.
@@ -188,7 +200,12 @@ abstract class PlatformBridge {
     required String mime,
     required Uint8List bytes,
     String text = '',
+    bool textMode = false,
   });
+
+  /// Opens the page fixer on a photo: the person sets the paper's corners,
+  /// turns and cleans it. Null when they cancel or it is not a photo.
+  Future<FixedPage?> fixPage({required String name, required String mime, required Uint8List bytes});
 
   /// Creates [folders] under My Drive when missing, then uploads.
   Future<DriveUpload> driveUpload({
