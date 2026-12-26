@@ -15,9 +15,18 @@ class ReleaseNote {
   final List<String> highlights;
 }
 
-const currentAppVersion = '0.4.15';
+const currentAppVersion = '0.4.16';
 
 const releaseNotes = <ReleaseNote>[
+  ReleaseNote(
+    version: '0.4.16',
+    date: '2026-12-26',
+    highlights: [
+      'Assistant: the ✨ button at the bottom right answers questions about the open vault, in Bangla or English, such as "passport কোথায়?", "কোনটার মেয়াদ শেষ হচ্ছে?" or "Review-এ কয়টা?".',
+      'It finds a document by its name, category or read text, says where it is filed and when it expires, and opens it with one tap. A follow-up such as "এটার মেয়াদ কবে?" means the document just shown.',
+      'Everything is worked out on this device. Nothing of your documents or questions is sent anywhere, and the chat is gone when the window closes.',
+    ],
+  ),
   ReleaseNote(
     version: '0.4.15',
     date: '2026-12-22',

@@ -1,5 +1,12 @@
 # RAR SmartDocs — Project State / Handover
 
+## 26 December 2026 · In-app assistant (v0.4.16)
+
+- [ADR 0017](adr/0017-in-app-assistant.md). ✨ button at the bottom right opens a chat that answers from the open vault on this device: where a document is, when it expires, what expires within 60 days, how many documents, the review queue and cloud copies. Bangla, English and romanized Bangla; "এটা" means the documents just shown. Opening a document from an answer uses the search path.
+- No network, no AI, nothing stored; the chat is gone when the window closes. Asking RAR-AI (the parent assistant) needs a SmartDocs server door and the owner's approval; not built.
+- Tests: `test/assistant_test.dart` (9 unit tests on synthetic documents, 1 widget test in the demo). Built and tested only in CI on the PR: this change was written in a container without the Flutter SDK.
+- Rollback: revert the commit. No storage format change.
+
 ## 22 December 2026 · Personal as the head of all companies, company switcher, logos (v0.4.15)
 
 - **Head view (`lib/data/head.dart`)**: while the first Personal vault is open, the read models (documents, folders, review queue, KPIs, renewals, activity, trash, export) cover every local vault. Documents of another vault carry the id `vaultId::documentId`. Reads go to a read-only copy of that vault; changes open the owning vault, run there with the app busy, and close it. Nothing is copied or merged in storage. Team vaults are not included (the group panel covers them). Cloud sync, storage counts and backups stay per vault.

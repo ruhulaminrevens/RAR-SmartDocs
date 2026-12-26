@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'widgets/assistant_panel.dart';
 import 'widgets/aurora.dart';
 import 'widgets/common.dart';
 import 'widgets/document_search.dart';
@@ -135,6 +136,21 @@ class _AppShellState extends State<AppShell> {
       if (mounted && hit != null) _open(hit.id, hit.review);
     } finally {
       _searchOpen = false;
+    }
+  }
+
+  bool _assistantOpen = false;
+
+  /// The vault's assistant (lib/domain/assistant.dart): answers on this device from the open vault's lists.
+  Future<void> _assistant() async {
+    if (_assistantOpen || ModalRoute.of(context)?.isCurrent != true) return;
+    _assistantOpen = true;
+    try {
+      final hit = await showGlideDialog<DocumentHit>(
+        context: context, builder: (_) => AssistantPanel(repository: _repo));
+      if (mounted && hit != null) _open(hit.id, hit.review);
+    } finally {
+      _assistantOpen = false;
     }
   }
 
@@ -393,6 +409,17 @@ class _AppShellState extends State<AppShell> {
                       _Dock(section: _section, select: _go, reviewCount: repo.waitingCount,
                         menu: () => _scaffoldKey.currentState?.openDrawer()),
                   ],
+                ),
+                Positioned(
+                  right: constraints.maxWidth < 760 ? 12 : 20,
+                  bottom: (constraints.maxWidth < 760 && constraints.maxHeight > 450 ? 74 : 20) +
+                      (_pendingUpdateVersion != null && !_updateDismissed ? 76 : 0),
+                  child: FloatingActionButton.small(
+                    heroTag: 'assistant',
+                    tooltip: 'Assistant',
+                    onPressed: _assistant,
+                    child: const Icon(Icons.auto_awesome_rounded),
+                  ),
                 ),
                 if (_pendingUpdateVersion != null && !_updateDismissed)
                   Positioned(
