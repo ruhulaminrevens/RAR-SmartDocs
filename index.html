@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <base href="/">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="RAR SmartDocs — company and personal document vault">
+  <meta name="theme-color" content="#05070F">
+  <title>RAR SmartDocs</title>
+  <link rel="icon" href="smartdocs-192.png">
+  <link rel="apple-touch-icon" href="smartdocs-192.png">
+  <link rel="manifest" href="manifest.json">
+  <style>
+    html, body { margin: 0; height: 100%; background: #05070F; }
+    #boot { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 18px; align-items: center;
+            justify-content: center; color: #B1B9DB; font: 14px system-ui, sans-serif;
+            background: radial-gradient(60% 50% at 50% 42%, #6D35FF22, transparent 70%); }
+    #boot i { width: 44px; height: 44px; border-radius: 50%;
+              background: conic-gradient(from 0deg, #6D35FF, #3D6BFF, #2FC4F0, transparent 75%);
+              -webkit-mask: radial-gradient(circle, transparent 17px, #000 18px);
+                      mask: radial-gradient(circle, transparent 17px, #000 18px);
+              animation: sd-spin 1.1s linear infinite; }
+    @keyframes sd-spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { #boot i { animation: none; } }
+    .sd-import { box-sizing:border-box; width:min(680px,95vw); max-height:92dvh; overflow:auto; color:#ECFAFF;
+      font:14px/1.5 system-ui,sans-serif; background:#0C1124; border:1px solid #2A3160; border-radius:14px; padding:clamp(14px,3.5vw,24px); }
+    .sd-import::backdrop { background:#091415aa; }
+    .sd-import h2 { margin:0; letter-spacing:-.4px; font-size:19px; }
+    .sd-import p,.sd-summary { color:#BDCCE7; margin:6px 0 10px; font-size:13px; }
+    /* Compact filter header: one row on desktop, two on phones, stays on top
+       while the list scrolls so the file list gets the room. */
+    .sd-filters { position:sticky; top:calc(-1 * clamp(14px,3.5vw,24px)); z-index:2; margin:0 calc(-1 * clamp(14px,3.5vw,24px));
+      padding:10px clamp(14px,3.5vw,24px) 14px; background:linear-gradient(#0C1124 86%, #0C112400); }
+    .sd-search-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,200px) auto; grid-template-areas:"q f s"; gap:10px; align-items:center; }
+    .sd-search-row input[type=search] { grid-area:q; }
+    .sd-search-row [data-folder] { grid-area:f; }
+    .sd-search-row [data-sort] { grid-area:s; }
+    .sd-search-row:not(:has([data-folder])) { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"q s"; }
+    @media (max-width:560px) {
+      .sd-search-row { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"q q" "f s"; }
+      .sd-search-row:not(:has([data-folder])) { grid-template-areas:"q s"; }
+    }
+    .sd-import input[type=search] { box-sizing:border-box; width:100%; min-width:0; height:38px; border:1px solid #3A477A; border-radius:10px;
+      color:white; padding:0 12px 0 34px; font-size:13.5px; outline:none; transition:border-color .2s, box-shadow .2s;
+      background:#05070F url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2394A8CE' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='m11 11 3.5 3.5'/%3E%3C/svg%3E") no-repeat 11px 50%; }
+    .sd-import input[type=search]:focus { border-color:#6E8CFF; box-shadow:0 0 0 3px #5E8BFF33; }
+    .sd-import select { box-sizing:border-box; width:100%; max-width:100%; height:38px; border:1px solid #3A477A; border-radius:10px;
+      color:#ECFAFF; padding:0 10px; background:#05070F; font-size:12.5px; text-overflow:ellipsis; }
+    .sd-chips { display:flex; flex-wrap:nowrap; gap:8px; align-items:center; overflow-x:auto; scrollbar-width:none; flex:1; min-width:0;
+      -webkit-mask:linear-gradient(90deg,#000 90%,transparent); mask:linear-gradient(90deg,#000 90%,transparent); padding:3px 18px 3px 1px; margin-top:12px; }
+    .sd-chips::-webkit-scrollbar { display:none; }
+    .sd-chip { cursor:pointer; flex:none; padding:0 12px !important; height:30px; border-radius:99px !important;
+      border:1px solid #2D3868 !important; background:#111834 !important; color:#C4D2EE !important; font-size:12px !important; font-weight:600;
+      transition:background .25s, border-color .25s, color .25s, transform .2s; }
+    .sd-chip:hover { transform:translateY(-1px); }
+    .sd-chip[aria-pressed="true"] { background:#23316B !important; border-color:#5E8BFF !important; color:#FFFFFF !important; }
+    .sd-tools { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-top:10px; }
+    .sd-filters .sd-tools { margin-top:10px; padding:2px 1px; }
+    .sd-tools-group { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    .sd-filters .sd-tools-group button { padding:0 12px; height:30px; font-size:12px; font-weight:600; color:#AFC0E6;
+      background:transparent; border:1px solid #26305A; border-radius:99px; transition:background .2s, color .2s; }
+    .sd-filters .sd-tools-group button:hover { background:#161D3A; color:#FFFFFF; }
+    .sd-filters .sd-check { font-size:12px; }
+    .sd-import.light .sd-filters { background:linear-gradient(#FFFFFF 82%, #FFFFFF00); }
+    .sd-import.light .sd-filters .sd-tools-group button { color:#3A4B73; border-color:#D5DDEE; }
+    /* Dialogs glide in instead of popping. */
+    .sd-import[open] { animation:sd-in .42s cubic-bezier(.16,1,.3,1); }
+    .sd-import[open]::backdrop { animation:sd-fade .42s ease-out; }
+    @keyframes sd-in { from { opacity:0; transform:translateY(14px) scale(.97); } to { opacity:1; transform:none; } }
+    @keyframes sd-fade { from { opacity:0; } to { opacity:1; } }
+    @media (prefers-reduced-motion: reduce) { .sd-import[open], .sd-import[open]::backdrop { animation:none; } }
+    .sd-import button { cursor:pointer; padding:10px 14px; color:#ECFAFF; border:0; background:#161D3A; border-radius:10px; font-weight:600; font-size:13px; }
+    .sd-import button[data-import] { background:linear-gradient(135deg,#6D35FF,#3D6BFF 55%,#2FC4F0); color:white; }
+    .sd-import button:disabled { opacity:.45; cursor:not-allowed; }
+    .sd-files { margin-top:4px !important; max-height:48dvh; overscroll-behavior:contain; scroll-behavior:smooth; overflow:auto; margin:10px 0; border-block:1px solid #253759; }
+    .sd-files label { display:flex; gap:10px; align-items:flex-start; padding:9px 6px; overflow-wrap:anywhere; cursor:pointer; border-bottom:1px solid #16203E; }
+    .sd-files label:last-child { border-bottom:0; }
+    .sd-files label:hover { background:#161D3A; }
+    .sd-files label.sd-dup { opacity:.68; }
+    .sd-files input { accent-color:#81CDFF; width:18px; height:18px; margin-top:2px; flex:none; }
+    .sd-row-body { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+    .sd-row-name { font-size:13.5px; line-height:1.35; overflow-wrap:anywhere; }
+    .sd-row-meta { display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:11.5px; color:#94A8CE; }
+    .sd-badge { display:inline-block; padding:1px 7px; border-radius:99px; font-size:11px; font-weight:600; background:#1A244A; color:#9BC6FF; }
+    .sd-badge-smart { background:#1A3747; color:#6EE7B7; }
+    .sd-badge-dup { background:#2D2640; color:#C4B5FD; }
+    .sd-pager { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 4px; font-size:12px; color:#94A8CE; }
+    .sd-summary { display:block; font-size:12.5px; margin:6px 0 4px; }
+    .sd-pages { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:10px; margin:12px 0; max-height:44dvh; overflow:auto; }
+    .sd-pages figure { margin:0; border:1px solid #2A3160; border-radius:10px; overflow:hidden; background:#05070F; }
+    .sd-pages canvas { display:block; width:100%; height:150px; object-fit:contain; background:#10162F; }
+    .sd-pages figcaption { display:flex; align-items:center; gap:6px; padding:6px; font-size:12px; }
+    .sd-pages figcaption span { flex:1; }
+    .sd-pages figcaption button { padding:6px 10px; min-height:36px; }
+    .sd-check { display:flex; gap:10px; align-items:center; cursor:pointer; font-size:12.5px; color:#BDCCE7; }
+    .sd-check input { accent-color:#81CDFF; width:16px; height:16px; }
+    .sd-check select { flex:1; min-width:0; background:rgba(255,255,255,.06); color:inherit; border:1px solid rgba(129,205,255,.35); border-radius:10px; padding:8px 10px; font:inherit; }
+    .sd-check select option { color:#0B1020; background:#fff; }
+    .sd-import.light .sd-pages figure { border-color:#DDE5F3; background:#F4F5FD; }
+    .sd-import.light { background:#fff; color:#101F40; border-color:#DDE5F3; }
+    .sd-import.light p,.sd-import.light .sd-summary,.sd-import.light .sd-check { color:#425479; }
+    .sd-import.light input[type=search],.sd-import.light select { background:#F2F5FC; color:#101F40; border-color:#7587A3; }
+    .sd-import.light .sd-chip { background:#EFF3FC !important; color:#273B63 !important; border-color:#CFD8EA !important; }
+    .sd-import.light .sd-chip[aria-pressed="true"] { background:#1957DB !important; border-color:#1957DB !important; color:#fff !important; }
+    .sd-import.light .sd-files label { border-bottom-color:#E8EEF8; }
+    .sd-import.light .sd-files label:hover { background:#ECF1FA; }
+    .sd-import.light .sd-row-meta,.sd-import.light .sd-pager { color:#55688C; }
+    .sd-import.light .sd-badge { background:#E4ECFA; color:#1E429F; }
+    .sd-import.light .sd-badge-smart { background:#D7F5EA; color:#0B6B4F; }
+    .sd-import.light .sd-badge-dup { background:#EDE9FE; color:#5B21B6; }
+    .sd-import.light button:not([data-import]):not(.sd-chip) { color:#101F40; background:#ECF1FA; }
+    .sd-import.light .sd-files { border-color:#DDE5F3; }
+    .sd-import.light .sd-files input { accent-color:#1957DB; }
+    .sd-import :focus-visible { outline:2px solid #81CDFF; outline-offset:2px; }
+    .sd-import.light :focus-visible { outline-color:#1957DB; }
+    .sd-import button { min-height:42px; }
+    .sd-viewer { width:min(1100px,96vw); height:92dvh; max-height:92dvh; padding:0; display:flex; flex-direction:column; overflow:hidden; }
+    .sd-viewer:not([open]) { display:none; }
+    .sd-viewer-bar { display:flex; align-items:center; gap:10px; padding:10px 12px 10px 18px; border-bottom:1px solid #253759; flex-wrap:wrap; }
+    .sd-viewer-title { flex:1 1 200px; min-width:0; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .sd-viewer-info { font-size:12px; color:#94A8CE; }
+    .sd-viewer-tools { display:flex; gap:4px; }
+    .sd-viewer-tools button { min-height:0 !important; height:32px; padding:0 11px !important; border-radius:99px !important; font-size:13px !important; }
+    .sd-viewer-tools [data-save] { background:linear-gradient(135deg,#6D35FF,#3D6BFF 55%,#2FC4F0) !important; color:#fff !important; }
+    .sd-viewer-body { flex:1; overflow:auto; padding:12px; display:flex; flex-direction:column; align-items:center; gap:12px; background:#05070F;
+      overscroll-behavior:contain; outline:none; }
+    .sd-viewer-page { background:#fff; border-radius:4px; box-shadow:0 6px 24px #0008; max-width:none; flex:none; }
+    .sd-viewer-page canvas { display:block; border-radius:4px; }
+    .sd-viewer-img { max-width:none; height:auto; flex:none; border-radius:6px; background:#fff; }
+    .sd-viewer-text { width:min(820px,100%); white-space:pre-wrap; background:#fff; color:#101828; border-radius:6px; padding:28px 32px;
+      font:14px/1.7 "Hind Siliguri",system-ui,sans-serif; box-sizing:border-box; }
+    .sd-import.light .sd-viewer-body { background:#E9EDF6; }
+    .sd-fix { width:min(980px,96vw); }
+    .sd-fix-stage { display:flex; gap:14px; align-items:flex-start; flex-wrap:wrap; }
+    .sd-fix-edit { flex:1 1 340px; min-width:0; display:flex; justify-content:center; background:#05070F; border-radius:12px; padding:8px; }
+    .sd-fix-edit canvas { display:block; touch-action:none; cursor:crosshair; border-radius:6px; }
+    .sd-fix-result { flex:0 0 auto; margin:0 auto; display:flex; flex-direction:column; align-items:center; gap:6px; }
+    .sd-fix-result canvas { display:block; box-shadow:0 6px 24px #0008; border-radius:2px; background:#fff; max-width:42vw; height:auto; }
+    .sd-fix-result figcaption { font-size:12px; color:#94A8CE; }
+    .sd-fix-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:12px; }
+    .sd-fix-row .sd-check { display:flex; align-items:center; gap:6px; font-size:13px; }
+    .sd-fix-row select { width:auto; height:36px; }
+    .sd-import.light .sd-fix-edit { background:#E9EDF6; }
+    @media (max-width:560px) { .sd-fix-result canvas { max-width:60vw; } }
+    .sd-text-wrap { position:relative; flex:none; max-width:none; }
+    .sd-text-wrap .sd-viewer-img { width:100%; display:block; }
+    .sd-viewer-page { position:relative; }
+    .sd-text-layer { position:absolute; inset:0; overflow:hidden; line-height:1; user-select:text; -webkit-user-select:text; }
+    .sd-text-layer span { position:absolute; white-space:pre; color:transparent; transform-origin:0 0; cursor:text;
+      background:#6E8CFF1C; border-radius:2px; font-family:"Hind Siliguri",system-ui,sans-serif; }
+    .sd-text-layer ::selection { background:#2FC4F073; color:transparent; }
+    .sd-viewer-tools [data-text][aria-pressed="true"] { background:#2FC4F0 !important; color:#05070F !important; }
+    .sd-filters button { min-height:0; }
+    @media (max-width:560px) { .sd-filters .sd-tools { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; } .sd-filters .sd-tools-group { flex-wrap:nowrap; } .sd-filters .sd-tools-group > * { flex:none; } }
+    html.light, html.light body { background:#F4F5FD; }
+    html.light #boot { color:#474C70; background: radial-gradient(60% 50% at 50% 42%, #5B2EE614, transparent 70%); }
+  </style>
+</head>
+<body>
+  <script>
+    // Paint the loading screen in the theme the app will open in (dark unless
+    // the person chose light, or chose System on a light device).
+    (function () {
+      try {
+        var m = localStorage.getItem('smartdocs.theme') || 'dark';
+        if (m === 'light' || (m === 'system' && matchMedia('(prefers-color-scheme: light)').matches)) {
+          document.documentElement.className = 'light';
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <div id="boot"><i></i>RAR SmartDocs লোড হচ্ছে…</div>
+  <script>
+    // Keep the address the page was opened with. Sign-in links put the
+    // session after "#", and Flutter's router rewrites "#" as soon as it
+    // starts, so the app reads this copy instead. The tokens and invite code
+    // leave the address bar straight away.
+    (function () {
+      const args = new URLSearchParams(location.hash.slice(1));
+      const state = args.get('state');
+      if (state?.startsWith('sd1.') && window.opener) {
+        history.replaceState(null,'',location.pathname);
+        window.opener.postMessage({state,code:args.get('code')},location.origin);
+        window.close();
+        return;
+      }
+      window.smartdocsLandingUrl = location.href;
+      if (/(^#|&)(access_token|error_description|error_code)=/.test(location.hash) ||
+          /[?&](invite|signin|share)=/.test(location.search)) {
+        history.replaceState(null, "", location.origin + location.pathname);
+      }
+    })();
+    window.addEventListener("flutter-first-frame", function () {
+      var b = document.getElementById("boot");
+      if (b) b.remove();
+    });
+  </script>
+  <script>
+    // Offline start and the Android share target ("Share → SmartDocs").
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('sw.js', { scope: './' }).catch(function () {});
+      });
+    }
+  </script>
+  <script src="smartdocs_bridge.js?v=0e2efd6509d1ee24d0b865e2fb3e4b0c6f7fc8c3"></script>
+  <script src="flutter_bootstrap.js?v=0e2efd6509d1ee24d0b865e2fb3e4b0c6f7fc8c3" async></script>
+</body>
+</html>
